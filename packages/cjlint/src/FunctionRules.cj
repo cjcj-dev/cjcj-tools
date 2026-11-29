@@ -136,38 +136,39 @@ func checkSingleResponsibility(engine: RuleEngine, file: File): Unit {
 
 func eraseReferencedParameters(root: Node, parameters: HashMap<String, FuncParam>): Unit {
     Walker(root, visitPre: { node: Node =>
-        if (let Some(reference) <- (node as RefExpr)) { parameters.remove(reference.ref.identifier.GetRawText()) }
+        if (let Some(reference) <- (node as RefExpr)) {
+            let name = reference.ref.identifier.GetRawText()
+            if (let Some(parameter) <- parameters.get(name)) {
+                if (let Some(target) <- reference.ref.target) {
+                    if (refEq(target, parameter)) { parameters.remove(name) }
+                }
+            }
+        }
         return VisitAction.WALK_CHILDREN
     }).Walk()
 }
 
-func checkFunctionParameters(engine: RuleEngine, function: FuncDecl): Unit {
-    if (let Some(body) <- function.funcBody) {
-        let parameters = HashMap<String, FuncParam>()
-        for (list in body.paramLists) {
-            for (parameter in list.params) { parameters[parameter.identifier.Val()] = parameter }
+func checkFunctionParameters(engine: RuleEngine, body: FuncBody): Unit {
+    let parameters = HashMap<String, FuncParam>()
+    for (list in body.paramLists) {
+        for (parameter in list.params) { parameters[parameter.identifier.Val()] = parameter }
+    }
+    for (list in body.paramLists) {
+        for (parameter in list.params) {
+            if (let Some(value) <- parameter.assignment) { eraseReferencedParameters(value, parameters) }
         }
-        for (list in body.paramLists) {
-            for (parameter in list.params) {
-                if (let Some(value) <- parameter.assignment) { eraseReferencedParameters(value, parameters) }
-            }
-        }
-        if (let Some(block) <- body.body) {
-            eraseReferencedParameters(block, parameters)
-            let names = ArrayList<String>()
-            for ((name, _) in parameters) { names.add(name) }
-            let sorted = names.toArray()
-            sort(sorted)
-            for (name in sorted) {
-                if (name != "_") {
-                    let parameter = parameters[name]
-                    engine.findings.add(Finding(engine.path, parameter.identifier.Begin(), parameter.identifier.End(),
-                        "G_FUN_02_unused_param_information", [name]))
-                }
-            }
-            // The reference recursively checks direct nested declarations only.
-            for (item in block.body) {
-                if (let Some(nested) <- (item as FuncDecl)) { checkFunctionParameters(engine, nested) }
+    }
+    if (let Some(block) <- body.body) {
+        eraseReferencedParameters(block, parameters)
+        let names = ArrayList<String>()
+        for ((name, _) in parameters) { names.add(name) }
+        let sorted = names.toArray()
+        sort(sorted)
+        for (name in sorted) {
+            if (name != "_") {
+                let parameter = parameters[name]
+                engine.findings.add(Finding(engine.path, parameter.identifier.Begin(), parameter.identifier.End(),
+                    "G_FUN_02_unused_param_information", [name]))
             }
         }
     }
@@ -175,10 +176,7 @@ func checkFunctionParameters(engine: RuleEngine, function: FuncDecl): Unit {
 
 func checkUnusedParameters(engine: RuleEngine, file: File): Unit {
     Walker(file, visitPre: { node: Node =>
-        if (let Some(function) <- (node as FuncDecl)) {
-            checkFunctionParameters(engine, function)
-            return VisitAction.SKIP_CHILDREN
-        }
+        if (let Some(body) <- (node as FuncBody)) { checkFunctionParameters(engine, body) }
         return VisitAction.WALK_CHILDREN
     }).Walk()
 }

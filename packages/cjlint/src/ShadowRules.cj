@@ -14,7 +14,7 @@ func shadowFunctionKey(function: FuncDecl): Option<String> {
             }
         }
     }
-    return None
+    return Some(function.identifier.GetRawText())
 }
 
 func shadowMembers(node: Node): ArrayList<Node> {
@@ -58,6 +58,10 @@ class ShadowCheck {
             if (let Some(variable) <- (member as VarDecl)) {
                 if (variable.astKind != ASTKind.VAR_DECL) { continue }
                 let name = variable.identifier.GetRawText()
+                for (overloads in functions.values() where !overloads.isEmpty()) {
+                    let outer = overloads[overloads.size - 1]
+                    if (outer.identifier.GetRawText() == name) { report(variable, outer); break }
+                }
                 if (!variables.contains(name)) { variables[name] = ArrayList<Decl>() }
                 if (!deferred.contains(name)) { deferred[name] = ArrayList<Decl>() }
                 let stack = variables[name]
@@ -74,6 +78,9 @@ class ShadowCheck {
                 stack.add(variable)
             } else if (let Some(function) <- (member as FuncDecl)) {
                 if (function.astKind != ASTKind.FUNC_DECL) { continue }
+                if (let Some(outer) <- variables.get(function.identifier.GetRawText())) {
+                    if (!outer.isEmpty()) { report(function, outer[outer.size - 1]) }
+                }
                 if (let Some(key) <- shadowFunctionKey(function)) {
                     if (!functions.contains(key)) { functions[key] = ArrayList<Decl>() }
                     let stack = functions[key]

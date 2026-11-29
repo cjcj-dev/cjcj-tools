@@ -26,6 +26,17 @@ function check(name,fn){
   finally{fs.writeFileSync(path.join(work,'assertions.json'),JSON.stringify(assertions,null,2)+'\n');}
 }
 const cases=[
+ {"name": "wrapper-multi", "rule": "G.CLS.01", "source": "open class Parent { protected open func act(): Unit {} }\nclass Child <: Parent { public func expose(): Unit { println(1); super.act() } }\n", "kinds": ["G_CLS_01_increase_the_accessibility_of_the_function_02"]},
+ {"name": "pwd-key", "rule": "G.OTH.02", "source": "let pwd = \"synthetic\"\n", "kinds": ["G_OTH_02_hardcode_sensitivename_information"]},
+ {"name": "lambda-unused", "rule": "G.FUN.02", "source": "let operation = { unused: Int64 => 1 }\n", "kinds": ["G_FUN_02_unused_param_information"]},
+ {"name": "shadowed-parameter", "rule": "G.FUN.02", "source": "func api(value: Int64): Unit { if (true) { let value = 1; println(value) } }\n", "kinds": ["G_FUN_02_unused_param_information"]},
+ {"name": "shadow-function-by-variable", "rule": "G.DCL.01", "source": "func act(): Unit {}\nfunc api(): Unit { let act = 1 }\n", "kinds": ["G_DCL_01_avoid_shadow"]},
+ {"name": "shadow-variable-by-function", "rule": "G.DCL.01", "source": "let act = 1\nfunc api(): Unit { func act(): Unit {} }\n", "kinds": ["G_DCL_01_avoid_shadow"]},
+ {"name": "mutex-current", "rule": "G.CON.01", "source": "import std.sync.Mutex\nlet lock = Mutex()\n", "kinds": ["G_CON_01_synchronized_object_modifier_information_2"]},
+ {"name": "when-import", "rule": "G.SYN.01", "source": "@When[os == \"Linux\"]\nimport std.sync.Mutex\nfunc api(): Unit {}\n", "kinds": ["G_SYN_01_disable_syntax_information_01"], "config": {"structural_rule_G_SYN_01.json": {"SyntaxKeyword": ["When"]}}},
+ {"name": "when-import-control", "rule": "G.SYN.01", "source": "import std.sync.Mutex\nfunc api(): Unit {}\n", "kinds": [], "config": {"structural_rule_G_SYN_01.json": {"SyntaxKeyword": ["When"]}}},
+ {"name": "receiver-lock-order", "rule": "P.01", "source": "package example\nimport std.sync.ReentrantMutex\nclass Box { let m = ReentrantMutex() }\nlet a = Box()\nlet b = Box()\nfunc one(): Unit { synchronized(a.m) { synchronized(b.m) {} } }\nfunc two(): Unit { synchronized(b.m) { synchronized(a.m) {} } }\n", "kinds": ["P_01_dead_lock"]},
+ {"name": "receiver-lock-control", "rule": "P.01", "source": "package example\nimport std.sync.ReentrantMutex\nclass Box { let m = ReentrantMutex() }\nlet a = Box()\nlet b = Box()\nfunc one(): Unit { synchronized(a.m) { synchronized(b.m) {} } }\nfunc two(): Unit { synchronized(a.m) { synchronized(b.m) {} } }\n", "kinds": []},
  {"name": "subpackage-import-positive", "rule": "G.VAR.01", "source": "package example\nimport example.inner.read\nfunc api(): Int64 { read() }\n", "files": {"inner/value.cj": "package example.inner\nvar value = 1\npublic func read(): Int64 { value }\n"}, "reportFile": "inner/value.cj", "kinds": ["G_VAR_01_prefer_immutable_var"]},
  {"name": "subpackage-import-control", "rule": "G.VAR.01", "source": "package example\nimport example.inner.read\nfunc api(): Int64 { read() }\n", "files": {"inner/value.cj": "package example.inner\npublic func read(): Int64 { 1 }\n"}, "reportFile": "inner/value.cj", "kinds": []},
 

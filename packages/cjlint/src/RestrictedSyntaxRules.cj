@@ -97,6 +97,11 @@ func checkRestrictedSyntax(engine: RuleEngine, root: Node): Unit {
         if (let Some(block) <- (node as Block)) {
             if (block.TestAttr(Attribute.UNSAFE)) { emitRestrictedSyntax(engine, selected, block, "Foreign") }
         }
+        if (let Some(spec) <- (node as ImportSpec)) {
+            for (annotation in spec.annotations where annotation.kind == AstAnnotationKind.WHEN) {
+                emitRestrictedSyntax(engine, selected, spec, "When"); break
+            }
+        }
         if (let Some(declaration) <- (node as Decl)) {
             if (let Some(generic) <- declaration.generic) {
                 if (!generic.typeParameters.isEmpty()) { emitRestrictedSyntax(engine, selected, declaration, "Generic") }

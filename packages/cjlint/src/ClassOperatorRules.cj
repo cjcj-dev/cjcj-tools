@@ -27,17 +27,19 @@ func exposesParentCall(function: FuncDecl, inherited: HashMap<String, Int64>,
     parentName: String, childName: String, access: Int64): Bool {
     if (let Some(body) <- function.funcBody) {
         if (let Some(block) <- body.body) {
-            if (block.body.size != 1) { return false }
-            if (let Some(call) <- (block.body[0] as CallExpr)) {
-                if (let Some(base) <- call.baseFunc) {
-                    if (let Some(member) <- (base as MemberAccess)) {
-                        if (let Some(target) <- member.GetTarget()) {
-                            if (let Some(called) <- (target as FuncDecl)) {
-                                if (let Some(owner) <- called.outerDecl) {
-                                    if ((owner as ClassDecl).isSome() &&
-                                        (owner.identifier == parentName || owner.identifier == childName)) {
-                                        if (let Some(previous) <- inherited.get(accessSignature(called))) {
-                                            return previous < access
+            let exposed = [false]
+            Walker(block, visitPre: { node: Node =>
+                if (let Some(call) <- (node as CallExpr)) {
+                    if (let Some(base) <- call.baseFunc) {
+                        if (let Some(member) <- (base as MemberAccess)) {
+                            if (let Some(target) <- member.GetTarget()) {
+                                if (let Some(called) <- (target as FuncDecl)) {
+                                    if (let Some(owner) <- called.outerDecl) {
+                                        if ((owner as ClassDecl).isSome() &&
+                                            (owner.identifier == parentName || owner.identifier == childName)) {
+                                            if (let Some(previous) <- inherited.get(accessSignature(called))) {
+                                                if (previous < access) { exposed[0] = true; return VisitAction.STOP_NOW }
+                                            }
                                         }
                                     }
                                 }
@@ -45,7 +47,9 @@ func exposesParentCall(function: FuncDecl, inherited: HashMap<String, Int64>,
                         }
                     }
                 }
-            }
+                return VisitAction.WALK_CHILDREN
+            }).Walk()
+            return exposed[0]
         }
     }
     return false

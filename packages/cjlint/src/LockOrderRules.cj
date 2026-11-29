@@ -28,6 +28,13 @@ class LockOrderCheck {
                         var line: Int64 = 0
                         if (let Some(target) <- reference.ref.target) { line = target.identifier.Begin().line }
                         sequence.locks.add(reference.ref.identifier.Val() + "/" + line.toString())
+                    } else if (let Some(member) <- (mutex as MemberAccess)) {
+                        if (let Some(receiver) <- member.baseExpr) {
+                            if (let Some(target) <- member.GetTarget()) {
+                                sequence.locks.add(receiver.ToString() + "." + member.field.Val() + "/" +
+                                    target.identifier.Begin().line.toString())
+                            }
+                        }
                     }
                 }
             }
