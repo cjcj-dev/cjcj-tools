@@ -60,7 +60,7 @@ class Syntax {
         source = sm.GetSource(id)
         let diag = input.diagnostics
         let tree = input.file
-        valid = diag.GetErrorCount() == 0
+        valid = !input.HasErrors()
         if (!valid) { diag.EmitCategoryGroup(); diag.close(); return }
         collect(tree, text, Position(id, 1, 1))
         diag.close()
@@ -291,7 +291,7 @@ class Syntax {
     func selectedRegion(first: Int64, last: Int64): (Int64, Int64) {
         let tracker = RegionFormattingTracker(if (first < 1) { 1 } else { first }, last)
         Walker(input.file, visitPre: { node: Node =>
-            if (tracker.ShouldFormat(node)) { tracker.ProcessNodeFormatted(node) }
+            tracker.ExpandToInclude(node)
             return VisitAction.WALK_CHILDREN
         }).Walk()
         return (tracker.shouldFormatBegin.line, tracker.shouldFormatEnd.line)
