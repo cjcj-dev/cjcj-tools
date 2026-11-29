@@ -33,6 +33,7 @@ func compilePackage(path: String, options: HeadOptions): HeadPackage {
     @When[os != "Windows"]
     let compilerName = "bin/cjc"
     opts.executablePath = FileUtil.JoinPath(home, compilerName)
+    opts.enableLocalMode = options.localMode
     opts.compilePackage = true
     opts.outputMode = OutputMode.STATIC_LIB
     opts.enableOutputType = true

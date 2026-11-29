@@ -157,7 +157,7 @@ class HeaderEmitter {
     }
 
     func declaration(decl: Decl, depth: Int64): String {
-        if (decl.TestAttr(Attribute.COMPILER_ADD)) { return "" }
+        if (decl.TestAttr(Attribute.COMPILER_ADD) || localSignature(decl)) { return "" }
         if (let Some(expansion) <- (decl as MacroExpandDecl)) {
             let out = StringBuilder()
             for (node in expansion.invocation.nodes) {
@@ -313,7 +313,7 @@ class HeaderEmitter {
         let out = StringBuilder(signature + " {\n")
         if (let Some(value) <- (decl as EnumDecl)) {
             var first = true
-            for (constructor in value.constructors) {
+            for (constructor in value.constructors where !localSignature(constructor)) {
                 out.append(indent(comments(constructor) + if (first) { "" } else { "| " } +
                     source(start(constructor), constructor.end), 1))
                 out.append("\n")

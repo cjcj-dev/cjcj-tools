@@ -225,4 +225,18 @@ if(mode==='subpackage')for(const graph of [true,false])await client('subpackage-
 },0);
 
 
+if(mode==='local-signature')await client('local-signature',async c=>{
+ const p=path.join(directory,'api.cj'),db=path.join(directory,'compile_commands.json');
+ const input=marked('package example\nclass Box { public func ordinary(): Int64 { 1 }\n public func view(this @ local?): Int64 { 2 } }\nfunc use(box: Box): Int64 { box.ord|inary() }\n');
+ fs.writeFileSync(p,input.text);
+ fs.writeFileSync(db,JSON.stringify([{directory,file:p,arguments:['cjc','--experimental','--enable-local-mode','--output-type=staticlib',p]}]));
+ await init(c,{initializationOptions:{compilationDatabase:db}});
+ assert.deepEqual(await open(c,p,input.text),[]);
+ const result=await complete(c,p,input.point);
+ const item=result.result?.items.find(i=>i.label==='ordinary'); assert(item,JSON.stringify(result));
+ assert.equal(apply(input.text,item),input.text);
+ const local=marked(input.text.replace('box.ordinary()', 'box.vi|ew()')); assert.deepEqual(await change(c,p,local.text,2),[]);
+ const localResult=await complete(c,p,local.point);assert(localResult.result?.items.some(i=>i.label==='view'),JSON.stringify(localResult));
+ await finish(c);
+},0);
 console.log('COMPLETION_STDIO_PASS '+cases.length);

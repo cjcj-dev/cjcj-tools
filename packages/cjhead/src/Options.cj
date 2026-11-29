@@ -11,6 +11,7 @@ class HeadOptions {
     var input = ""
     var output = "."
     var packageMode = false
+    var localMode = false
     var help = false
     let importPaths = ArrayList<String>()
     let macroPaths = ArrayList<String>()
@@ -22,6 +23,7 @@ class HeadOptions {
         while (i < args.size) {
             let arg = args[i]
             if (arg == "-h") { help = true; return }
+            if (arg == "--enable-local-mode") { localMode = true; i++; continue }
             if (arg == "-p") { packageMode = true; i++; continue }
             if (!["-i", "-o", "--import-path", "--macro-path", "--exclude"].contains(arg)) {
                 throw Exception("Unknown option: " + arg)
