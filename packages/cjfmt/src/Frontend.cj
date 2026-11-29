@@ -39,6 +39,7 @@ class Syntax {
     let operatorLines = HashSet<Int64>()
     let spacedColons = HashSet<Int64>()
     let angles = HashSet<Int64>()
+    let ifBodies = HashMap<Int64, Int64>()
     let blocks = HashSet<Int64>()
     let opaque = HashMap<Int64, Int64>()
     let annotationEnds = HashSet<Int64>()
@@ -123,6 +124,11 @@ class Syntax {
                 }
             }
             if (let Some(member) <- (node as MemberAccess)) { chains.add((chainOf(member).toArray(), member.end)) }
+            if (let Some(branch) <- (node as IfExpr)) {
+                if (let Some(body) <- branch.thenBody) {
+                    ifBodies[sourceOffset(source, branch.begin)] = sourceOffset(source, body.leftCurlPos)
+                }
+            }
             if (let Some(call) <- (node as CallExpr)) {
                 chains.add((chainOf(call).toArray(), call.end))
                 if (call.args.size >= 2 && call.rightParenPos.line != call.args[call.args.size - 1].end.line &&

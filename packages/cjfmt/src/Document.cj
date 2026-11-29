@@ -4,7 +4,7 @@ import std.collection.*
 import cjcj::basic.Unicode
 
 class Doc {
-    // text, concatenation, indentation, group, soft line, hard line, filled item
+    // text, concatenation, indentation, group, soft line, hard line, filled item, conditional
     let kind: Int64
     let value: String
     let children: Array<Doc>
@@ -26,6 +26,7 @@ func hard(): Doc { return Doc(5) }
 func flattenLines(doc: Doc): Doc {
     if (doc.kind == 5 || doc.kind == 4) { return text(if (doc.kind == 5) { " " } else { doc.value }) }
     if (doc.kind == 6) { return Doc(1, children: [text(" "), flattenLines(doc.children[0])]) }
+    if (doc.kind == 7) { return flattenLines(doc.children[1]) }
     let children = ArrayList<Doc>()
     for (child in doc.children) { children.add(flattenLines(child)) }
     return Doc(doc.kind, value: doc.value, children: children.toArray(), amount: doc.amount)
@@ -45,6 +46,7 @@ class Renderer {
 
     func flatSize(doc: Doc, remaining: Int64): Int64 {
         if (remaining < 0) { return width + 1 }
+        if (doc.kind == 7) { return flatSize(doc.children[1], remaining) }
         if (doc.kind == 6) { return 1 + flatSize(doc.children[0], remaining - 1) }
         if (doc.kind == 5 || doc.value.contains("\n")) { return width + 1 }
         if (doc.kind == 0 || doc.kind == 4) { return Unicode.DisplayWidth(doc.value) }
@@ -70,6 +72,13 @@ class Renderer {
             case 3 =>
                 let remaining = width - if (lineStart) { pendingIndent } else { column }
                 render(doc.children[0], indent, flat || flatSize(doc.children[0], remaining - doc.amount) <= remaining - doc.amount)
+            case 7 =>
+                // A multiline conditional may start beside the opening paren.
+                // In that arm its body is relative to the actual line indentation.
+                let remaining = width - if (lineStart) { pendingIndent } else { column }
+                if (flatSize(doc.children[0], remaining) <= remaining) {
+                    render(doc.children[1], pendingIndent, false)
+                } else { render(doc.children[2], indent, false) }
             case 6 =>
                 let fits = flat || flatSize(doc.children[0], width - column - 1) <= width - column - 1
                 render(soft(" "), indent, fits)

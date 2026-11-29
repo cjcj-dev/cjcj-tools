@@ -6,8 +6,11 @@ import {spawnSync} from 'node:child_process';
 const [fmt,root]=process.argv.slice(2);
 const template=fs.readFileSync(new URL('../config/cangjie-format.toml',import.meta.url),'utf8');
 const cases=[
+ ['inline',80,'println(if (true) { "a  b" } else { "c" })',s=>assert.match(s,/    println\(if \(true\) \{\n        "a  b"\n    \} else/),'a  b'],
+ ['wrapped',22,'println(if (12345 > 0) { 7 } else { 0 })',s=>assert.match(s,/    println\(\n        if/),'7'],
  ['list',28,'let a=[101,102,103,104,105,106,107,108]\nprintln(a[0])',s=>assert.match(s,/\[\n +101, 102,/),'101'],
  ['comment',34,'println("1234567890") // keep this',s=>{assert.match(s,/println\(\n/);assert(s.split('\n').every(l=>l.length<=34));},'1234567890'],
+ ['interpolated',24,'println("${(if (true) { "a  b" } else { "c" })}")',s=>assert(s.split('\n').some(l=>l.includes('"${(if (true) { "a  b" } else { "c" })}"'))),'a  b'],
  ['literal',22,'println("this very long  literal stays intact")',s=>assert(s.includes('"this very long  literal stays intact"')),'this very long  literal stays intact']
 ];
 let failed=0;

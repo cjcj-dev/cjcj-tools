@@ -269,7 +269,13 @@ class Layout {
                         }
                     }
                     parts.add(text(syntax.tokens[close].text))
-                    docs.add(if (block) { concat(parts) } else { group(concat(parts), suffix: suffixWidth(close)) })
+                    let normal = if (block) { concat(parts) } else { group(concat(parts), suffix: suffixWidth(close)) }
+                    if (!forcedList && t.text == "(" && i + 1 < close && syntax.ifBodies.contains(syntax.tokens[i + 1].first)) {
+                        let brace = tokenAt(syntax.ifBodies[syntax.tokens[i + 1].first])
+                        let header = ArrayList<Doc>([text("("), sequence(i + 1, brace + 1, true)])
+                        let inline = ArrayList<Doc>([text("("), inner, text(")")])
+                        docs.add(Doc(7, children: [concat(header), concat(inline), normal]))
+                    } else { docs.add(normal) }
                     i = close
                 } else { docs.add(text(t.text)) }
             } else { docs.add(literal(t)) }
