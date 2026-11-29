@@ -26,6 +26,7 @@ function check(name,fn){
   finally{fs.writeFileSync(path.join(work,'assertions.json'),JSON.stringify(assertions,null,2)+'\n');}
 }
 const cases=[
+ {name:'uncertain-constructor',rule:'G.FUN.02',source:'class Bad { init<T>(ignored: T) {} }\nfunc independent(ordinary: Int64): Unit {}\n',rc:1,error:"generic constructor 'init' is not supported",kinds:['G_FUN_02_unused_param_information'],message:"Parameter 'ordinary'"},
  {"name": "wrapper-multi", "rule": "G.CLS.01", "source": "open class Parent { protected open func act(): Unit {} }\nclass Child <: Parent { public func expose(): Unit { println(1); super.act() } }\n", "kinds": ["G_CLS_01_increase_the_accessibility_of_the_function_02"]},
  {"name": "pwd-key", "rule": "G.OTH.02", "source": "let pwd = \"synthetic\"\n", "kinds": ["G_OTH_02_hardcode_sensitivename_information"]},
  {"name": "lambda-unused", "rule": "G.FUN.02", "source": "let operation = { unused: Int64 => 1 }\n", "kinds": ["G_FUN_02_unused_param_information"]},
@@ -399,6 +400,7 @@ for(const c of cases){
     if(c.noReport){assert.equal(fs.existsSync(report),false,'early frontend failure must not produce a report');return;}
     const findings=JSON.parse(fs.readFileSync(report,'utf8'));
     assert.deepEqual(findings.map(f=>f.defectType).sort(),c.kinds.slice().sort(),'target rule diagnostics');
+    if (c.message) assert.ok(findings.some(f=>f.description.includes(c.message)));
     for(const f of findings){
       assert.equal(f.file,path.join(source,c.reportFile??filename));assert.equal(f.analyzerName,'cangjieCodeCheck');
       assert.equal(f.language,'cangjie');assert.ok(f.line>0&&f.column>0);assert.ok(f.description.startsWith(c.rule+':'));

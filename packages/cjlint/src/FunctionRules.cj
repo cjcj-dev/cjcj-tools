@@ -136,12 +136,16 @@ func checkSingleResponsibility(engine: RuleEngine, file: File): Unit {
 
 func eraseReferencedParameters(root: Node, parameters: HashMap<String, FuncParam>): Unit {
     Walker(root, visitPre: { node: Node =>
+        if (node.IsInvalid() || node.TestAttr(Attribute.IS_BROKEN) || node.TestAttr(Attribute.HAS_BROKEN)) {
+            parameters.clear()
+            return VisitAction.SKIP_CHILDREN
+        }
         if (let Some(reference) <- (node as RefExpr)) {
             let name = reference.ref.identifier.GetRawText()
             if (let Some(parameter) <- parameters.get(name)) {
                 if (let Some(target) <- reference.ref.target) {
                     if (refEq(target, parameter)) { parameters.remove(name) }
-                }
+                } else { parameters.remove(name) }
             }
         }
         return VisitAction.WALK_CHILDREN
@@ -149,6 +153,7 @@ func eraseReferencedParameters(root: Node, parameters: HashMap<String, FuncParam
 }
 
 func checkFunctionParameters(engine: RuleEngine, body: FuncBody): Unit {
+    if (body.TestAttr(Attribute.IS_BROKEN) || body.TestAttr(Attribute.HAS_BROKEN)) { return }
     let parameters = HashMap<String, FuncParam>()
     for (list in body.paramLists) {
         for (parameter in list.params) { parameters[parameter.identifier.Val()] = parameter }
