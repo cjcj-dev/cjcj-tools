@@ -4,6 +4,32 @@ package cjprof
 import std.fs.*
 foreign func kill(pid: Int32, signal: Int32): Int32
 
+// Stage the copy beside the destination. A short input or failed publication
+// must leave the source available and the previous destination untouched.
+func copyDump(data: String, output: String): Unit {
+    let parent = Path(output).parent
+    let temp = File.createTemp(if (parent.isEmpty()) { Path(".") } else { parent })
+    let staged = temp.info.path
+    try {
+        try (source = File(data, OpenMode.Read)) {
+            let expected = source.length
+            let buffer = Array<UInt8>(65536, repeat: 0)
+            var copied: Int64 = 0
+            while (copied < expected) {
+                let n = source.read(buffer)
+                if (n == 0) { throw IllegalArgumentException("short heap dump copy") }
+                temp.write(buffer[..n]); copied += n
+            }
+            if (copied != expected || source.length != expected || temp.length != expected) {
+                throw IllegalArgumentException("heap dump changed during copy")
+            }
+        } finally { temp.close() }
+        let err = replaceFile(staged.toString(), output)
+        if (err != 0) { throw FSException("cannot publish heap dump: errno=${err}") }
+    } finally { removeIfExists(staged) }
+    remove(data)
+}
+
 func dumpHeap(pid: Int32, output: String): Int64 {
     if (pid <= 0) { throw IllegalArgumentException("Invalid pid") }
     let cwd = canonicalize("/proc/${pid}/cwd").toString()
@@ -15,8 +41,9 @@ func dumpHeap(pid: Int32, output: String): Int64 {
         if (unsafe { kill(pid,0) } != 0) { throw IllegalArgumentException("process exited before heap dump was produced") }
         sleep(100*Duration.millisecond)
     }
-    try { rename(data,to:output,overwrite:true) }
-    catch (_: Exception) { File.writeTo(output,File.readFrom(data)); remove(data) }
+    let err = replaceFile(data, output)
+    if (err == 18) { copyDump(data, output) } // EXDEV on Linux
+    else if (err != 0) { throw FSException("cannot publish heap dump: errno=${err}") }
     println("Heap data is successfully dump to file '${output}'.")
     return 0
 }
