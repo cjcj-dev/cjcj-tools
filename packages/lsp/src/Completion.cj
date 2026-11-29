@@ -2,7 +2,7 @@ package cangjie_lsp_core
 import std.collection.*
 import cangjie_lsp_protocol.*
 import cjcj::ast.*
-import cjcj::lex.{Lexer, TokenKind}
+import cjcj::lex.{Lexer, TokenKind, StringPartKind}
 import cjcj::basic.{SourceManager, DiagnosticEngine, DiagSeverity}
 import cjcj::frontend.ExtendMemberQueryType
 
@@ -12,6 +12,11 @@ public class CompletionSpan {
     public let prefix: String
     public init(text: String, position: ProtocolPosition) {
         let offset = ProtocolOffset(text, position)
+        let bounds = identifierBounds(text, offset)
+        first = bounds[0]; last = bounds[1]
+        prefix = text[first..offset]
+    }
+    private static func identifierBounds(text: String, offset: Int64): Array<Int64> {
         let diagnostics = DiagnosticEngine()
         let lexer = Lexer(text, diagnostics, SourceManager())
         var start = offset
@@ -25,6 +30,19 @@ public class CompletionSpan {
             if (begin <= offset && offset <= finish) {
                 if (token.kind == TokenKind.IDENTIFIER) {
                     start = begin; end = finish; chosen = true
+                } else if ((token.kind == TokenKind.STRING_LITERAL || token.kind == TokenKind.MULTILINE_STRING) &&
+                    offset < finish) {
+                    var inside = false
+                    for (part in lexer.GetStrParts(token) where part.strKind == StringPartKind.EXPR) {
+                        // The frontend's part includes both interpolation delimiters.
+                        let left = byteOffset(text, part.begin.line, part.begin.column) + 2
+                        let right = left + part.value.size - 3
+                        if (left <= offset && offset <= right) {
+                            let inner = identifierBounds(text[left..right], offset - left)
+                            start = left + inner[0]; end = left + inner[1]; chosen = true; inside = true; break
+                        }
+                    }
+                    if (!inside) { throw IllegalArgumentException("Completion inside literal text is not a semantic reference") }
                 } else if (!chosen && begin <= offset && offset < finish) {
                     throw IllegalArgumentException("Completion position is not an identifier boundary")
                 }
@@ -37,8 +55,7 @@ public class CompletionSpan {
             }
         }
         if (diagnostics.GetErrorCount() != 0) { throw IllegalArgumentException("Completion requires a lexically valid snapshot") }
-        first = start; last = end
-        prefix = if (chosen) { text[start..offset] } else { "" }
+        return [start, end]
     }
     private static func byteOffset(text: String, line: Int64, column: Int64): Int64 {
         var row: Int64 = 1; var offset: Int64 = 0

@@ -224,6 +224,21 @@ if(mode==='subpackage')for(const graph of [true,false])await client('subpackage-
  await finish(c);
 },0);
 
+if(mode==='interpolation')await client('interpolation',async c=>{
+ await init(c);
+ const p=path.join(directory,'expression.cj');let version=0;
+ for(const [expression,allowed,isStatic] of [['this.va|lue',true,false],['"${this.va|lue}"',true,false],
+    ['"${this.|}"',true,false],['"${this.self().va|lue}"',true,false],['"${"${this.va|lue}"}"',true,false],['"this.va|lue"',false,false],
+    ['"${this.va|lue}"',false,true]]){
+   const input=marked('package example\nclass Box { public let value = "ok"\nfunc self(): Box { this }\n'+(isStatic?'static ':'')+'func read(): String { '+expression+' } }\n');
+   if(!version)await open(c,p,input.text,++version);else await change(c,p,input.text,++version);
+   const result=await complete(c,p,input.point);
+   const item=result.result?.items?.find(i=>i.label==='value');
+   assert.equal(Boolean(item),allowed,expression+' '+JSON.stringify(result));
+   if(item)assert.equal(apply(input.text,item),input.text.replace('this.}', 'this.value}'));
+ }
+ await finish(c);
+},0);
 
 if(mode==='local-signature')await client('local-signature',async c=>{
  const p=path.join(directory,'api.cj'),db=path.join(directory,'compile_commands.json');
