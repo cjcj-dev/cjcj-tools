@@ -58,7 +58,7 @@ class HeadOptions {
 
     func excluded(path: String): Bool {
         for (pattern in excludes) {
-            if (pattern.matcher(path).find().isSome()) { return true }
+            if (pattern.find(path).isSome()) { return true }
         }
         return false
     }
