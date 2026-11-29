@@ -9,9 +9,7 @@ package cjcov.util
 import std.fs.*
 import std.collection.*
 import std.regex.*
-import std.unicode.UnicodeStringExtension
-import std.process.*
-import std.fs.exists as fs_exists
+import std.env.{getVariable, setVariable}
 
 public func getCjVersion() {
     return "Cangjie Coverage: 1.3.0-alpha.08"
@@ -121,7 +119,7 @@ public func replaceSpecialChar(inputStr: String): String {
     // '/' is a normal char for path, so change it into _
     var newStr = inputStr.replace("/", "_")
     newStr = newStr.replace(#"\"#, "_")
-    return Regex("[^0-9a-zA-Z_.=]", Unicode).matcher(newStr).replaceAll("=")
+    return Regex("[^0-9a-zA-Z_.=]", [Unicode]).replaceAll(newStr, "=")
 }
 
 public func cmp(str1: String, str2: String): Ordering {
@@ -133,16 +131,16 @@ public func cmpInt64(num1: Int64, num2: Int64): Ordering {
 }
 
 public func modifyEnv(key: String, value: String, separator!: String = ":") {
-    var envValue = Process.current.getEnv(key) ?? ""
+    var envValue = getVariable(key) ?? ""
 
     if (envValue.count(value) > 0) {
         return
     }
 
     if (envValue.size != 0) {
-        Process.current.setEnv(key, value + separator + envValue)
+        setVariable(key, value + separator + envValue)
     } else {
-        Process.current.setEnv(key, value)
+        setVariable(key, value)
     }
 }
 

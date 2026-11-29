@@ -9,6 +9,7 @@ package cjcov.core
 import std.fs.*
 import std.regex.*
 import std.collection.*
+import std.sort.sort
 import stdx.log.*
 import stdx.logger.*
 import std.convert.*
@@ -256,10 +257,7 @@ func foundSourceFile(srcFileNameOrigin: String, gcovFile: String, options: Comma
 
 func supportPathRegex(path: String, srcPath: String): Bool {
     var pattern = path.replace(#"\"#, #"\\"#).replace(".", #"\."#).replace("*", ".*")
-    match (Regex(pattern).matcher(srcPath).fullMatch()) {
-        case Some(_) => return true
-        case None => return false
-    }
+    return Regex(pattern).find(srcPath)?.matchString() == Some(srcPath)
 }
 
 func parseGcovHead(gcovFile: String, options: Command, logger: SimpleLogger): (Bool, String, Array<String>) {
@@ -488,9 +486,9 @@ func mergeGcovData(datas: ArrayList<GcovData>): GcovData {
     mergeData.uncovered = ArrayList<Int64>(newUncovered)
     mergeData.noncode = ArrayList<Int64>(newNonCode)
 
-    mergeData.covered.sortBy(comparator: cmpInt64, stable: true)
-    mergeData.uncovered.sortBy(comparator: cmpInt64, stable: true)
-    mergeData.noncode.sortBy(comparator: cmpInt64, stable: true)
+    sort(mergeData.covered, by: cmpInt64, stable: true)
+    sort(mergeData.uncovered, by: cmpInt64, stable: true)
+    sort(mergeData.noncode, by: cmpInt64, stable: true)
     mergeData.branches = allBranches
     return mergeData
 }

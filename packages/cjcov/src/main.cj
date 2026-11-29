@@ -7,7 +7,7 @@
 package cjcov
 
 import std.collection.*
-import std.process.*
+import std.env.getVariable
 import std.fs.*
 import std.regex.*
 import cjcov.util.*
@@ -31,15 +31,13 @@ public func checkIncludeExcludeParams(params: ArrayList<String>): ArrayList<Stri
     for (param in params) {
         var path = param.removeSuffix(getSep())
         path = convertPath(path)
-        match (Regex(PATH_REGEX_PATTERN).matcher(path).fullMatch()) {
-            case Some(re) =>
-                var sep = getSep()
+        if (Regex(PATH_REGEX_PATTERN).find(path)?.matchString() == Some(path)) {
+            var sep = getSep()
 
-                // -e ".//dir1/*_test.cj" will be converted to -e 'currentAbspath/dir1/.*_test\.cj'
-                // -e ".\\dir1\*_test.cj" will be converted to -e 'currentAbspath\dir1\.*_test\.cj'
-                res.add(re.matchString().replace("." + sep, curPath).replace(sep + sep, sep))
-                continue
-            case None => ()
+            // -e ".//dir1/*_test.cj" will be converted to -e 'currentAbspath/dir1/.*_test\.cj'
+            // -e ".\\dir1\*_test.cj" will be converted to -e 'currentAbspath\dir1\.*_test\.cj'
+            res.add(path.replace("." + sep, curPath).replace(sep + sep, sep))
+            continue
         }
 
         if (exists(path)) {
@@ -164,7 +162,7 @@ public func initCmdOptions(options: Command): (Bool, Command) {
 
 @When[os == "Windows"]
 func setCjcovEnv() {
-    let cangjieHome = Process.current.getEnv("CANGJIE_HOME") ?? ""
+    let cangjieHome = getVariable("CANGJIE_HOME") ?? ""
     let llvmBin = cangjieHome + #"\third_party\llvm\bin"#
     let llvmLib = cangjieHome + #"\third_party\llvm\lib"#
     if (directoryExists(llvmBin)) {
@@ -174,7 +172,7 @@ func setCjcovEnv() {
 
 @When[os == "Linux" || os == "macOS"]
 func setCjcovEnv() {
-    let cangjieHome = Process.current.getEnv("CANGJIE_HOME") ?? ""
+    let cangjieHome = getVariable("CANGJIE_HOME") ?? ""
     let llvmBin = cangjieHome + "/third_party/llvm/bin"
     let llvmLib = cangjieHome + "/third_party/llvm/lib"
     if (directoryExists(llvmBin)) {
@@ -256,8 +254,7 @@ func checkLLVMCov(): Int64 {
     return 0
 }
 
-main(): Int64 {
-    let sysArgs = Process.current.arguments
+main(sysArgs: Array<String>): Int64 {
     var argMap: HashMap<String, String> = HashMap<String, String>()
 
     // If only one system parameter gived, return a default Command class.

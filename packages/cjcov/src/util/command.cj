@@ -6,7 +6,6 @@
 
 package cjcov.util
 
-import std.posix.*
 import std.process.*
 import std.fs.*
 import std.collection.*

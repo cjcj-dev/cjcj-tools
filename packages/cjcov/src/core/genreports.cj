@@ -10,6 +10,7 @@ import stdx.encoding.json.*
 import std.fs.*
 import std.time.*
 import std.collection.*
+import std.sort.sort
 import std.convert.*
 import cjcov.util.*
 import stdx.serialization.serialization.*
@@ -153,7 +154,7 @@ class Html {
             srcFileNames.add(srcFileName)
         }
 
-        srcFileNames.sortBy(comparator: cmp, stable: true)
+        sort(srcFileNames, by: cmp, stable: true)
         for (srcFileName in srcFileNames) {
             var hd = this.covdata[srcFileName]
             rowMap.clear()
@@ -487,7 +488,7 @@ public func genJsonReport(covdata: HashMap<String, CoverageData>, options: Comma
     for (fname in covdata.keys()) {
         filePathList.add(fname)
     }
-    filePathList.sortBy(comparator: cmp, stable: true)
+    sort(filePathList, by: cmp, stable: true)
 
     var fileListJson = FileListJson()
     for (fname in filePathList) {
