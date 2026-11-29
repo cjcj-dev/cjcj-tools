@@ -138,7 +138,11 @@ class Layout {
         let left = syntax.tokens[previous]; let right = syntax.tokens[current]
         let a = left.text; let b = right.text
         if (breakDots.contains(right.first)) { return nest(hard(), options.indentWidth) }
-        if (softDots.contains(right.first)) { return nest(soft(""), options.indentWidth) }
+        if (softDots.contains(right.first)) {
+            // A line comment consumes everything up to the next physical newline.
+            let line = if (left.token.kind == TokenKind.COMMENT && a.startsWith("//")) { hard() } else { soft("") }
+            return nest(line, options.indentWidth)
+        }
         let gap = syntax.source.buffer[left.last..right.first]
         let lines = right.token.Begin().line - left.token.End().line
         let lineBreak = lines > 0 || gap.contains("\n") || gap.contains("\r")
