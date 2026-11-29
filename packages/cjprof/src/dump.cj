@@ -6,7 +6,7 @@ foreign func kill(pid: Int32, signal: Int32): Int32
 
 // Stage the copy beside the destination. A short input or failed publication
 // must leave the source available and the previous destination untouched.
-func copyDump(data: String, output: String): Unit {
+func publishDumpCopy(data: String, output: String): Unit {
     let parent = Path(output).parent
     let temp = File.createTemp(if (parent.isEmpty()) { Path(".") } else { parent })
     let staged = temp.info.path
@@ -26,8 +26,7 @@ func copyDump(data: String, output: String): Unit {
         } finally { temp.close() }
         let err = replaceFile(staged.toString(), output)
         if (err != 0) { throw FSException("cannot publish heap dump: errno=${err}") }
-    } finally { removeIfExists(staged) }
-    remove(data)
+    } catch (e: Exception) { removeIfExists(staged); throw e }
 }
 
 func dumpHeap(pid: Int32, output: String): Int64 {
@@ -42,8 +41,16 @@ func dumpHeap(pid: Int32, output: String): Int64 {
         sleep(100*Duration.millisecond)
     }
     let err = replaceFile(data, output)
-    if (err == 18) { copyDump(data, output) } // EXDEV on Linux
-    else if (err != 0) { throw FSException("cannot publish heap dump: errno=${err}") }
+    if (err == 18) { // EXDEV on Linux
+        try { publishDumpCopy(data, output) }
+        catch (e: Exception) { throw FSException("heap dump not published to '${output}': ${e.message}") }
+        // The destination is committed. A cleanup failure must not invite republishing it.
+        try { remove(data) }
+        catch (e: Exception) {
+            eprintln("Heap dump published to '${output}'; source not removed: '${data}': ${e.message}")
+            return 2
+        }
+    } else if (err != 0) { throw FSException("cannot publish heap dump: errno=${err}") }
     println("Heap data is successfully dump to file '${output}'.")
     return 0
 }
