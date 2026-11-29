@@ -206,7 +206,6 @@ public class Parser {
                 }
             case _ => throw ParseException("Unexpected key type ${it.typ}")
         }
-        throw ParseException("unreachable")
     }
 
     func value(it: Item, parentIsArray: Bool): (TomlValue, TomlType) {
@@ -264,7 +263,6 @@ public class Parser {
                 return (TomlObject(v), t)
             case _ => throw ParseException("Unexpected value type: ${it.typ}")
         }
-        throw ParseException("unreachable")
     }
 
     func valueInteger(it: Item): (Int64, TomlType) {

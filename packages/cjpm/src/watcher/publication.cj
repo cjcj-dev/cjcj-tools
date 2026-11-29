@@ -3,7 +3,6 @@ package cjpm.watcher
 import std.collection.*
 import std.fs.*
 import std.sync.*
-import std.time.*
 
 // CJC creates and removes .cjo.flag during publication. Linux must retain the
 // kernel event even when the file no longer exists. Register before dispatching

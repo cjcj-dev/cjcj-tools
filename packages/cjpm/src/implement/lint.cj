@@ -8,6 +8,7 @@ package cjpm.implement
 
 import std.collection.*
 import cjpm.config.*
+@When[os == "macOS"]
 import std.env.*
 import std.fs.*
 

@@ -327,8 +327,8 @@ private func registerCompileTasks(
     }
 
     for (compileTask in compileTasksData) {
-        registerReadSourceTask(engine, compileTask, buildConfig)
-        registerReadCompilerOptionsTask(engine, compileTask, buildConfig)
+        registerReadSourceTask(engine, compileTask)
+        registerReadCompilerOptionsTask(engine, compileTask)
 
         let taskDeps = if (!buildConfig.isCompilePipelineParallel && compileTask.requiresOnlyTypeInfo) {
             let mappedDepTasks = ArrayList<TaskId>()
@@ -359,7 +359,7 @@ private func registerCompileTasks(
         if (typeInfoOnlyDeps.contains(monitorId)) {
             let channel = MonitorChannel()
             monitorChannels.add(compileTask.id, channel)
-            registerMonitorTask(engine, compileTask, monitorId, buildConfig, channel)
+            registerMonitorTask(engine, compileTask, monitorId, channel)
         }
 
         if (!buildConfig.isCompilePipelineParallel && typeInfoOnlyDeps.contains(compileTask.id)) {
@@ -377,7 +377,7 @@ private func collectRebuildList(engine: IncrementalEngine): HashSet<String> {
     } |> collectHashSet
 }
 
-private func createArtifactGroup(compileTask: CompileTask, buildConfig: BuildConfig): ArtifactGroup {
+private func createArtifactGroup(compileTask: CompileTask): ArtifactGroup {
     func cjo(): Artifact { 
         Artifact(Path(compileTask.targetPath).join("${swapOrgName(compileTask.fullName)}.cjo").toString(), CheckTimestamp) 
     }
@@ -415,7 +415,7 @@ private func createArtifactGroup(compileTask: CompileTask, buildConfig: BuildCon
 }
 
 // Create task which computes the hash of source files in the directory without `*_test.cj` files
-private func registerReadSourceTask(engine: IncrementalEngine, compileTask: CompileTask, buildConfig: BuildConfig): Unit {
+private func registerReadSourceTask(engine: IncrementalEngine, compileTask: CompileTask): Unit {
     let id = TaskId.ReadPackageSource(compileTask.fullName, compileTask.sourceSetDir)
     // In case of macro package cross compilation this task can be added twice
     if (engine.taskContext.taskStorage.contains(id)) {
@@ -430,7 +430,7 @@ private func registerReadSourceTask(engine: IncrementalEngine, compileTask: Comp
 }
 
 // Create task which stores the hash code of compiler options, which are not affecting the stored location of the binary
-private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileTask: CompileTask, buildConfig: BuildConfig): Unit {
+private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileTask: CompileTask): Unit {
     let id = TaskId.ReadCompilerOptions(compileTask.id.toString())
 
     if (engine.taskContext.taskStorage.contains(id)) {
@@ -455,7 +455,7 @@ private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileT
 // Create task of compiler call, which returns the locations of expected to be produced artifacts
 private func registerCompilerCallTaskWithDeps(engine: IncrementalEngine, compileTask: CompileTask, deps: Array<TaskId>, buildConfig: BuildConfig) {
     let id = compileTask.id
-    let artifacts = createArtifactGroup(compileTask, buildConfig)
+    let artifacts = createArtifactGroup(compileTask)
     
     let comp: () -> ArtifactGroup = { => 
         if (!createDirectory(compileTask.targetPath)) {
@@ -482,7 +482,7 @@ private func registerCompilerCallTaskWithDeps(engine: IncrementalEngine, compile
 }
 
 // Create monitor task that receives notification from compile task
-private func registerMonitorTask(engine: IncrementalEngine, compileTask: CompileTask, monitorId: TaskId, buildConfig: BuildConfig, channel: MonitorChannel) {
+private func registerMonitorTask(engine: IncrementalEngine, compileTask: CompileTask, monitorId: TaskId, channel: MonitorChannel) {
     let upstreamId = compileTask.id
 
     let cjoPath = Path(compileTask.targetPath).join("${swapOrgName(compileTask.fullName)}.cjo").toString()
@@ -1007,7 +1007,6 @@ private class IncrementalEngine {
 
     private var finalized = false
     private var askAllFlag = false
-    private let askedTasks = ArrayList<TaskId>()
 
     init(
         cacheLocation!: Path,
@@ -1034,11 +1033,6 @@ private class IncrementalEngine {
     func askAll(): Unit {
         taskContext.checkFinalized()
         askAllFlag = true
-    }
-
-    func ask(taskId: TaskId): Unit {
-        taskContext.checkFinalized()
-        askedTasks.add(taskId)
     }
 
     private func processAskedTasks() {

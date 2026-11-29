@@ -9,7 +9,6 @@ package cjpm.config
 import std.fs.*
 import std.sync.*
 import std.fs.remove as fsRemove
-import std.posix.*
 import std.env.*
 
 let createDirectoryMtx: Mutex = Mutex()
@@ -143,8 +142,7 @@ public func getAbsolutePath(path: String): (String, Bool) {
             let home: String = getVariable(HOME_ENV) ?? "/"
             ppath = replaceEnvVars(path.replace("~", home))
         case '.' =>
-            let current = getcwd()
-            ppath = replaceEnvVars(Path(current).join(path).toString())
+            ppath = replaceEnvVars(getWorkingDirectory().join(path).toString())
         case _ => ppath = replaceEnvVars(path)
     }
     try {

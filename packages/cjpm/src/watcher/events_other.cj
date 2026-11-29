@@ -1,6 +1,8 @@
 package cjpm.watcher
 
+@When[os != "Linux"]
 import std.collection.*
+@When[os != "Linux"]
 import std.fs.*
 
 // Existing non-Linux behavior retained pending each platform's native event

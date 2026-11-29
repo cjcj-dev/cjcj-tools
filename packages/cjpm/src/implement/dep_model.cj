@@ -10,7 +10,6 @@ import std.collection.*
 import std.collection.concurrent.*
 import std.sync.*
 import std.fs.*
-import std.sort.*
 import stdx.encoding.json.*
 import stdx.serialization.serialization.*
 import cjpm.config.*
@@ -321,7 +320,6 @@ class DepModel {
                 tomlInfo.pkg.outputType = outputType
             }
             if (let Exe <- tomlInfo.pkg.outputType) {
-                let pathLoc = Path(curModulePath).join(CONFIG_FILE_NAME).toString()
                 tomlInfo.pkg.outputType = Static
             }
             // verify that `requires` block that added this module is compatible with its medatada
@@ -935,8 +933,6 @@ class DepModel {
 
             case _ =>
                 throw Exception("this data is not DataModelStruct")
-                eprintln("Warning: load ${depCachePath} failed\n")
-                return
         }
     }
 
