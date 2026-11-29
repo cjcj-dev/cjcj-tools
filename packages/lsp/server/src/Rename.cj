@@ -3,7 +3,6 @@ package cangjie_lsp
 import std.collection.*
 import std.fs.*
 import std.env.*
-import std.console.Console
 import stdx.encoding.json.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*
@@ -160,7 +159,7 @@ class RenameTransaction {
                 let candidate = SemanticDocument(nextSources[old.snapshot.uri], sdk, importPaths: [temporary],
                     companions: peers.toArray(), compilerArguments: args.toArray(), noSubpackages: old.noSubpackages)
                 if (!candidate.succeeded) {
-                    for (diag in candidate.records) { Console.stdErr.writeln(if (diag.isRefactor) { diag.errorMessage } else { diag.diagMessage }) }
+                    for (diag in candidate.records) { getStdErr().writeln(if (diag.isRefactor) { diag.errorMessage } else { diag.diagMessage }) }
                     throw IllegalArgumentException("Rename candidate failed semantic analysis")
                 }
                 // Match FindSerializationFile: grouped paths across all roots are
@@ -189,7 +188,7 @@ class RenameTransaction {
             }
             let key = loc.path + ":" + at.toString() + ":" + binding.isDeclaration.toString()
             if (after.contains(key) && after[key] != id) {
-                Console.stdErr.writeln("LSP_RENAME_BINDING_CONFLICT package=" + doc.SourcePackageName() + " location=" + key + " previous=" + after[key] + " next=" + id + " symbol=" + binding.name + " export=" + binding.exportKey)
+                getStdErr().writeln("LSP_RENAME_BINDING_CONFLICT package=" + doc.SourcePackageName() + " location=" + key + " previous=" + after[key] + " next=" + id + " symbol=" + binding.name + " export=" + binding.exportKey)
                 throw IllegalArgumentException("Ambiguous candidate binding")
             }
             after[key] = id

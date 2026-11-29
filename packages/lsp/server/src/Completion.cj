@@ -1,7 +1,6 @@
 package cangjie_lsp
 import std.collection.*
 import std.fs.*
-import std.console.Console
 import stdx.encoding.json.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*

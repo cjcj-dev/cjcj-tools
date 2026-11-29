@@ -1,7 +1,7 @@
 package cangjie_lsp
 
 import std.collection.*
-import std.console.Console
+import std.env.{getStdOut, getStdErr}
 import std.convert.*
 import std.fs.*
 import stdx.encoding.json.*
@@ -120,7 +120,7 @@ func documentPath(raw: String): String {
     return Path(documentPath(directory)).join(path.fileName).toString()
 }
 func parent(path: String): String { return Path(path).parent.toString() }
-func send(value: JsonValue): Unit { Console.stdOut.write(EncodeMessage(value.toString())); Console.stdOut.flush() }
+func send(value: JsonValue): Unit { getStdOut().write(EncodeMessage(value.toString())); getStdOut().flush() }
 func response(id: JsonValue, result: JsonValue): Unit {
     send(object([("jsonrpc", JsonString("2.0")), ("id", id), ("result", result)]))
 }
@@ -219,7 +219,7 @@ class Server {
                 currentGraph = project
             }
             catch (exception: Exception) {
-                Console.stdErr.writeln("LSP_PROJECT_ERROR " + exception.message)
+                getStdErr().writeln("LSP_PROJECT_ERROR " + exception.message)
                 for (snapshot in opened) { publish(snapshot.uri, snapshot.version, [projectDiagnostic(exception.message)]) }
                 return
             }
@@ -267,14 +267,14 @@ class Server {
                 SemanticDocument(snapshot, sdk, companions: peers.toArray(), compilerArguments: arguments, noSubpackages: leaf)
             }
                 catch (exception: Exception) {
-                    Console.stdErr.writeln("LSP_PROJECT_ANALYSIS_ERROR " + exception.message)
+                    getStdErr().writeln("LSP_PROJECT_ANALYSIS_ERROR " + exception.message)
                     if (let Some(version) <- openVersions.get(snapshot.uri)) { publish(snapshot.uri, version, [projectDiagnostic(exception.message)]) }
                     continue
                 }
             semantics[snapshot.uri] = semantic
             let items = ArrayList<JsonValue>()
             var hasError = false
-            Console.stdErr.writeln("LSP_ANALYSIS sdk=" + sdk + " file=" + snapshot.uri +
+            getStdErr().writeln("LSP_ANALYSIS sdk=" + sdk + " file=" + snapshot.uri +
                 " succeeded=" + semantic.succeeded.toString() + " errors=" + semantic.diagnostics.GetErrorCount().toString())
             for (diag in semantic.records) {
                 let begin = if (diag.isRefactor) { diag.mainHint.range.begin } else { diag.start }
@@ -294,7 +294,7 @@ class Server {
                 }
                 let message = if (diag.isRefactor) { diag.errorMessage } else { diag.diagMessage }
                 if (begin.fileID == 0) {
-                    Console.stdErr.writeln("LSP_ANALYSIS_DIAGNOSTIC sdk=" + sdk + " file=" + snapshot.uri +
+                    getStdErr().writeln("LSP_ANALYSIS_DIAGNOSTIC sdk=" + sdk + " file=" + snapshot.uri +
                         " succeeded=" + semantic.succeeded.toString() + " message=" + message)
                 }
                 let severity: Int64 = match (diag.diagSeverity) {
@@ -473,7 +473,7 @@ class Server {
 }
 
 main(args: Array<String>): Int64 {
-    if (args.size != 2 || args[0] != "--sdk") { Console.stdErr.writeln("Usage: cangjie-lsp --sdk <target SDK>"); return 2 }
+    if (args.size != 2 || args[0] != "--sdk") { getStdErr().writeln("Usage: cangjie-lsp --sdk <target SDK>"); return 2 }
     prepareStdio()
     let server = Server(args[1]); let framer = MessageFramer(); let buffer = Array<UInt8>(4096, repeat: 0)
     try {
@@ -489,12 +489,12 @@ main(args: Array<String>): Int64 {
                 catch (exception: Exception) {
                     if (let Some(obj) <- (value as JsonObject)) {
                         if (let Some(id) <- obj.get("id")) { error(id, -32602, exception.message) }
-                        else { Console.stdErr.writeln(exception.message) }
+                        else { getStdErr().writeln(exception.message) }
                     } else { error(JsonNull(), -32600, "Invalid request") }
                 }
                 if (server.exiting) { break }
             }
         }
-    } catch (exception: Exception) { Console.stdErr.writeln(exception.message); return 2 }
+    } catch (exception: Exception) { getStdErr().writeln(exception.message); return 2 }
     return server.exitCode
 }
