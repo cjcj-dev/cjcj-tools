@@ -38,3 +38,7 @@ for (const [input, args, target] of [[api,[],output],[src,['-p'],path.join(work,
   assert.doesNotMatch(emitted,/Callback/);
   assert.doesNotMatch(emitted,/func (receiver|localArg)/,'local signatures must be omitted');
 }
+
+const help=spawnSync(bin,['-h'],{encoding:'utf8'});
+assert.equal(help.status,0);
+assert.match(help.stdout,/--enable-local-mode.*omit local-only signatures/);

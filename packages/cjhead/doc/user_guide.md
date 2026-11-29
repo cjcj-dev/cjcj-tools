@@ -216,3 +216,5 @@ public interface Digest {
 public func digest<T>(algorithm: T, data: String): Array<Byte> where T <: Digest
 
 ```
+
+处理使用实验性 local 语法的源码时，给 cjhead 传入 `--enable-local-mode`。此选项对单文件、目录和 `-p` 生效，默认关闭。显式 local 接收者、local 参数或返回类型以及 `exclave` 函数不会导出；只在函数体内使用 local 不影响普通签名的导出。

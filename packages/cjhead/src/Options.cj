@@ -5,7 +5,7 @@ import std.env.getVariable
 import std.regex.*
 import cjcj::utils.FileUtil
 
-let helpText = "Usage:  cjhead [OPTION...]\n\nOPTION:\n  -i,              Input file or directory\n  -o,              Output directory or file (default: .)\n  -p,              Merge each package into one .cj.d file\n  --import-path,   Cjo path to scan (repeatable)\n  --macro-path,    Macro path to resolve the macro (repeatable)\n  --exclude,       File of exclusion regular expressions\n  -h,              Print help\n"
+let helpText = "Usage:  cjhead [OPTION...]\n\nOPTION:\n  -i,              Input file or directory\n  -o,              Output directory or file (default: .)\n  -p,              Merge each package into one .cj.d file\n  --enable-local-mode, Parse local syntax and omit local-only signatures\n  --import-path,   Cjo path to scan (repeatable)\n  --macro-path,    Macro path to resolve the macro (repeatable)\n  --exclude,       File of exclusion regular expressions\n  -h,              Print help\n"
 
 class HeadOptions {
     var input = ""
