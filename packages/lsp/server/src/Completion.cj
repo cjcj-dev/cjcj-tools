@@ -8,6 +8,7 @@ import cangjie_lsp_protocol.*
 
 class CompletionRequest {
     let sdk: String
+    let noSubpackages: Bool
     let original: DocumentSnapshot
     let span: CompletionSpan
     let peers: Array<DocumentSnapshot>
@@ -15,21 +16,22 @@ class CompletionRequest {
     let marker: String
     let database: String
     let databaseBytes: String
-    init(sdk: String, semantics: HashMap<String, SemanticDocument>, database: String,
+    init(sdk: String, semantics: HashMap<String, SemanticDocument>, database: String, analyzedDatabase: String, selectedGraph: Option<ProjectGraph>,
         path: String, point: ProtocolPosition) {
         this.sdk = sdk; this.database = database
-        original = semantics.get(path).getOrThrow().snapshot
+        let document = semantics.get(path).getOrThrow()
+        original = document.snapshot; noSubpackages = document.noSubpackages
         span = CompletionSpan(original.text, point)
         var name = "__CangjieCompletionHole"
         while (original.text.contains(name)) { name += "X" }
         marker = name
-        databaseBytes = if (database.isEmpty()) { "" } else { String.fromUtf8(File.readFrom(database)) }
+        databaseBytes = analyzedDatabase
         let selected = ArrayList<DocumentSnapshot>()
         if (database.isEmpty()) {
             arguments = []
             for (semantic in semantics.values()) { if (parent(semantic.snapshot.uri) == parent(path)) { selected.add(semantic.snapshot) } }
         } else {
-            let graph = ProjectGraph(database)
+            let graph = selectedGraph.getOrThrow()
             let command = graph.files.get(path).getOrThrow()
             arguments = command.semanticArguments()
             for (file in command.files) { selected.add(semantics.get(file).getOrThrow().snapshot) }
@@ -45,7 +47,7 @@ class CompletionRequest {
     }
     func compile(text: DocumentSnapshot): SemanticDocument {
         let sources = peers.map { peer => if (peer.uri == original.uri) { text } else { peer } }
-        return SemanticDocument(text, sdk, companions: sources, compilerArguments: arguments)
+        return SemanticDocument(text, sdk, companions: sources, compilerArguments: arguments, noSubpackages: noSubpackages)
     }
     func sameDeclaration(name: CompletionName, binding: SemanticBinding, probe: DocumentSnapshot,
         candidate: DocumentSnapshot): Bool {

@@ -1,6 +1,7 @@
 package cangjie_lsp_core
 
 import std.collection.*
+import std.fs.exists
 import cangjie_lsp_protocol.*
 import cjcj::ast.*
 import cjcj::ast.File as ASTFile
@@ -80,23 +81,31 @@ public class SemanticDocument {
     public let snapshot: DocumentSnapshot
     public let diagnostics = DiagnosticEngine()
     public let compiler: CompilerInstance
+    public let noSubpackages: Bool
     public let succeeded: Bool
     public let records: ArrayList<Diagnostic>
     private let occurrences = ArrayList<BoundOccurrence>()
     private let unsupportedImports = HashSet<Decl>()
     private let sourceDeclarations = HashMap<Decl, Decl>()
 
-    public init(snapshot: DocumentSnapshot, targetSdk: String, importPaths!: Array<String> = [], companions!: Array<DocumentSnapshot> = [], compilerArguments!: Array<String> = []) {
+    public init(snapshot: DocumentSnapshot, targetSdk: String, importPaths!: Array<String> = [], companions!: Array<DocumentSnapshot> = [], compilerArguments!: Array<String> = [], noSubpackages!: Bool = false) {
         this.snapshot = snapshot
+        this.noSubpackages = noSubpackages
         let invocation = CompilerInvocation()
         let args = ArrayList<String>(compilerArguments)
         if (args.isEmpty()) {
             args.add(sdkCompilerEntry(targetSdk)); args.add("--output-type=staticlib")
+            if (noSubpackages) { args.add("--no-sub-pkg") }
             for (directory in importPaths) { args.add("--import-path=" + directory) }
-            args.add(snapshot.uri)
-            for (peer in companions) { if (peer.uri != snapshot.uri) { args.add(peer.uri) } }
+            if (exists(snapshot.uri)) { args.add(snapshot.uri) }
+            for (peer in companions) { if (peer.uri != snapshot.uri && exists(peer.uri)) { args.add(peer.uri) } }
         }
         if (!invocation.ParseArgs(args)) { throw IllegalArgumentException("Invalid frontend arguments") }
+        // Option parsing validates physical source paths. Register any selected
+        // editor-only source with the same URI used by the compiler buffer cache.
+        let inputs = invocation.globalOptions.srcFiles
+        if (!inputs.contains(snapshot.uri)) { inputs.add(snapshot.uri) }
+        for (peer in companions where !inputs.contains(peer.uri)) { inputs.add(peer.uri) }
         invocation.globalOptions.executablePath = sdkCompilerEntry(targetSdk)
         // --sdk selects the analysis modules independently of the host process
         // and of a symlinked compiler entry. DetectCangjieHome realpaths argv0.

@@ -94,7 +94,6 @@ for(const test of fixtures.filter(test=>mode==='basic'||mode.split(',').includes
   await finish(c);
  },0);
 }
-console.log('COMPLETION_STDIO_PASS '+cases.length);
 
 if(mode==='project')await client('completion-project',async c=>{
  const db=project+'/compile_commands.json',helper=project+'/helper/src/lib.cj';
@@ -180,3 +179,50 @@ if(mode==='lifecycle')await client('completion-lifecycle',async c=>{
  const unknown=await complete(c,project+'/not-selected.cj',{line:0,character:0});assert.equal(unknown.error?.code,-32602,'COMPLETION_UNKNOWN_DOCUMENT_REJECT');
  await finish(c);
 },0);
+
+if(mode==='removed-source')await client('removed-source',async c=>{
+ const main=path.join(directory,'main.cj'), sibling=path.join(directory,'peer.cj'), db=path.join(directory,'db.json');
+ const text='package example\nfunc use(): Int64 { peer() }\n', peer='package example\nfunc peer(): Int64 { 1 }\n';
+ fs.writeFileSync(main,text);fs.writeFileSync(sibling,peer);
+ const arguments_=['cjc','--output-type=staticlib',main,sibling];
+ fs.writeFileSync(db,JSON.stringify([main,sibling].map(file=>({directory,file,arguments:arguments_}))));
+ await init(c,{initializationOptions:{compilationDatabase:db}});
+ assert.deepEqual(await open(c,main,text),[]);
+ async function watched(type) {
+   c.drain();c.send(note('workspace/didChangeWatchedFiles',{changes:[{uri:uri(sibling),type}]}));
+   return (await c.take(x=>x.method==='textDocument/publishDiagnostics'&&sameUri(x.params.uri,uri(main)))).params.diagnostics;
+ }
+ fs.unlinkSync(sibling);
+ const missing=await watched(3);assert(missing.some(d=>d.severity===1 && d.message.includes("undeclared identifier 'peer'")),'ordinary missing symbol diagnostic');
+ assert.deepEqual(await open(c,sibling,peer),[],'open overlay wins over deletion');
+ assert.deepEqual(await change(c,main,text,2),[]);
+ fs.writeFileSync(sibling,peer);assert.deepEqual(await watched(1),[]);
+ await finish(c);
+},0);
+
+if(mode==='subpackage')for(const graph of [true,false])await client('subpackage-'+graph,async c=>{
+ const root=path.join(directory,graph?'project':'workspace'),child=path.join(root,'child');
+ fs.mkdirSync(child,{recursive:true});
+ const main=path.join(root,'main.cj'),nested=path.join(child,'sub.cj'),db=path.join(root,'compile_commands.json');
+ const text='package sample\ninternal import std.fs.File\nimport std.collection.*\nimport std.sync.Mutex\nfunc use(): Int64 { ArrayList<Int64>().size }\n';
+ const sub='package sample.child\npublic func keep(): Int64 { 1 }\n';
+ fs.writeFileSync(main,text);fs.writeFileSync(nested,sub);
+ fs.writeFileSync(db,JSON.stringify([main,nested].map(file=>({directory:path.dirname(file),file,arguments:['cjc','--output-type=staticlib',file]}))));
+ await init(c,graph?{initializationOptions:{compilationDatabase:db}}:{workspaceFolders:[{uri:uri(root),name:'sample'}]});
+ function check(ds,unused){
+   assert.equal(ds.some(d=>d.message.includes("unused import 'std.fs.File'")),unused,JSON.stringify(ds));
+   assert(ds.some(d=>d.message.includes("unused import 'std.sync.Mutex'")),JSON.stringify(ds));
+   assert(!ds.some(d=>d.severity===1 || d.message.includes('std.collection')),JSON.stringify(ds));
+ }
+ check(await open(c,main,text),false);
+ async function watched(type){
+   c.drain();c.send(note('workspace/didChangeWatchedFiles',{changes:[{uri:uri(child),type}]}));
+   return (await c.take(x=>x.method==='textDocument/publishDiagnostics'&&sameUri(x.params.uri,uri(main)))).params.diagnostics;
+ }
+ fs.rmSync(child,{recursive:true});check(await watched(3),true);
+ fs.mkdirSync(child);fs.writeFileSync(nested,sub);check(await watched(1),false);
+ await finish(c);
+},0);
+
+
+console.log('COMPLETION_STDIO_PASS '+cases.length);

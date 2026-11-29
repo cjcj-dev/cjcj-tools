@@ -134,6 +134,9 @@ class Server {
     let semantics = HashMap<String, SemanticDocument>()
     let openedUris = HashMap<String, String>()
     let workspaceRoots = HashSet<String>()
+    let removedSources = HashSet<String>()
+    var currentGraph: Option<ProjectGraph> = None
+    var analyzedDatabase = ""
     var compilationDatabase = ""
     var versionedEdits = false
     var initialized = false
@@ -172,7 +175,11 @@ class Server {
             ("source", JsonString("cangjie")), ("message", JsonString(message))])
     }
     func configure(value: JsonValue): Unit {
-        if (let Some(database) <- value.asObject().get("compilationDatabase")) { compilationDatabase = database.asString().getValue() }
+        if (let Some(database) <- value.asObject().get("compilationDatabase")) {
+            let next = database.asString().getValue()
+            if (next != compilationDatabase) { removedSources.clear() }
+            compilationDatabase = next
+        }
     }
     func projectLocations(key: String, declarationsOnly!: Bool = false, includeDeclaration!: Bool = false): Array<SemanticLocation> {
         let result = ArrayList<SemanticLocation>(); let seen = HashSet<String>()
@@ -184,14 +191,29 @@ class Server {
         }
         return result.toArray()
     }
+    func workspaceHasChild(directory: String, opened: Array<DocumentSnapshot>): Bool {
+        for (doc in opened where parent(parent(doc.uri)) == directory) { return true }
+        if (!exists(directory)) { return false }
+        for (child in Directory.readFrom(directory) where child.isDirectory()) {
+            for (file in Directory.readFrom(Path(directory).join(child.name)) where
+                file.isRegular() && file.name.endsWith(".cj") && !file.name.endsWith("_test.cj")) { return true }
+        }
+        return false
+    }
     func analyze(): Unit {
-        semantics.clear()
+        semantics.clear(); currentGraph = None; analyzedDatabase = ""
         let opened = documents.Snapshots()
         let sources = HashMap<String, DocumentSnapshot>()
         let openVersions = HashMap<String, Int64>()
         var project: Option<ProjectGraph> = None
         if (!compilationDatabase.isEmpty()) {
-            try { project = Some(ProjectGraph(compilationDatabase)) }
+            try {
+                let overlays = HashSet<String>()
+                for (snapshot in opened) { overlays.add(snapshot.uri) }
+                analyzedDatabase = String.fromUtf8(File.readFrom(compilationDatabase))
+                project = Some(ProjectGraph(compilationDatabase, analyzedDatabase, overlays, removedSources))
+                currentGraph = project
+            }
             catch (exception: Exception) {
                 Console.stdErr.writeln("LSP_PROJECT_ERROR " + exception.message)
                 for (snapshot in opened) { publish(snapshot.uri, snapshot.version, [projectDiagnostic(exception.message)]) }
@@ -202,7 +224,10 @@ class Server {
         // files. Open buffers override disk, never the other way round.
         // Imported package/build configuration remains a separate project edge.
         if (let Some(graph) <- project) {
-            for (path in graph.files.keys()) {
+            for (snapshot in opened) {
+                if (graph.files.contains(snapshot.uri)) { sources[snapshot.uri] = snapshot }
+            }
+            for (path in graph.files.keys() where !sources.contains(path)) {
                 sources[path] = DocumentSnapshot(path, 0, String.fromUtf8(File.readFrom(path)))
             }
         }
@@ -233,7 +258,10 @@ class Server {
             } else {
                 for (peer in snapshots) { if (parent(peer.uri) == parent(snapshot.uri)) { peers.add(peer) } }
             }
-            let semantic = try { SemanticDocument(snapshot, sdk, companions: peers.toArray(), compilerArguments: arguments) }
+            let semantic = try {
+                let leaf = project.isNone() && inWorkspace(snapshot.uri) && !workspaceHasChild(parent(snapshot.uri), opened)
+                SemanticDocument(snapshot, sdk, companions: peers.toArray(), compilerArguments: arguments, noSubpackages: leaf)
+            }
                 catch (exception: Exception) {
                     Console.stdErr.writeln("LSP_PROJECT_ANALYSIS_ERROR " + exception.message)
                     if (let Some(version) <- openVersions.get(snapshot.uri)) { publish(snapshot.uri, version, [projectDiagnostic(exception.message)]) }
@@ -336,6 +364,22 @@ class Server {
         let params = request.get("params").getOrDefault({ => JsonObject() })
         if (method == "workspace/didChangeConfiguration") { configure(field(params, "settings")); analyze(); return }
         if (method == "workspace/didChangeWatchedFiles") {
+            for (change in field(params, "changes").asArray().getItems()) {
+                let path = filePath(string(change, "uri"))
+                if (number(change, "type") == 3) {
+                    if (let Some(previous) <- currentGraph) {
+                        for (file in previous.files.keys()) {
+                            var ancestor = file
+                            while (!ancestor.isEmpty()) {
+                                if (ancestor == path) { removedSources.add(file); break }
+                                let next = parent(ancestor)
+                                if (next == ancestor) { break }
+                                ancestor = next
+                            }
+                        }
+                    }
+                } else { removedSources.remove(path) }
+            }
             // Re-read unopened siblings after the client's real file event;
             // the immutable open overlays still win during analysis.
             analyze(); return
@@ -361,7 +405,7 @@ class Server {
             // Refresh real disk/configuration inputs; open buffer overlays remain authoritative.
             analyze()
             let path = filePath(string(field(params, "textDocument"), "uri"))
-            let completion = CompletionRequest(sdk, semantics, compilationDatabase, path, position(field(params, "position")))
+            let completion = CompletionRequest(sdk, semantics, compilationDatabase, analyzedDatabase, currentGraph, path, position(field(params, "position")))
             let result = completion.result()
             completion.validateSnapshots(documents.Snapshots())
             response(id.getOrThrow(), result); return
@@ -371,7 +415,7 @@ class Server {
             let path = filePath(string(field(params, "textDocument"), "uri"))
             let name = if (method == "textDocument/rename") { string(params, "newName") } else { "" }
             if (method == "textDocument/rename" && name.isEmpty()) { throw IllegalArgumentException("Empty rename identifier") }
-            let transaction = RenameTransaction(sdk, semantics, compilationDatabase, path, position(field(params, "position")), name)
+            let transaction = RenameTransaction(sdk, semantics, compilationDatabase, analyzedDatabase, currentGraph, path, position(field(params, "position")), name)
             if (method == "textDocument/prepareRename") {
                 response(id.getOrThrow(), object([("range", rangeJson(transaction.requestLocation.start, transaction.requestLocation.end)),
                     ("placeholder", JsonString(transaction.target.name))]))

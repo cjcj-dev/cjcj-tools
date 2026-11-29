@@ -11,6 +11,7 @@ class ProjectCommand {
     let directory: String
     let arguments: Array<String>
     let files = HashSet<String>()
+    var hasSubpackages = false
     init(directory: String, arguments: Array<String>) {
         this.directory = directory; this.arguments = arguments
     }
@@ -22,6 +23,7 @@ class ProjectCommand {
         var i: Int64 = 1
         while (i < arguments.size) {
             let arg = arguments[i]
+            if (arg == "--no-sub-pkg") { i++; continue }
             // Expand the exact selected source list, including in-memory overlays.
             if (arg == "-p") { i += 2; continue }
             if (arg.startsWith("--package=")) { i++; continue }
@@ -41,7 +43,9 @@ class ProjectCommand {
             }
             i++
         }
-        for (file in files) { result.add(file) }
+        // A missing file accepted by the graph has an open editor snapshot.
+        if (!hasSubpackages) { result.add("--no-sub-pkg") }
+        for (file in files where exists(file)) { result.add(file) }
         // The database is a driver command. Use its real option metadata for
         // the same DRIVER/GLOBAL split as GenerateFrontendOptions; do not send
         // library/linker options to frontend-only CompilerInvocation.ParseArgs.
@@ -68,22 +72,32 @@ class ProjectCommand {
 class ProjectGraph {
     let commands = HashMap<String, ProjectCommand>()
     let files = HashMap<String, ProjectCommand>()
-    init(database: String) {
+    init(database: String, contents: String, overlays: HashSet<String>, removed: HashSet<String>) {
         if (!Path(database).isAbsolute()) { throw IllegalArgumentException("compilationDatabase must be an absolute path") }
-        let rows = JsonValue.fromStr(String.fromUtf8(File.readFrom(database))).asArray().getItems()
+        let rows = JsonValue.fromStr(contents).asArray().getItems()
         if (rows.isEmpty()) { throw IllegalArgumentException("Empty compilation database") }
         for (row in rows) {
-            let directory = canonicalize(string(row, "directory")).normalize().toString()
+            let directory = documentPath(string(row, "directory"))
             let arguments = field(row, "arguments").asArray().getItems().map { value => value.asString().getValue() }
             if (arguments.isEmpty()) { throw IllegalArgumentException("Empty compiler arguments") }
             let rawFile = string(row, "file")
-            let file = canonicalize(if (Path(rawFile).isAbsolute()) { rawFile } else { Path(directory).join(rawFile).toString() }).normalize().toString()
+            let raw = if (Path(rawFile).isAbsolute()) { rawFile } else { Path(directory).join(rawFile).toString() }
+            let file = documentPath(raw)
+            if (!exists(file) && !overlays.contains(file)) {
+                if (removed.contains(file)) { continue }
+                throw IllegalArgumentException("Missing compilation database source: " + file)
+            }
             let key = directory + "\u{0}" + field(row, "arguments").toString()
             if (!commands.contains(key)) { commands[key] = ProjectCommand(directory, arguments.toArray()) }
             let command = commands[key]
             if (files.contains(file)) { throw IllegalArgumentException("Ambiguous compilation database entry: " + file) }
             command.files.add(file); files[file] = command
         }
+        // The selected source rows, including editor-only rows, determine which
+        // packages still have immediate source subpackages after a file event.
+        let parents = HashSet<String>()
+        for (file in files.keys()) { parents.add(parent(parent(file))) }
+        for ((file, command) in files where parents.contains(parent(file))) { command.hasSubpackages = true }
         // Validate all argument paths before publishing any semantic index.
         for (command in commands.values()) { let _ = command.semanticArguments() }
     }

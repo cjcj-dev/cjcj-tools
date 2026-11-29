@@ -39,11 +39,11 @@ class RenameTransaction {
     let newName: String
     var temporary = ""
 
-    init(sdk: String, semantics: HashMap<String, SemanticDocument>, database: String,
+    init(sdk: String, semantics: HashMap<String, SemanticDocument>, database: String, analyzedDatabase: String, selectedGraph: Option<ProjectGraph>,
         path: String, position: ProtocolPosition, newName: String) {
         this.sdk = sdk; oldSemantics = semantics; this.database = database; this.newName = newName
-        databaseBytes = if (database.isEmpty()) { "" } else { String.fromUtf8(File.readFrom(database)) }
-        graph = if (database.isEmpty()) { None } else { Some(ProjectGraph(database)) }
+        databaseBytes = analyzedDatabase
+        graph = selectedGraph
         for ((file, semantic) in semantics) {
             if (!semantic.succeeded) { throw IllegalArgumentException("Rename requires successful current project semantics") }
             sources[file] = semantic.snapshot
@@ -158,7 +158,7 @@ class RenameTransaction {
                     for (doc in nextSources.values() where parent(doc.uri) == parent(old.snapshot.uri)) { peers.add(doc) }
                 }
                 let candidate = SemanticDocument(nextSources[old.snapshot.uri], sdk, importPaths: [temporary],
-                    companions: peers.toArray(), compilerArguments: args.toArray())
+                    companions: peers.toArray(), compilerArguments: args.toArray(), noSubpackages: old.noSubpackages)
                 if (!candidate.succeeded) {
                     for (diag in candidate.records) { Console.stdErr.writeln(if (diag.isRefactor) { diag.errorMessage } else { diag.diagMessage }) }
                     throw IllegalArgumentException("Rename candidate failed semantic analysis")
