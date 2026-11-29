@@ -15,20 +15,22 @@ const rows=[
  [0x2a,0x120000,instance(),6,8,'unmovable instance'],[0x2b,0x140000,objectArray(),6,24,'unmovable object array'],[0x2c,0x160000,primitive(),6,24,'unmovable primitive array'],[0x2d,0x180000,struct(),6,56,'unmovable struct array']];
 const heapParts=[cat(be(0x20,1),be(1,4),be(1,4),be(8,4))];for(const [tag,id,body]of rows)heapParts.push(cat(be(1,1),be(id,8)),cat(be(tag,1),be(id,8),body));
 const str=cat(be(1,4),Buffer.from('Structure')),data=cat(Buffer.from('CANGJIE PROFILE 1.0.2\0'),be(8,4),be(123,8),be(1,1),be(str.length,4),str,be(2,1),be(1,4),be(1,4),be(8,4),be(12,1),be(cat(...heapParts).length,8),cat(...heapParts));
-// A prior run intentionally leaves a valid cache and a damaged original heap.
-// Keep that evidence and generate a new cold input for each invocation.
+// Start each invocation with an independent cold input.
 const input=fs.mkdtempSync(work+'/input-')+'/categories.data';fs.writeFileSync(input,data);
 const argv=[prefix+'/bin/cjprof','heap','-i',input,'--json'],p=spawnSync(argv[0],argv.slice(1),{env,encoding:'utf8'});commands.push({name:'CLI',argv,rc:p.status,signal:p.signal});fs.writeFileSync(work+'/cli.stdout',p.stdout??'');fs.writeFileSync(work+'/cli.stderr',p.stderr??'');check('CLI parser reaches actual objects',p.status===0);
 const objects=JSON.parse(p.stdout).objects;for(const [,id,,category,size,name]of rows){const o=objects.find(x=>x.id===id);check('CLI '+name+' category',o?.category===category);check('CLI '+name+' byte size',o?.shallowSize===size);}
 const names=['INSTANCE_OBJECT','OBJECT_ARRAY','STRUCT_ARRAY','PRIMITIVE_ARRAY','PINNED_OBJECT','LARGE_OBJECT','UNMOVABLE_OBJECT'];const totals=[8,24,56,24,8,112,112];
 async function request(port,name,route){let text='';await new Promise((resolve,reject)=>{const s=net.createConnection(port,'127.0.0.1');s.setTimeout(5000,()=>s.destroy(Error('timeout')));s.on('connect',()=>s.write('GET '+route+' HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'));s.on('data',b=>text+=b);s.on('close',resolve);s.on('error',reject);});fs.writeFileSync(work+'/'+name+'.response',text);return JSON.parse(text.split('\r\n\r\n')[1]);}
-for(const arm of ['cold','cache']){
+for(const arm of ['cold','cache','changed','legacy']){
  const reserved=net.createServer();await new Promise(r=>reserved.listen(0,'127.0.0.1',r));const port=reserved.address().port;await new Promise(r=>reserved.close(r));
- if(arm==='cache')fs.writeFileSync(input,'invalid input proves cache actually supplies objects');
+ if(arm==='changed'){const replacement=Buffer.from(data);replacement[33]^=1;fs.writeFileSync(input,replacement);}
+ if(arm==='legacy'){const old=fs.readFileSync(input+'.cjprof.db');old.writeUInt32LE(2,8);fs.writeFileSync(input+'.cjprof.db',old);}
  const args=[prefix+'/bin/cjprof','heap','-i',input,'--dump-report='+port],child=spawn(args[0],args.slice(1),{env,stdio:['ignore','pipe','pipe']});let output='';child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);const done=new Promise(r=>child.on('close',(rc,signal)=>{commands.push({name:arm,argv:args,pid:child.pid,rc,signal});r();}));
  try{
   const end=Date.now()+8000;while(!output.includes('Access URL:')&&child.exitCode===null&&Date.now()<end)await delay(25);if(!output.includes('Access URL:'))throw Error('server did not reach consumer: '+output);
-  check(arm+' actual branch',output.includes(arm==='cold'?'Cache save done:':'DatabaseCache::load:'));
+  check(arm+' actual branch',output.includes(arm==='cache'?'DatabaseCache::load:':'Cache save done:'));
+  const [left,right]=await Promise.all(['left','right'].map(side=>request(port,arm+'-tree-'+side,'/api/dominance/tree-by-type')));
+  check(arm+' concurrent type tree',left.nodes.length>0 && JSON.stringify(left)===JSON.stringify(right));
   const layout=await request(port,arm+'-layout','/api/fragment/layout'),summary=await request(port,arm+'-summary','/api/fragment/summary');
   for(let i=0;i<7;i++){check(arm+' HTTP layout '+names[i],layout.categories.find(x=>x.type===names[i])?.size===totals[i]);check(arm+' HTTP summary '+names[i],summary[names[i].toLowerCase()+'_total']===totals[i]);}
   const distribution=await request(port,arm+'-distribution','/api/fragment/distribution');const segments=distribution.rows.flatMap(x=>x.segments);

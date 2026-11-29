@@ -3,6 +3,7 @@
 package cjprof
 import std.collection.*
 import std.convert.*
+import std.fs.File
 
 func help(): Unit {
     println("Usage: cjprof [--help] COMMAND [ARGS]\n\nThe supported commands are:\n  -v        Print version of cjprof\n  heap      Dump heap into a dump file or analyze the heap dump file\n  record    Run a command and record its profile data into data file\n  report    Read profile data file and display the profile")
@@ -44,10 +45,13 @@ func heap(args: Array<String>): Int64 {
     if (http) {
         var cached: Option<Analysis> = None
         try { cached = ProfileCache.load(input); println("DatabaseCache::load: ${input}.cjprof.db") } catch (_: Exception) { }
-        let a = cached ?? Analysis(Profile.load(input))
-        if (cached.isNone()) {
-            try { ProfileCache.save(input, a); println("Cache save done: ${input}.cjprof.db") }
+        let a = if (let Some(hit) <- cached) { hit } else {
+            let bytes = File.readFrom(input)
+            let profile = Profile(); profile.parse(bytes)
+            let fresh = Analysis(profile)
+            try { ProfileCache.save(input, fresh, UInt64(bytes.size), ProfileCache.fingerprint(bytes)); println("Cache save done: ${input}.cjprof.db") }
             catch (e: Exception) { println("warning: cache save failed: ${e.message}") }
+            fresh
         }
         startHttp(a, port); return 0
     }

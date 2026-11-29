@@ -20,9 +20,32 @@ extend Cursor {
     }
 }
 class ProfileCache {
-    // Binary layout is the existing packed cjprofdb version 2, little endian.
+    // Keep the section layout, but require a source fingerprint before using
+    // any section. Only a cache miss needs to retain the entire input.
+    @OverflowWrapping
+    static func fingerprint(bytes: Array<UInt8>, seed!: UInt64 = 14695981039346656037u64): UInt64 {
+        var h = seed
+        for (b in bytes) { h = (h ^ UInt64(b)) * 1099511628211u64 }
+        return h
+    }
+    static func sourceMatches(input: String, length: UInt64, hash: UInt64): Bool {
+        var matches = false
+        try (file = File(input, OpenMode.Read)) {
+            if (UInt64(file.length) != length) { return false }
+            var h = 14695981039346656037u64
+            var total = 0u64
+            let chunk = Array<UInt8>(65536, repeat: 0)
+            while (true) {
+                let n = file.read(chunk)
+                if (n == 0) { break }
+                h = fingerprint(chunk[..n], seed: h); total += UInt64(n)
+            }
+            matches = total == length && h == hash
+        }
+        return matches
+    }
     // This cache is only an HTTP snapshot acceleration artifact.
-    static func save(input: String, a: Analysis): Unit {
+    static func save(input: String, a: Analysis, length: UInt64, hash: UInt64): Unit {
         let view = HttpView(a)
         let strings = BinaryWriter(); let stringIndex = HashMap<String, UInt64>()
         for (obj in a.nodes where !stringIndex.contains(obj.name)) {
@@ -56,22 +79,33 @@ class ProfileCache {
         }
         sections[7].raw(strings.bytes.toArray())
         let counts: Array<UInt64> = [48, 0, UInt64(a.nodes.size), refs, UInt64(a.profile.roots.size), domCount, children, UInt64(strings.bytes.size)]
-        let out = BinaryWriter(); out.raw("cjprofdb".toArray()); out.number(2, 4); out.number(144, 4)
+        let out = BinaryWriter(); out.raw("cjprofdb".toArray()); out.number(3, 4); out.number(144, 4)
         var offset: UInt64 = 144
         for (i in 0..8) { out.number(offset, 8); out.number(counts[i], 8); offset += UInt64(sections[i].bytes.size) }
         for (section in sections) { out.raw(section.bytes.toArray()) }
-        let temp = input+".cjprof.db.tmp"
-        File.writeTo(temp, out.bytes.toArray())
-        rename(temp, to: input+".cjprof.db", overwrite: true)
+        out.number(length, 8); out.number(hash, 8)
+        let parent = Path(input).parent
+        let temp = File.createTemp(if (parent.isEmpty()) { Path(".") } else { parent })
+        let staged = temp.info.path
+        try {
+            try { temp.write(out.bytes.toArray()) } finally { temp.close() }
+            let err = replaceFile(staged.toString(), input+".cjprof.db")
+            if (err != 0) { throw FSException("cannot publish heap cache: error=${err}") }
+        } finally { removeIfExists(staged) }
     }
     static func load(input: String): Analysis {
         let bytes = File.readFrom(input+".cjprof.db"); let c = Cursor(bytes)
-        if (String.fromUtf8(c.take(8)) != "cjprofdb" || c.little(4) != 2 || c.little(4) != 144) { throw IllegalArgumentException("invalid cache header") }
+        if (String.fromUtf8(c.take(8)) != "cjprofdb" || c.little(4) != 3 || c.little(4) != 144) { throw IllegalArgumentException("invalid cache header") }
+        if (bytes.size < 160) { throw IllegalArgumentException("missing cache fingerprint") }
+        c.pos = bytes.size - 16
+        let length = c.little(8); let hash = c.little(8)
+        if (!sourceMatches(input, length, hash)) { throw IllegalArgumentException("cache source changed") }
+        c.pos = 16; c.limit = bytes.size - 16
         let offsets = Array<Int64>(8, repeat: 0); let counts = Array<Int64>(8, repeat: 0)
         let widths: Array<Int64> = [1, 21, 51, 8, 17, 48, 8, 1]
         for (i in 0..8) {
             let offset = c.little(8); let count = c.little(8)
-            if (offset > UInt64(bytes.size) || count > UInt64(bytes.size)/UInt64(widths[i]) || count*UInt64(widths[i]) > UInt64(bytes.size)-offset) { throw IllegalArgumentException("cache section outside file") }
+            if (offset > UInt64(c.limit) || count > UInt64(c.limit)/UInt64(widths[i]) || count*UInt64(widths[i]) > UInt64(c.limit)-offset) { throw IllegalArgumentException("cache section outside file") }
             offsets[i] = Int64(offset); counts[i] = Int64(count)
         }
         let p = Profile()

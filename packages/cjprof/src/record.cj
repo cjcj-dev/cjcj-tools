@@ -25,6 +25,14 @@ foreign func _exit(code:Int32):Unit
 foreign func usleep(microseconds:UInt32):Int32
 foreign func pthread_create(thread:CPointer<UIntNative>,attr:CPointer<Unit>,entry:CFunc<(CPointer<Unit>)->CPointer<Unit>>,arg:CPointer<Unit>):Int32
 foreign func pthread_join(thread:UIntNative,result:CPointer<CPointer<Unit>>):Int32
+// Job-control stops are notifications, not signals to re-deliver to the tracee.
+func resumeSignal(sig: Int32): Int32 {
+    return if (sig == 5 || (sig >= 19 && sig <= 22)) { 0 } else { sig }
+}
+func eventChild(raw: UInt64): Option<Int32> {
+    if (raw == 0 || raw > 2147483647) { return None }
+    return Some(Int32(raw))
+}
 func systemError():Int32 { unsafe { __errno_location().read() } }
 
 class RecordConfig {
@@ -154,11 +162,11 @@ class RecordSession {
                         if(event==3){
                             let data:Array<UInt64>=[0];let handle=unsafe{acquireArrayRawData(data)}
                             try{trace(0x4201,pid,handle.pointer.toUIntNative())}finally{unsafe{releaseArrayRawData(handle)}}
-                            let child=Int32(data[0]);traced.add(child);status(child,0x40000000);stopped.add(child);start(child);trace(7,pid,0);stopped.remove(pid)
+                            if(let Some(child) <- eventChild(data[0])){traced.add(child);status(child,0x40000000);stopped.add(child);start(child)};trace(7,pid,0);stopped.remove(pid)
                         }else if(event==6){
                             try{resolver.refresh(rootPid)}catch(_:Exception){}
                             rings[pid].drain(this);rings[pid].shutdown();rings.remove(pid);trace(17,pid,0);traced.remove(pid);stopped.remove(pid)
-                        }else{let signal=state >> 8 & 255;trace(7,pid,UIntNative(if(signal==5 || signal==19){Int32(0)}else{signal}));stopped.remove(pid)}
+                        }else{let signal=state >> 8 & 255;trace(7,pid,UIntNative(resumeSignal(signal)));stopped.remove(pid)}
                     }else{rings[pid].shutdown();rings.remove(pid);traced.remove(pid)}
                 }
                 if(mapsChanged){mapsChanged=false;try{resolver.refresh(rootPid)}catch(_:Exception){}}
@@ -182,7 +190,7 @@ class RecordSession {
                             if(state >> 16 == 3){
                                 let data:Array<UInt64>=[0];let raw=unsafe{acquireArrayRawData(data)}
                                 try{trace(0x4201,pid,raw.pointer.toUIntNative())}finally{unsafe{releaseArrayRawData(raw)}}
-                                let child=Int32(data[0]);if(!traced.contains(child)){traced.add(child);pending.add(child)}
+                                if(let Some(child) <- eventChild(data[0])){if(!traced.contains(child)){traced.add(child);pending.add(child)}}
                             }
                         }
                         trace(17,pid,0)
