@@ -55,18 +55,18 @@ func checkPackageName(engine: RuleEngine, file: File): Unit {
                 "G_NAM_01_Package_Information", [full]))
         }
         if (pkg.prefixPaths.isEmpty() || (pkg.hasDoubleColon && pkg.prefixPaths.size == 1)) { return }
-        let wanted = ArrayList<String>()
-        for (index in 0..pkg.prefixPaths.size) {
-            if (index != 0 || !pkg.hasDoubleColon) { wanted.add(pkg.prefixPaths[index]) }
-        }
-        wanted.add(pkg.packageName.Val())
+        // The project directory may have any name. Only the components below
+        // the root package describe source directories.
+        let first = if (pkg.hasDoubleColon) { 2 } else { 1 }
+        let wanted = pkg.prefixPaths.size - first + 1
         let segments = FileUtil.GetDirPath(engine.path).replace("\\", "/").split("/")
-        var found = false
-        for (start in 0..segments.size) {
-            if (start + wanted.size > segments.size) { break }
-            var same = true
-            for (index in 0..wanted.size) { if (segments[start + index] != wanted[index]) { same = false } }
-            if (same) { found = true; break }
+        var found = segments.size >= wanted && segments[segments.size - 1] == pkg.packageName.Val()
+        if (found) {
+            for (index in first..pkg.prefixPaths.size) {
+                if (segments[segments.size - wanted + index - first] != pkg.prefixPaths[index]) {
+                    found = false; break
+                }
+            }
         }
         if (!found) {
             engine.findings.add(Finding(engine.path, pkg.packageName.Begin(), pkg.packageName.End(),
