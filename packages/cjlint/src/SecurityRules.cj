@@ -53,8 +53,9 @@ func checkSensitiveStorage(engine: RuleEngine, root: Node): Unit {
 }
 
 func checkSecurityMethod(engine: RuleEngine, function: FuncDecl, expressions: Array<Regex>): Unit {
+    let name = function.identifier.Val()
     for (expression in expressions) {
-        if (expression.matcher(function.identifier.Val()).fullMatch().isSome()) {
+        if (expression.find(name)?.matchString() == Some(name)) {
             engine.emitIdentifier(function, "G_SEC_01_open_check_function_information")
         }
     }

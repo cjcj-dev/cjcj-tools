@@ -307,7 +307,7 @@ const cases=[
  {name:'lambda-lines-control',rule:'G.FUN.01',source:'let api = { =>\n'+ 'println(1)\n'.repeat(48)+'}\n',kinds:[]},
  {name:'paren-unary-positive',rule:'G.EXP.05',source:'let result = (!flag)\n',kinds:['G_EXP_05_use_parentheses_to_express_operations_order_01']},
  {name:'paren-unary-control',rule:'G.EXP.05',source:'let result = !flag\n',kinds:[]},
- {name:'paren-nested-positive',rule:'G.EXP.05',source:'let result = ((value))\n',kinds:['G_EXP_05_use_parentheses_to_express_operations_order_03']},
+ {name:'paren-nested-positive',rule:'G.EXP.05',source:'let result = ((a))\n',kinds:['G_EXP_05_use_parentheses_to_express_operations_order_03']},
  {name:'paren-same-positive',rule:'G.EXP.05',source:'let result = (a + b) + c\n',kinds:['G_EXP_05_use_parentheses_to_express_operations_order_02']},
  {name:'paren-same-right-positive',rule:'G.EXP.05',source:'let result = a + (b + c)\n',kinds:['G_EXP_05_use_parentheses_to_express_operations_order_02']},
  {name:'paren-order-control',rule:'G.EXP.05',source:'let result = (a + b) * c\n',kinds:[]},

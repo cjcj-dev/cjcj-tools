@@ -2,7 +2,6 @@
 package cjlint
 
 let allRuleIds: Array<String> = ["G.CHK.01", "G.FIO.01", "G.OTH.01", "G.SER.03", "P.02", "G.VAR.01", "G.CHK.03", "G.ENU.01", "G.EXP.01", "G.EXP.02", "G.ENU.02", "G.EXP.03", "G.DCL.01", "G.DCL.02", "G.EXP.04", "G.FMT.01", "G.FMT.13", "G.FMT.15", "G.OTH.02", "G.OTH.03", "G.OTH.04", "G.CON.01", "G.CON.03", "G.FUN.01", "G.FUN.02", "G.FUN.03", "G.NAM.01", "G.NAM.02", "G.NAM.03", "G.NAM.04", "G.NAM.05", "G.NAM.06", "G.SEC.01", "G.SER.01", "G.SER.02", "G.CHK.02", "G.CHK.04", "G.ERR.01", "G.ERR.02", "G.ERR.04", "G.CON.02", "P.01", "P.03", "G.VAR.02", "G.VAR.03", "G.PKG.01", "G.ERR.03", "G.EXP.05", "G.EXP.06", "G.EXP.07", "G.OPR.01", "G.OPR.02", "G.ITF.01", "G.ITF.02", "G.CLS.01", "G.ITF.03", "G.ITF.04", "G.SYN.01", "G.TYP.03", "FFI.C.7"]
-let defaultRuleIds: Array<String> = ["G.CHK.04", "G.OTH.02", "G.OTH.03", "G.ENU.01", "G.EXP.01", "G.EXP.02", "G.ENU.02", "G.EXP.03", "G.EXP.04", "G.FMT.01", "G.FMT.15", "G.SEC.01", "G.FUN.01", "G.FUN.02", "G.FUN.03", "G.CON.01", "G.SER.01", "G.SER.02", "G.NAM.01", "G.NAM.02", "G.NAM.03", "G.NAM.04", "G.NAM.05", "G.DCL.01", "G.DCL.02", "G.CON.03", "P.01", "G.CHK.02", "G.CHK.03", "G.CON.02", "G.ERR.01", "G.ERR.02", "G.ERR.04", "P.02", "P.03", "G.SER.03", "G.OTH.01", "G.OTH.04", "G.CHK.01", "G.FIO.01", "G.PKG.01", "G.ERR.03", "G.EXP.05", "G.EXP.06", "G.EXP.07", "G.CLS.01", "G.OPR.01", "G.OPR.02", "G.ITF.01", "G.ITF.02", "G.ITF.03", "G.ITF.04", "G.VAR.01", "G.VAR.02", "G.TYP.03", "FFI.C.7"]
 
 func diagnosticMessage(kind: String): String {
     return match (kind) {
