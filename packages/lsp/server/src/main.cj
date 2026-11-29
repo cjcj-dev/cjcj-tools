@@ -135,6 +135,8 @@ class Server {
     let openedUris = HashMap<String, String>()
     let workspaceRoots = HashSet<String>()
     let removedSources = HashSet<String>()
+    // Watcher events may arrive after analysis has already rejected a missing row.
+    var lastSelectedFiles: Array<String> = []
     var currentGraph: Option<ProjectGraph> = None
     var analyzedDatabase = ""
     var compilationDatabase = ""
@@ -177,7 +179,7 @@ class Server {
     func configure(value: JsonValue): Unit {
         if (let Some(database) <- value.asObject().get("compilationDatabase")) {
             let next = database.asString().getValue()
-            if (next != compilationDatabase) { removedSources.clear() }
+            if (next != compilationDatabase) { removedSources.clear(); lastSelectedFiles = [] }
             compilationDatabase = next
         }
     }
@@ -211,7 +213,9 @@ class Server {
                 let overlays = HashSet<String>()
                 for (snapshot in opened) { overlays.add(snapshot.uri) }
                 analyzedDatabase = String.fromUtf8(File.readFrom(compilationDatabase))
-                project = Some(ProjectGraph(compilationDatabase, analyzedDatabase, overlays, removedSources))
+                let graph = ProjectGraph(compilationDatabase, analyzedDatabase, overlays, removedSources)
+                lastSelectedFiles = graph.files.keys().toArray()
+                project = Some(graph)
                 currentGraph = project
             }
             catch (exception: Exception) {
@@ -367,15 +371,13 @@ class Server {
             for (change in field(params, "changes").asArray().getItems()) {
                 let path = filePath(string(change, "uri"))
                 if (number(change, "type") == 3) {
-                    if (let Some(previous) <- currentGraph) {
-                        for (file in previous.files.keys()) {
-                            var ancestor = file
-                            while (!ancestor.isEmpty()) {
-                                if (ancestor == path) { removedSources.add(file); break }
-                                let next = parent(ancestor)
-                                if (next == ancestor) { break }
-                                ancestor = next
-                            }
+                    for (file in lastSelectedFiles) {
+                        var ancestor = file
+                        while (!ancestor.isEmpty()) {
+                            if (ancestor == path) { removedSources.add(file); break }
+                            let next = parent(ancestor)
+                            if (next == ancestor) { break }
+                            ancestor = next
                         }
                     }
                 } else { removedSources.remove(path) }

@@ -180,22 +180,34 @@ if(mode==='lifecycle')await client('completion-lifecycle',async c=>{
  await finish(c);
 },0);
 
-if(mode==='removed-source')await client('removed-source',async c=>{
- const main=path.join(directory,'main.cj'), sibling=path.join(directory,'peer.cj'), db=path.join(directory,'db.json');
+if(mode==='removed-source')for(const order of ['never-existed','watcher-first','edit-first'])await client(order,async c=>{
+ const fixture=path.join(directory,order);fs.mkdirSync(fixture,{recursive:true});
+ const main=path.join(fixture,'main.cj'), sibling=path.join(fixture,'peer.cj'), db=path.join(fixture,'db.json');
  const text='package example\nfunc use(): Int64 { peer() }\n', peer='package example\nfunc peer(): Int64 { 1 }\n';
- fs.writeFileSync(main,text);fs.writeFileSync(sibling,peer);
+ fs.writeFileSync(main,text);if(order!=='never-existed')fs.writeFileSync(sibling,peer);
  const arguments_=['cjc','--output-type=staticlib',main,sibling];
- fs.writeFileSync(db,JSON.stringify([main,sibling].map(file=>({directory,file,arguments:arguments_}))));
+ fs.writeFileSync(db,JSON.stringify([main,sibling].map(file=>({directory:fixture,file,arguments:arguments_}))));
+ if(order==='never-existed'){
+   await init(c,{initializationOptions:{compilationDatabase:db}});
+   const diagnostics=await open(c,main,text);
+   assert(diagnostics.some(d=>d.message==='Missing compilation database source: '+sibling),JSON.stringify(diagnostics));
+   await finish(c);return;
+ }
  await init(c,{initializationOptions:{compilationDatabase:db}});
  assert.deepEqual(await open(c,main,text),[]);
+ let version=1;
  async function watched(type) {
    c.drain();c.send(note('workspace/didChangeWatchedFiles',{changes:[{uri:uri(sibling),type}]}));
    return (await c.take(x=>x.method==='textDocument/publishDiagnostics'&&sameUri(x.params.uri,uri(main)))).params.diagnostics;
  }
  fs.unlinkSync(sibling);
+ if(order==='edit-first'){
+   const diagnostics=await change(c,main,text,++version);
+   assert(diagnostics.some(d=>d.message==='Missing compilation database source: '+sibling),JSON.stringify(diagnostics));
+ }
  const missing=await watched(3);assert(missing.some(d=>d.severity===1 && d.message.includes("undeclared identifier 'peer'")),'ordinary missing symbol diagnostic');
  assert.deepEqual(await open(c,sibling,peer),[],'open overlay wins over deletion');
- assert.deepEqual(await change(c,main,text,2),[]);
+ assert.deepEqual(await change(c,main,text,++version),[]);
  fs.writeFileSync(sibling,peer);assert.deepEqual(await watched(1),[]);
  await finish(c);
 },0);
