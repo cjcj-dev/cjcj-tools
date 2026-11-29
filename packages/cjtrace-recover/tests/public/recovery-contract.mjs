@@ -31,6 +31,12 @@ const recovered = await invoke('recover-crlf', ['-m', map, '-f', trace], 0);
 check('concurrent-namespace', recovered.out.includes('    at std.concurrent.probe()(src/concurrent.cj:17)'));
 check('ordinary-control', recovered.out.includes('    at default.ordinaryControl()(src/control.cj)'));
 check('unmapped-and-nonframe', recovered.out.endsWith('    at unknown(SOURCE:3)\nnot a frame\n'));
+// A recognizable frame embedded in other text must be passed through unchanged.
+const partial = 'prefix at target(SOURCE:1)\n    at target(SOURCE:2) suffix\n';
+const partialTrace = path.join(work, 'partial-trace');
+await fs.writeFile(partialTrace, partial);
+const passthrough = await invoke('partial-frames', ['-m', map, '-f', partialTrace], 0);
+check('whole-line-match-required', passthrough.out === partial);
 await invoke('help', ['-h'], 0, 'Usage: cjtrace-recover');
 await invoke('version', ['-v'], 0, 'Cangjie Trace Recover:');
 await invoke('no-options', [], 1, 'Try:', true);
@@ -79,8 +85,10 @@ for (const type of types) cases.push({name: 'type-' + type, symbol: '_CN7default
 cases.push({name: 'tuple-valid', symbol: '_CN7default5probeHT0_liE', expected: 'default.probe(Tuple<Int64,Int32>)'});
 for (const count of [16, 17, 32, 33]) cases.push({name: 'argument-count-' + count,
   symbol: '_CN7default5probeH' + 'l'.repeat(count), expected: 'default.probe(' + Array(count).fill('Int64').join(', ') + ')'});
-const table = await fs.readFile(new URL('../../../third_party/demangler/Utils.h', import.meta.url), 'utf8');
-for (const [, code, pkg] of table.matchAll(/\{"([a-z]{2})", "([^"]+)"\}/g)) {
+// Native oracle fixture from third_party/demangler/Utils.h (blob 343ad964aab5452f2439a474f5b6b2f43cdf7e5a).
+const table = await fs.readFile(new URL('std-packages.tsv', import.meta.url), 'utf8');
+for (const row of table.trimEnd().split('\n')) {
+  const [code, pkg] = row.split('\t');
   cases.push({name: 'std-package-' + code, symbol: '_CN' + code + '5probeHv', expected: pkg + '.probe()'});
 }
 for (const [name, symbol] of [

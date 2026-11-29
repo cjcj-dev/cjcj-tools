@@ -7,7 +7,6 @@
 import std.argopt.*
 import std.collection.*
 import std.fs.*
-import std.process.*
 import std.regex.*
 import cjcj::mangle.Demangle
 
@@ -170,15 +169,12 @@ func recoverTrace(fileName: String): (String, Bool) {
 	var lines = splitByChar(ArrayList<Byte>(bytesBuf), UInt8(UInt32(r'\n')))
 	for (i in 0..lines.size) {
 		var strLine = byteArrayListToString(lines[i])
-		let m = findPatten.matcher(strLine)
-		match (m.fullMatch()) {
-			case Some(md) => ()
-			case None =>
-				res = res + strLine + "\n"
-				continue
+		if (findPatten.find(strLine)?.matchString() != Some(strLine)) {
+			res = res + strLine + "\n"
+			continue
 		}
 		var name = ""
-		match (replaceNamePatten.matcher(strLine).find()) {
+		match (replaceNamePatten.find(strLine)) {
 			case Some(md) =>
 				var matchString = md.matchString()
 				name = matchString[3..(matchString.size - 1)]
@@ -206,9 +202,9 @@ func recoverTrace(fileName: String): (String, Bool) {
 			eprintln("Error: Failed to demangle symbol '${oriName}'")
 			return ("", false)
 		}
-		strLine = replaceNamePatten.matcher(strLine).replace("at " + dem + "(")
-		strLine = replacePathPatten.matcher(strLine).replace("(" + path + ":")
-		strLine = replaceNumberPatten.matcher(strLine).replace(")")
+		strLine = replaceNamePatten.replace(strLine, "at " + dem + "(")
+		strLine = replacePathPatten.replace(strLine, "(" + path + ":")
+		strLine = replaceNumberPatten.replace(strLine, ")")
 
 		res = res + strLine + "\n"
 	}
@@ -216,8 +212,7 @@ func recoverTrace(fileName: String): (String, Bool) {
 	return (res, true)
 }
 
-main() {
-	let args = Process.current.arguments
+main(args: Array<String>) {
 	let str: String = "m:f:hv"
 	let ao = ArgOpt(args, str, [])
 	let map: HashMap<String, String> = ao.getArgumentsMap()

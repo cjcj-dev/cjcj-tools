@@ -41,7 +41,7 @@ endif()
 add_custom_command(OUTPUT "${mangle_lib}" "${mangle_cjo}"
     COMMAND "${ZX_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/build/prepare-demangler.mjs"
         "${CANGJIE_MANGLE_SOURCE_DIR}" "${mangle_dir}"
-    COMMAND "${CANGJIE_COMPILER_PATH}" --package "${mangle_dir}" --module-name cjcj
+    COMMAND "${CANGJIE_COMPILER_PATH}" --package "${mangle_dir}"
         --output-type=staticlib ${cj_flags} -o "${mangle_lib}"
     DEPENDS ${mangle_sources} build/prepare-demangler.mjs build/mangle-bare-D.diff
     VERBATIM)
