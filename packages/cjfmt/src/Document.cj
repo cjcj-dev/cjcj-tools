@@ -4,7 +4,7 @@ import std.collection.*
 import cjcj::basic.Unicode
 
 class Doc {
-    // text, concatenation, indentation, group, soft line, hard line
+    // text, concatenation, indentation, group, soft line, hard line, filled item
     let kind: Int64
     let value: String
     let children: Array<Doc>
@@ -17,11 +17,15 @@ class Doc {
 func text(value: String): Doc { return Doc(0, value: value) }
 func concat(docs: ArrayList<Doc>): Doc { return Doc(1, children: docs.toArray()) }
 func nest(doc: Doc, amount: Int64): Doc { return Doc(2, children: [doc], amount: amount) }
-func group(doc: Doc): Doc { return Doc(3, children: [doc]) }
+func group(doc: Doc, suffix!: Int64 = 0): Doc { return Doc(3, children: [doc], amount: suffix) }
+// List items carry their own separator, so a break never separates a comma
+// from the preceding item, or splits an indivisible string literal.
+func fillItem(doc: Doc): Doc { return Doc(6, children: [doc]) }
 func soft(space: String): Doc { return Doc(4, value: space) }
 func hard(): Doc { return Doc(5) }
 func flattenLines(doc: Doc): Doc {
     if (doc.kind == 5 || doc.kind == 4) { return text(if (doc.kind == 5) { " " } else { doc.value }) }
+    if (doc.kind == 6) { return Doc(1, children: [text(" "), flattenLines(doc.children[0])]) }
     let children = ArrayList<Doc>()
     for (child in doc.children) { children.add(flattenLines(child)) }
     return Doc(doc.kind, value: doc.value, children: children.toArray(), amount: doc.amount)
@@ -41,6 +45,7 @@ class Renderer {
 
     func flatSize(doc: Doc, remaining: Int64): Int64 {
         if (remaining < 0) { return width + 1 }
+        if (doc.kind == 6) { return 1 + flatSize(doc.children[0], remaining - 1) }
         if (doc.kind == 5 || doc.value.contains("\n")) { return width + 1 }
         if (doc.kind == 0 || doc.kind == 4) { return Unicode.DisplayWidth(doc.value) }
         var total: Int64 = 0
@@ -64,7 +69,11 @@ class Renderer {
             case 2 => render(doc.children[0], indent + doc.amount, flat)
             case 3 =>
                 let remaining = width - if (lineStart) { pendingIndent } else { column }
-                render(doc.children[0], indent, flat || flatSize(doc.children[0], remaining) <= remaining)
+                render(doc.children[0], indent, flat || flatSize(doc.children[0], remaining - doc.amount) <= remaining - doc.amount)
+            case 6 =>
+                let fits = flat || flatSize(doc.children[0], width - column - 1) <= width - column - 1
+                render(soft(" "), indent, fits)
+                render(doc.children[0], indent, fits)
             case 4 =>
                 if (flat) { append(doc.value) }
                 else { result.add(newline); column = 0; pendingIndent = indent; lineStart = true }

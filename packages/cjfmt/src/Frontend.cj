@@ -70,6 +70,13 @@ class Syntax {
         collect(body, source.buffer[sourceOffset(source, body.begin)..sourceOffset(source, body.end)], body.begin)
     }
 
+    func separateLines<T>(items: ArrayList<T>): Bool where T <: Node {
+        for (i in 1..items.size) {
+            if (items[i].begin.line <= items[i - 1].end.line) { return false }
+        }
+        return true
+    }
+
     func collect(tree: Node, value: String, base: Position): Unit {
         let diag = DiagnosticEngine()
         let sm = input.sourceManager
@@ -118,13 +125,15 @@ class Syntax {
             if (let Some(member) <- (node as MemberAccess)) { chains.add((chainOf(member).toArray(), member.end)) }
             if (let Some(call) <- (node as CallExpr)) {
                 chains.add((chainOf(call).toArray(), call.end))
-                if (call.args.size >= 2 && call.rightParenPos.line != call.args[call.args.size - 1].end.line) {
+                if (call.args.size >= 2 && call.rightParenPos.line != call.args[call.args.size - 1].end.line &&
+                    separateLines(call.args)) {
                     addPosition(multiline, call.leftParenPos)
                 }
             }
             if (let Some(subscript) <- (node as SubscriptExpr)) { chains.add((chainOf(subscript).toArray(), subscript.end)) }
             if (let Some(array) <- (node as ArrayLit)) {
-                if (array.children.size >= 2 && array.rightSquarePos.line != array.children[array.children.size - 1].end.line) {
+                if (array.children.size >= 2 && array.rightSquarePos.line != array.children[array.children.size - 1].end.line &&
+                    separateLines(array.children)) {
                     addPosition(multiline, array.leftSquarePos)
                 }
             }
