@@ -245,106 +245,106 @@ func jniObject(env: JEnv, body: (Jni)->JObject): JObject {
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_initialize(env: JEnv, cls: JObject): Unit {
+public func Java_com_cjprof_jni_Cjprof_initialize(env: JEnv, _: JObject): Unit {
     jniObject(env,{ j => j.find("com/cjprof/jni/model/InstanceNode"); JObject() });
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_parseHeapSnapshotFiles(env: JEnv, cls: JObject, paths: JObject): UInt8 {
+public func Java_com_cjprof_jni_Cjprof_parseHeapSnapshotFiles(env: JEnv, _: JObject, paths: JObject): UInt8 {
     let result: Array<UInt8> = [0]; jniObject(env,{ j => if(snapshotStore.load(j.strings(paths))){result[0]=1}; JObject() }); return result[0]
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_cleanHeapSnapshotFiles(env: JEnv, cls: JObject, ids: JObject): Unit {
+public func Java_com_cjprof_jni_Cjprof_cleanHeapSnapshotFiles(env: JEnv, _: JObject, ids: JObject): Unit {
     jniObject(env,{ j => snapshotStore.clean(j.ids(ids)); nodeHandles.clear(); nextNodeHandle=1; JObject() });
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_queryAllHeapSnapshot(env: JEnv, cls: JObject): JObject {
+public func Java_com_cjprof_jni_Cjprof_queryAllHeapSnapshot(env: JEnv, _: JObject): JObject {
     return jniObject(env,{ j => j.snapshots() })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_getSnapshotIDByFilePath(env: JEnv, cls: JObject, path: JObject): Int64 {
+public func Java_com_cjprof_jni_Cjprof_getSnapshotIDByFilePath(env: JEnv, _: JObject, path: JObject): Int64 {
     let result: Array<Int64> = [0]; jniObject(env,{ j => result[0]=javaLong(snapshotStore.snapshotId(j.text(path))); JObject() }); return result[0]
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_getConstructorNodesBySnapshotID(env: JEnv, cls: JObject, id: Int64): JObject {
+public func Java_com_cjprof_jni_Cjprof_getConstructorNodesBySnapshotID(env: JEnv, _: JObject, id: Int64): JObject {
     return jniObject(env,{ j => j.nodes((snapshotStore.snapshots.get(unsignedLong(id))?.allConstructors() ?? ArrayList<ApiNode>()),true,false) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_getRootNodesBySnapshotID(env: JEnv, cls: JObject, id: Int64, types: JObject): JObject {
+public func Java_com_cjprof_jni_Cjprof_getRootNodesBySnapshotID(env: JEnv, _: JObject, id: Int64, types: JObject): JObject {
     return jniObject(env,{ j => j.nodes((snapshotStore.snapshots.get(unsignedLong(id))?.roots(j.rootTypes(types)) ?? ArrayList<ApiNode>()),true,false) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_getRootDiffNodesBySnapshotID(env: JEnv, cls: JObject, base: Int64, target: Int64, types: JObject): JObject {
+public func Java_com_cjprof_jni_Cjprof_getRootDiffNodesBySnapshotID(env: JEnv, _: JObject, base: Int64, target: Int64, types: JObject): JObject {
     return jniObject(env,{ j => j.nodes(snapshotStore.rootDiff(unsignedLong(base),unsignedLong(target),j.rootTypes(types)),true,true) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_expandConstructorNode(env: JEnv, cls: JObject, snapshot: Int64, id: Int64, start: Int32, length: Int32): JObject {
+public func Java_com_cjprof_jni_Cjprof_expandConstructorNode(env: JEnv, _: JObject, snapshot: Int64, id: Int64, start: Int32, length: Int32): JObject {
     return jniObject(env,{ j => j.node((snapshotStore.snapshots.get(unsignedLong(snapshot))?.constructor(unsignedLong(id),Int64(start),Int64(length)) ?? ApiNode()),true,false) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_expandConstructorDiffNode(env: JEnv, cls: JObject, base: Int64, target: Int64, id: Int64, start: Int32, length: Int32): JObject {
+public func Java_com_cjprof_jni_Cjprof_expandConstructorDiffNode(env: JEnv, _: JObject, base: Int64, target: Int64, id: Int64, start: Int32, length: Int32): JObject {
     return jniObject(env,{ j => j.node(snapshotStore.constructorDiff(unsignedLong(base),unsignedLong(target),unsignedLong(id),Int64(start),Int64(length)),true,true) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_expandInstanceNode(env: JEnv, cls: JObject, snapshot: Int64, id: Int64, start: Int32, length: Int32): JObject {
+public func Java_com_cjprof_jni_Cjprof_expandInstanceNode(env: JEnv, _: JObject, snapshot: Int64, id: Int64, start: Int32, length: Int32): JObject {
     return jniObject(env,{ j => j.node((snapshotStore.snapshots.get(unsignedLong(snapshot))?.expand(unsignedLong(id),Int64(start),Int64(length),true,true) ?? ApiNode()),false,false) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_expandInstanceDiffNode(env: JEnv, cls: JObject, base: Int64, target: Int64, id: Int64, start: Int32, length: Int32): JObject {
+public func Java_com_cjprof_jni_Cjprof_expandInstanceDiffNode(env: JEnv, _: JObject, base: Int64, target: Int64, id: Int64, start: Int32, length: Int32): JObject {
     return jniObject(env,{ j => j.node(snapshotStore.instanceDiff(unsignedLong(base),unsignedLong(target),unsignedLong(id),Int64(start),Int64(length),true,true),false,true) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_expandDetailNode(env: JEnv, cls: JObject, snapshot: Int64, id: Int64, reference: UInt8, start: Int32, length: Int32): JObject {
+public func Java_com_cjprof_jni_Cjprof_expandDetailNode(env: JEnv, _: JObject, snapshot: Int64, id: Int64, reference: UInt8, start: Int32, length: Int32): JObject {
     return jniObject(env,{ j => j.node((snapshotStore.snapshots.get(unsignedLong(snapshot))?.expand(unsignedLong(id),Int64(start),Int64(length),reference==0,reference!=0) ?? ApiNode()),false,false) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_expandDetailDiffNode(env: JEnv, cls: JObject, base: Int64, target: Int64, id: Int64, reference: UInt8, start: Int32, length: Int32): JObject {
+public func Java_com_cjprof_jni_Cjprof_expandDetailDiffNode(env: JEnv, _: JObject, base: Int64, target: Int64, id: Int64, reference: UInt8, start: Int32, length: Int32): JObject {
     return jniObject(env,{ j => j.node(snapshotStore.instanceDiff(unsignedLong(base),unsignedLong(target),unsignedLong(id),Int64(start),Int64(length),reference==0,reference!=0),false,true) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_querySnapshotComparison(env: JEnv, cls: JObject, base: Int64, target: Int64): JObject {
+public func Java_com_cjprof_jni_Cjprof_querySnapshotComparison(env: JEnv, _: JObject, base: Int64, target: Int64): JObject {
     return jniObject(env,{ j => j.nodes(snapshotStore.compare(unsignedLong(base),unsignedLong(target)),true,true) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_getNodeRootpaths(env: JEnv, cls: JObject, snapshot: Int64, id: Int64, count: Int32): JObject {
+public func Java_com_cjprof_jni_Cjprof_getNodeRootpaths(env: JEnv, _: JObject, snapshot: Int64, id: Int64, count: Int32): JObject {
     return jniObject(env,{ j => let out=j.list(); for(path in (snapshotStore.snapshots.get(unsignedLong(snapshot))?.paths(unsignedLong(id),Int64(count)) ?? ArrayList<ArrayList<ApiNode>>())){let list=j.nodes(path,false,false); j.add(out,list); j.drop(list)}; out })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_getThreadInfos(env: JEnv, cls: JObject, snapshot: Int64): JObject {
+public func Java_com_cjprof_jni_Cjprof_getThreadInfos(env: JEnv, _: JObject, snapshot: Int64): JObject {
     return jniObject(env,{ j => if(let Some(s)<-snapshotStore.snapshots.get(unsignedLong(snapshot))){j.threads(s)}else{j.list()} })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_querySnapshotCountOfResults(env: JEnv, cls: JObject, keyword: JObject, ignoreCase: UInt8, snapshot: Int64): Int32 {
+public func Java_com_cjprof_jni_Cjprof_querySnapshotCountOfResults(env: JEnv, _: JObject, keyword: JObject, ignoreCase: UInt8, snapshot: Int64): Int32 {
     let result: Array<Int32> = [0]; jniObject(env,{ j => result[0]=javaInt(snapshotStore.count(j.text(keyword),ignoreCase!=0,unsignedLong(snapshot))); JObject() }); return result[0]
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_querySnapshotNodeByIndex(env: JEnv, cls: JObject, keyword: JObject, ignoreCase: UInt8, snapshot: Int64, length: Int32, index: Int32): JObject {
+public func Java_com_cjprof_jni_Cjprof_querySnapshotNodeByIndex(env: JEnv, _: JObject, keyword: JObject, ignoreCase: UInt8, snapshot: Int64, length: Int32, index: Int32): JObject {
     return jniObject(env,{ j => j.node(snapshotStore.query(j.text(keyword),ignoreCase!=0,unsignedLong(snapshot),Int64(length),Int64(index)),true,false) })
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_queryComparisonCountOfResults(env: JEnv, cls: JObject, keyword: JObject, ignoreCase: UInt8, base: Int64, target: Int64): Int32 {
+public func Java_com_cjprof_jni_Cjprof_queryComparisonCountOfResults(env: JEnv, _: JObject, keyword: JObject, ignoreCase: UInt8, base: Int64, target: Int64): Int32 {
     let result: Array<Int32> = [0]; jniObject(env,{ j => result[0]=javaInt(snapshotStore.compareCount(j.text(keyword),ignoreCase!=0,unsignedLong(base),unsignedLong(target))); JObject() }); return result[0]
 }
 
 @C
-public func Java_com_cjprof_jni_Cjprof_queryComparisonNodeByIndex(env: JEnv, cls: JObject, keyword: JObject, ignoreCase: UInt8, base: Int64, target: Int64, length: Int32, index: Int32): JObject {
+public func Java_com_cjprof_jni_Cjprof_queryComparisonNodeByIndex(env: JEnv, _: JObject, keyword: JObject, ignoreCase: UInt8, base: Int64, target: Int64, length: Int32, index: Int32): JObject {
     return jniObject(env,{ j => j.node(snapshotStore.compareQuery(j.text(keyword),ignoreCase!=0,unsignedLong(base),unsignedLong(target),Int64(length),Int64(index)),true,true) })
 }

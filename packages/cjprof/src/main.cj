@@ -2,7 +2,6 @@
 // Licensed under Apache-2.0 with Runtime Library Exception.
 package cjprof
 import std.collection.*
-import std.convert.*
 import std.fs.File
 
 func help(): Unit {

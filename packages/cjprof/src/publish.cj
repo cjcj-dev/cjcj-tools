@@ -1,5 +1,6 @@
 package cjprof
-import std.collection.*
+@When[os == "Windows"]
+import std.collection.ArrayList
 
 // Return the native error without modifying the destination on failure.
 @When[os != "Windows"]

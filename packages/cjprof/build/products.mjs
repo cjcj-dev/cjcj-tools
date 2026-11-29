@@ -3,7 +3,7 @@ import path from 'node:path';
 import {coffNames} from '../../build/native-host.mjs';
 
 export function profileSources(root,windows) {
-  const linuxOnly=new Set(['record.cj','dump.cj','elf.cj']);
+  const linuxOnly=new Set(['record.cj','sample_writer.cj','dump.cj','elf.cj']);
   const sources=fs.readdirSync(path.join(root,'src')).filter(name=>name.endsWith('.cj')&&!(windows&&linuxOnly.has(name))).sort().map(name=>path.join(root,'src',name));
   if(windows)sources.push(path.join(root,'platform/windows/live.cj'));
   return sources;

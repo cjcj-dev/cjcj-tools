@@ -160,7 +160,6 @@ class SnapshotStore {
         return true
     }
     func clean(ids: ArrayList<UInt64>): Unit { comparisons.clear(); for (id in ids) { snapshots.remove(id) } }
-    func get(id: UInt64): Snapshot { snapshots.get(id) ?? throw IllegalArgumentException("Invalid snapshot ID") }
     func snapshotId(path: String): UInt64 { try { return snapshotHash(canonicalize(path).toString()) } catch (_: Exception) { return 0 } }
     func compare(baseId: UInt64, targetId: UInt64): ArrayList<ApiNode> {
         let key = "${baseId}:${targetId}"

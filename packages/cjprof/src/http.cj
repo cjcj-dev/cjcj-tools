@@ -2,7 +2,7 @@
 // Licensed under Apache-2.0 with Runtime Library Exception.
 package cjprof
 import std.collection.*
-import std.console.*
+import std.env.getStdOut
 import std.convert.*
 import std.fs.*
 import std.net.*
@@ -275,7 +275,7 @@ func startHttp(a: Analysis, requested: UInt16): Unit {
     }
     let socket = server ?? throw IllegalArgumentException("No available report port")
     println("Access URL: http://localhost:${port}")
-    Console.stdOut.flush()
+    getStdOut().flush()
     try {
         while (true) { let client = socket.accept(); spawn { => serveHttp(client, view) } }
     } finally { socket.close() }

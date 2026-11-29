@@ -210,7 +210,7 @@ class RecordSession {
 }
 let recordSession=RecordSession()
 @C
-func runRecordNative(arg:CPointer<Unit>):CPointer<Unit>{
+func runRecordNative(_:CPointer<Unit>):CPointer<Unit>{
     try{recordSession.run()}catch(e:Exception){recordSession.error=e.message};CPointer<Unit>()
 }
 func recordHelp():Unit {println("Usage: cjprof record [options] [--] command [args]\n  -f, --freq FREQ  sample frequency or max (default 5000)\n  -p, --pid PID    attach to existing process\n  -o, --output FILE (default cjprof.data)")}
