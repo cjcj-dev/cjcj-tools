@@ -54,16 +54,13 @@ func checkPathFunction(findings: ArrayList<Finding>, body: ChirFuncArena, settin
                 state.remove(flowLoadedFrom(body, arg))
             }
         }
-        match (flowKind(body, expr)) {
-            case ExprKind.STORE =>
-                let value = body.Operand(expr, 0)
-                let target = body.Operand(expr, 1)
-                if (state.contains(value)) { state.add(target) } else { state.remove(target) }
-            case ExprKind.LOAD =>
-                if (result != ARENA_INVALID_ID) {
-                    if (state.contains(body.Operand(expr, 0))) { state.add(result) } else { state.remove(result) }
-                }
-            case _ => ()
+        let kind = flowKind(body, expr)
+        if (kind == ExprKind.STORE) {
+            let value = body.Operand(expr, 0)
+            let target = body.Operand(expr, 1)
+            let _ = if (state.contains(value)) { state.add(target) } else { state.remove(target) }
+        } else if (kind == ExprKind.LOAD && result != ARENA_INVALID_ID) {
+            let _ = if (state.contains(body.Operand(expr, 0))) { state.add(result) } else { state.remove(result) }
         }
     }, { state, expr =>
         if (flowCallee(body, expr) == ARENA_INVALID_ID) { return }

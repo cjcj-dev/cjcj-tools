@@ -93,7 +93,10 @@ class SpawnMutexCheck {
     func visitFunction(id: FuncId, body: ChirBodyReader, args: Array<ValId>, incoming: Option<SharedLocation>,
         seen: HashSet<String>, active: HashSet<FuncId>): Unit {
         if (active.contains(id)) { return }
-        let target = pkg.GetBody(id) ?? return
+        let target = match (pkg.GetBody(id)) {
+            case Some(value) => value
+            case None => return
+        }
         if (target.RootGroup() == ARENA_INVALID_ID || flowEntry(target) == ARENA_INVALID_ID) { return }
         active.add(id)
         let previous = addresses.bind(target, body, args)
@@ -112,7 +115,9 @@ class SpawnMutexCheck {
         seen.add(state)
         var mutex = incoming
         let types = pkg.typeArena
-        flowBlock(body, block, { expr =>
+        let row = body.ReadBlock(block)
+        var expr = row.firstExpr
+        while (expr != ARENA_INVALID_ID) {
             let kind = flowKind(body, expr)
             let callee = flowCallee(body, expr)
             if (callee != ARENA_INVALID_ID) {
@@ -143,8 +148,9 @@ class SpawnMutexCheck {
                     if (shared(body, block, address)) { access(describe(address), flowLocation(body, expr), mutex, false) }
                 }
             }
-        })
-        let term = body.ReadBlock(block).lastExpr
+            expr = body.ReadLink(expr).next
+        }
+        let term = row.lastExpr
         if (term != ARENA_INVALID_ID) {
             for (index in body.FirstSuccessor(term)..body.OperandCount(term)) {
                 visit(body, flowSuccessor(body, term, index), mutex, seen, active)

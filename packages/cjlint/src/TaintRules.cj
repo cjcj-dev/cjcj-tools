@@ -3,6 +3,8 @@ package cjlint
 import cjcj::chir.*
 import std.collection.*
 
+private let flowPrimitiveTypes = buildFlowPrimitiveTypes()
+
 func flowTypeName(types: ChirTypeReader, input: ChirTypeId): String {
     let id = flowBaseType(types, input)
     if (id == ARENA_INVALID_ID) { return "" }
@@ -10,8 +12,6 @@ func flowTypeName(types: ChirTypeReader, input: ChirTypeId): String {
     if (row.defId != ARENA_INVALID_ID) { return flowString(types, types.ReadDefinition(row.defId).sourceName) }
     return flowPrimitiveTypes.get(row.kind) ?? ""
 }
-
-private let flowPrimitiveTypes = buildFlowPrimitiveTypes()
 
 private func buildFlowPrimitiveTypes(): HashMap<UInt8, String> {
     let names = HashMap<UInt8, String>()

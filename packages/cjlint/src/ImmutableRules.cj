@@ -96,7 +96,10 @@ class ImmutableCheck {
         var def = flowTypeDef(types, flowType(address.root.body, address.root.value))
         for (index in 0..address.path.size) {
             let field = address.path[index]
-            let member = flowMember(types, def, field) ?? return
+            let member = match (flowMember(types, def, field)) {
+                case Some(value) => value
+                case None => return
+            }
             if (index == address.path.size - 1) {
                 let declaration = types.ReadDefinition(def).genericDecl
                 let owner = if (declaration == ARENA_INVALID_ID) { def } else { declaration }
@@ -117,6 +120,12 @@ class ImmutableCheck {
             let kind = flowKind(body, expr)
             if (kind == ExprKind.STORE || kind == ExprKind.STORE_ELEMENT_REF) {
                 let target = body.Operand(expr, 1)
+                if (kind == ExprKind.STORE_ELEMENT_REF) {
+                    let def = flowTypeDef(types, flowType(body, target))
+                    // The closure environment stores a reference to the capture.
+                    // Writes through that reference target the capture's box.
+                    if (def != ARENA_INVALID_ID && flowEnvironment(types.ReadDefinition(def), types)) { return }
+                }
                 let path = if (kind == ExprKind.STORE) { Array<UInt64>() } else { flowIndexPath(body, expr) }
                 let address = addresses.resolve(body, target, path)
                 if (!bindings || address.root.body.FunctionId() != id) { write(pkg, body, address) }
