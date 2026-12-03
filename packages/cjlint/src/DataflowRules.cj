@@ -70,7 +70,11 @@ func flowCallee(body: ChirBodyReader, expr: ExprId): FuncId {
 }
 
 func flowArgs(body: ChirBodyReader, expr: ExprId): Array<ValId> {
-    Array<ValId>(Int64(body.FirstSuccessor(expr)) - 1, { index => body.Operand(expr, UInt32(index + 1)) })
+    let first = match (flowKind(body, expr)) {
+        case ExprKind.INVOKESTATIC | ExprKind.TRY_INVOKESTATIC => 2u32
+        case _ => 1u32
+    }
+    Array<ValId>(Int64(body.FirstSuccessor(expr) - first), { index => body.Operand(expr, first + UInt32(index)) })
 }
 
 func flowLiteral(body: ChirBodyReader, value: ValId): Option<String> {

@@ -62,7 +62,7 @@ class ImmutableCheck {
     let source: FlowSourceInfo
     let addresses = FlowAddresses()
     let writes = HashMap<String, Int64>()
-    let memberWrites = HashMap<String, Int64>()
+    let memberWrites = HashMap<String, HashSet<UInt64>>()
     let changed = HashSet<String>()
     let calledSetters = HashSet<FuncId>()
     let genericSetterUsed = HashSet<DefId>()
@@ -73,7 +73,7 @@ class ImmutableCheck {
         this.source = source
     }
 
-    func write(pkg: ChirArenaPackage, body: ChirBodyReader, address: FlowAddress): Unit {
+    func write(pkg: ChirArenaPackage, body: ChirBodyReader, expr: ExprId, address: FlowAddress): Unit {
         let root = FlowAddress(address.root, [])
         let global = root.globalId()
         let function = body.FunctionId()
@@ -101,10 +101,13 @@ class ImmutableCheck {
                 case None => return
             }
             if (index == address.path.size - 1) {
-                let declaration = types.ReadDefinition(def).genericDecl
-                let owner = if (declaration == ARENA_INVALID_ID) { def } else { declaration }
+                let declaration = types.ReadDefinition(member.owner).genericDecl
+                let owner = if (declaration == ARENA_INVALID_ID) { member.owner } else { declaration }
                 let fieldKey = "${owner}/${field}"
-                memberWrites[fieldKey] = (memberWrites.get(fieldKey) ?? 0) + 1
+                // ExprId is body-local, and a lifted body can be scanned more than once.
+                if (!memberWrites.contains(fieldKey)) { memberWrites[fieldKey] = HashSet<UInt64>() }
+                let site = (UInt64(function) << 32) | UInt64(expr)
+                memberWrites[fieldKey].add(site)
             } else {
                 def = flowTypeDef(types, member.typeId)
             }
@@ -128,7 +131,7 @@ class ImmutableCheck {
                 }
                 let path = if (kind == ExprKind.STORE) { Array<UInt64>() } else { flowIndexPath(body, expr) }
                 let address = addresses.resolve(body, target, path)
-                if (!bindings || address.root.body.FunctionId() != id) { write(pkg, body, address) }
+                if (!bindings || address.root.body.FunctionId() != id) { write(pkg, body, expr, address) }
             }
             let callee = flowCallee(body, expr)
             if (callee == ARENA_INVALID_ID) { return }
@@ -209,17 +212,10 @@ class ImmutableCheck {
                 }
             }
             let members = definition.GetAllInstanceVars()
-            for (index in 0..members.size) {
+            for (index in (members.size - definition.GetDirectInstanceVars().size)..members.size) {
                 let member = members[index]
                 if (!member.loc.IsValid() || member.loc.GetAbsPath().isEmpty() || member.TestAttr(Attribute.READONLY)) { continue }
-                if (let Some(classDef) <- (definition as ClassDef)) {
-                    var direct = false
-                    for (field in classDef.GetDirectInstanceVars()) {
-                        if (field.name == member.name) { direct = true }
-                    }
-                    if (!direct) { continue }
-                }
-                if ((memberWrites.get("${id}/${index}") ?? 0) <= 1 && !source.derivedMacro(member.loc)) {
+                if ((memberWrites.get("${id}/${index}")?.size ?? 0) <= 1 && !source.derivedMacro(member.loc)) {
                     flowEmit(findings, member.loc, "G_VAR_01_prefer_immutable_member", [member.name])
                 }
             }

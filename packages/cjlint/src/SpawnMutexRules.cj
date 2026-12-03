@@ -52,7 +52,7 @@ class SpawnMutexCheck {
         }
         var def = flowTypeDef(types, flowType(body, value))
         for (index in address.path) {
-            let member = flowMember(types, def, index) ?? continue
+            let member = flowMember(types, def, index) ?? break
             if (name == "this") {
                 if (let Some(shell) <- definitions.get(flowString(types, types.ReadDefinition(def).name))) {
                     location = shell.GetInstanceVar(Int64(index)).loc

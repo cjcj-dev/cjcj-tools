@@ -75,6 +75,30 @@ const cases=[
  {"name": "immutable-public-control", "rule": "G.VAR.01", "source": "public var value: Int64 = 1\n", "kinds": []},
  {"name": "immutable-member-positive", "rule": "G.VAR.01", "source": "class Box { var value = 1 }\nfunc api(box: Box): Int64 { box.value }\n", "kinds": ["G_VAR_01_prefer_immutable_member"]},
  {"name": "immutable-member-control", "rule": "G.VAR.01", "source": "class Box { var value = 1 }\nfunc api(box: Box): Unit { box.value = 2 }\n", "kinds": []},
+ {name:'immutable-inherited-members',rule:'G.VAR.01',source:`open class Base {
+    public var baseChanged = 0
+    public var baseStable = 1
+}
+open class Middle <: Base {
+    public var middleStable = 2
+}
+class Child <: Middle {
+    public var childChanged = 3
+    public var childStable = 4
+}
+func api(child: Child): Unit {
+    child.baseChanged = 5
+    child.childChanged = 6
+}
+`,kinds:Array(3).fill('G_VAR_01_prefer_immutable_member'),lines:[3,6,10]},
+ {name:'immutable-lifted-member-write',rule:'G.VAR.01',source:`class Box {
+    public var changed = 0
+    public var stable = 1
+}
+func api(box: Box): Unit {
+    { => box.changed = 2 }()
+}
+`,kinds:['G_VAR_01_prefer_immutable_member'],lines:[3]},
  {"name": "immutable-unsafe-control", "rule": "G.VAR.01", "source": "func api(): Int64 { unsafe { var value = 1\n return value } }\n", "kinds": []},
  {"name": "immutable-lambda-positive", "rule": "G.VAR.01", "source": "func api(): Int64 { let task = { => var value = 1\n value }; task() }\n", "kinds": ["G_VAR_01_prefer_immutable_var"]},
  {"name": "immutable-nested-member-control", "rule": "G.VAR.01", "source": "struct Box { var value = 1 }\nfunc api(): Int64 { var box = Box()\n box.value = 2\n box.value }\n", "kinds": []},
@@ -92,6 +116,25 @@ const cases=[
  {"name": "taint-argument-control", "rule": "G.CHK.01", "source": "func consume(value: String): Unit {}\nfunc api(): Unit { consume(\"local\") }\n", "kinds": []},
  {"name": "taint-alias-positive", "rule": "G.CHK.01", "source": "import std.posix.gethostname\nfunc consume(value: String): Unit {}\nfunc api(): Unit { let value = gethostname()\n consume(value) }\n", "kinds": ["G_CHK_01_illegal_func_arg"]},
  {"name": "taint-guard-control", "rule": "G.CHK.01", "source": "import std.posix.gethostname\nfunc consume(value: String): Unit {}\nfunc api(): Unit { let value = gethostname()\n if (value.isEmpty()) { return }\n consume(value) }\n", "kinds": []},
+ ...['gethostname()', '"local"'].map((input,index)=>({
+   name:index===0?'taint-mutating-hashmap-positive':'taint-mutating-hashmap-control',rule:'G.CHK.01',source:`import std.collection.HashMap
+import std.posix.gethostname
+func consume(values: HashMap<String, String>): Unit {}
+func api(): Unit {
+    var values = HashMap<String, String>()
+    values.add("key", ${input})
+    consume(values)
+}
+`,kinds:index===0?['G_CHK_01_illegal_func_arg']:[],lines:index===0?[7]:[]
+ })),
+ {name:'taint-static-dispatch-argument',rule:'G.CHK.01',source:`import std.posix.gethostname
+interface Sink {
+    static func consume(first: String, second: String): Unit
+}
+func api<T>(): Unit where T <: Sink {
+    T.consume(gethostname(), "local")
+}
+`,kinds:['G_CHK_01_illegal_func_arg'],message:'the 1st argument is untrusted',lines:[6]},
 
  {"name": "path-verify-positive", "rule": "G.CHK.03", "source": "package example\nimport std.fs.Path\nfunc external(): Path { Path(\"input\") }\nfunc canonical(path: Path): Path { path }\nfunc verify(path: Path): Unit {}\nfunc consume(path: Path): Unit {}\nfunc api(path: Path): Unit { let local = path\n consume(local) }\nfunc caller(): Unit { let path = external()\n api(path) }\n", "config": {"dataflow_rule_G_CHK_03.json": {"ExternalDateFunc": [{"name": "external", "parent": "", "lib": "example"}], "CanonicalizeFunc": [{"name": "canonical", "parent": "", "lib": "example"}], "VerifyFunc": [{"name": "verify", "parent": "", "lib": "example"}]}}, "kinds": ["G_CHK_03_without_verify"]},
  {"name": "path-canonical-positive", "rule": "G.CHK.03", "source": "package example\nimport std.fs.Path\nfunc external(): Path { Path(\"input\") }\nfunc canonical(path: Path): Path { path }\nfunc verify(path: Path): Unit {}\nfunc consume(path: Path): Unit {}\nfunc api(path: Path): Unit { let local = path\n verify(local)\n consume(local) }\nfunc caller(): Unit { let path = external()\n api(path) }\n", "config": {"dataflow_rule_G_CHK_03.json": {"ExternalDateFunc": [{"name": "external", "parent": "", "lib": "example"}], "CanonicalizeFunc": [{"name": "canonical", "parent": "", "lib": "example"}], "VerifyFunc": [{"name": "verify", "parent": "", "lib": "example"}]}}, "kinds": ["G_CHK_03_without_canonicalize"]},
@@ -415,7 +458,8 @@ for(const c of cases){
     const rows=JSON.parse(fs.readFileSync(report,'utf8'));
     const findings=c.defaultConfig?rows.filter(row=>row.defectType==='G_VAR_01_prefer_immutable_var'):rows;
     assert.deepEqual(findings.map(f=>f.defectType).sort(),c.kinds.slice().sort(),'target rule diagnostics');
-    if (c.message) assert.ok(findings.some(f=>f.description.includes(c.message)));
+    if (c.message) assert.ok(findings.some(f=>f.description.includes(c.message)),`expected diagnostic text: ${c.message}`);
+    if (c.lines) assert.deepEqual(findings.map(f=>f.line).sort((a,b)=>a-b),c.lines,'diagnostic source lines');
     for(const f of findings){
       assert.equal(f.file,path.join(source,c.reportFile??filename));assert.equal(f.analyzerName,'cangjieCodeCheck');
       assert.equal(f.language,'cangjie');assert.ok(f.line>0&&f.column>0);assert.ok(f.description.startsWith(c.rule+':'));

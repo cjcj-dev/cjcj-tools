@@ -168,7 +168,10 @@ class ExternalFlowCheck {
             if (let Some(result) <- propagation.get(expr)) {
                 var marked = false
                 for (arg in flowArgs(body, expr)) { if (tainted(body, state, arg)) { marked = true } }
-                if (marked && result != ARENA_INVALID_ID) { state.add(result) }
+                if (marked && result != ARENA_INVALID_ID) {
+                    state.add(result)
+                    state.add(flowLoadedFrom(body, result))
+                }
                 return
             }
             let kind = flowKind(body, expr)

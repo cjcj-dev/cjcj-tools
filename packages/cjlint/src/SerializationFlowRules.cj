@@ -24,7 +24,7 @@ func flowMemberName(body: ChirBodyReader, value: ValId): String {
     var def = flowTypeDef(types, flowType(address.root.body, address.root.value))
     let fields = ArrayList<String>()
     for (index in address.path) {
-        let member = flowMember(types, def, index) ?? continue
+        let member = flowMember(types, def, index) ?? break
         fields.add(flowString(types, member.name))
         def = flowTypeDef(types, member.typeId)
     }
