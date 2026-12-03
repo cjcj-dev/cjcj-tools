@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-import {windows, frontendCxxLibraries, hostTriple, tuple, executable, buildEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
+import {windows, frontendCxxLibraries, hostTriple, tuple, executable, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -24,6 +24,9 @@ for(const k of ['sdk','cjpm','build'])if(!o[k])throw Error('Missing --'+k);
 if(Boolean(o.frontend)===Boolean(o['frontend-packages']))throw Error('Select source --frontend or shared --frontend-packages');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),build=path.resolve(o.build),frontend=o.frontend?path.resolve(o.frontend):null,sdk=path.resolve(o.sdk);
 const cjpmSdk=path.resolve(path.dirname(o.cjpm),'../..');
+const cjpmEnv={...buildEnv(sdk,cjpmSdk),
+ ...loaderEnv([path.join(cjpmSdk,'runtime/lib',tuple),path.join(cjpmSdk,'lib',tuple),path.join(cjpmSdk,'third_party/llvm/lib'),path.join(cjpmSdk,'tools/lib')])};
+delete cjpmEnv.LD_PRELOAD;delete cjpmEnv.LD_AUDIT;
 const jobs=o.jobs??'4';if(!/^[1-9][0-9]*$/.test(jobs))throw Error('Invalid jobs');
 fs.mkdirSync(build,{recursive:true});
 // CJPM requires src-dir inside its module. This is the normal build workspace
@@ -49,7 +52,7 @@ if(o['runtime-config'])manifest=manifest.replace('output-type = "static"','outpu
 fs.writeFileSync(build+'/cjpm.toml',manifest);
 const argv=[o.cjpm,'build','--target-dir',build+'/target','-j',jobs,'-V'];
 const started=new Date().toISOString();
-const r=spawnSync(argv[0],argv.slice(1),{cwd:build,env:buildEnv(sdk,cjpmSdk),stdio:'inherit'});
+const r=spawnSync(argv[0],argv.slice(1),{cwd:build,env:cjpmEnv,stdio:'inherit'});
 fs.writeFileSync(build+'/build-command.json',JSON.stringify({argv,cwd:build,started,ended:new Date().toISOString(),rc:r.status,signal:r.signal,error:r.error?.message??null},null,2));
 if(r.status!==0)process.exit(r.status??1);
 if(o.server){
@@ -72,7 +75,7 @@ if(o.server){
  if(process.platform==='darwin')link.push('-export_dynamic','-rpath','@executable_path/../lib');
  fs.writeFileSync(app+'/cjpm.toml','[package]\nname = "cangjie_lsp"\nversion = "0.1.0"\ncjc-version = "1.1.0"\noutput-type = "executable"\nsrc-dir = "src"\n'+nativePackageOptions(app,link,'',true)+'\n[target.'+hostTriple+'.bin-dependencies]\npath-option = '+JSON.stringify(bins)+'\n');
  const argv=[o.cjpm,'build','--target-dir',app+'/target','-j',jobs,'-V'],started=new Date().toISOString();
- const r=spawnSync(argv[0],argv.slice(1),{cwd:app,env:buildEnv(sdk,cjpmSdk),stdio:'inherit'});
+ const r=spawnSync(argv[0],argv.slice(1),{cwd:app,env:cjpmEnv,stdio:'inherit'});
  fs.writeFileSync(build+'/server-build-command.json',JSON.stringify({argv,cwd:app,started,ended:new Date().toISOString(),rc:r.status,signal:r.signal,error:r.error?.message??null,inputs:{sdk,frontendPackages:path.resolve(o['frontend-packages']),llvmLibrary:path.resolve(o['llvm-library']),runtimeConfig:path.resolve(o['runtime-config']),jsonBuild:path.resolve(o['json-build']),llvmShim:path.resolve(o['llvm-shim'])}},null,2));
  if(r.status!==0)process.exit(r.status??1);
  if(o.install)install(build,path.resolve(o.install));
