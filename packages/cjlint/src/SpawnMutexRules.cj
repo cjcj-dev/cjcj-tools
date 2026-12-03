@@ -5,137 +5,77 @@ import std.collection.*
 import std.sort.sort
 
 class SharedLocation {
-    let base: Value; let name: String; let key: String; let location: DebugLocation
-    init(base: Value, name: String, path: String, location: DebugLocation) {
-        this.base = base; this.name = name; this.key = "${base.nodeId}:" + path; this.location = location
-    }
-}
+    let name: String
+    let key: String
+    let location: DebugLocation
 
-func flowSharedBase(value: Value): (Value, String, String, DebugLocation) {
-    if (let Some(expression) <- flowValueExpression(value)) {
-        if (let Some(load) <- (expression as Load)) { return flowSharedBase(load.GetLocation()) }
-        if (let Some(cast) <- (expression as TypeCast)) { return flowSharedBase(cast.GetSourceValue()) }
-        if (let Some(element) <- (expression as GetElementRef)) { return flowSharedPath(element.GetLocation(), element.GetPath()) }
-        if (let Some(field) <- (expression as Field)) { return flowSharedPath(field.GetBase(), field.GetPath()) }
+    init(name: String, key: String, location: DebugLocation) {
+        this.name = name
+        this.key = key
+        this.location = location
     }
-    let name = if (let Some(debug) <- flowDebug(value)) { debug.GetSrcCodeIdentifier() } else { value.GetSrcCodeIdentifier() }
-    var location = value.GetDebugLocation()
-    if (!location.IsValid()) { if (let Some(debug) <- flowDebug(value)) { location = debug.GetDebugLocation() } }
-    return (value, name, "", location)
-}
-
-func flowSharedPath(base: Value, path: ArrayList<UInt64>): (Value, String, String, DebugLocation) {
-    let (root, initialName, initialPath, initialLocation) = flowSharedBase(base)
-    var name = initialName; var identity = initialPath; var location = initialLocation
-    if (let Some(ty) <- base.GetType()) {
-        var current = flowBaseType(ty)
-        for (index in path) {
-            if (let Some(custom) <- (current as CustomType)) {
-                let member = custom.GetCustomTypeDef().GetInstanceVar(Int64(index))
-                name += "." + member.name; identity += ".${index}"
-                if (initialName == "this" && initialPath.isEmpty()) { location = member.loc }
-                current = flowBaseType(member.ty)
-            } else { identity += ".${index}" }
-        }
-    }
-    return (root, name, identity, location)
 }
 
 class SpawnMutexCheck {
     let findings: ArrayList<Finding>
+    let pkg: ChirArenaPackage
+    let addresses = FlowAddresses()
+    let globalLocations = HashMap<String, DebugLocation>()
+    let definitions = HashMap<String, CustomTypeDef>()
     let targets = HashMap<String, SharedLocation>()
     let writes = HashSet<String>()
     let unlocked = HashMap<String, HashMap<String, DebugLocation>>()
     let locked = HashMap<String, HashMap<String, HashMap<String, DebugLocation>>>()
     let mutexes = HashMap<String, SharedLocation>()
-    let checked = HashSet<Int64>()
-    let aliases = HashMap<Int64, Value>()
-    init(findings: ArrayList<Finding>) { this.findings = findings }
-    func uncast(value: Value): Value {
-        if (let Some(alias) <- aliases.get(value.nodeId)) { return uncast(alias) }
-        if (let Some(expression) <- flowValueExpression(value)) {
-            if (let Some(load) <- (expression as Load)) { return uncast(load.GetLocation()) }
-            if (let Some(cast) <- (expression as TypeCast)) { return uncast(cast.GetSourceValue()) }
-        }
-        return value
+
+    init(findings: ArrayList<Finding>, pkg: ChirArenaPackage, declarations: Package) {
+        this.findings = findings
+        this.pkg = pkg
+        for (global in declarations.GetGlobalVarsRef()) { globalLocations[global.GetIdentifier()] = global.GetDebugLocation() }
+        for (def in declarations.GetAllCustomTypeDef()) { definitions[def.GetIdentifier()] = def }
     }
-    func sharedBase(value: Value): (Value, String, String, DebugLocation) {
-        if (let Some(alias) <- aliases.get(value.nodeId)) { return sharedBase(alias) }
-        if (let Some(expression) <- flowValueExpression(value)) {
-            if (let Some(load) <- (expression as Load)) { return sharedBase(load.GetLocation()) }
-            if (let Some(cast) <- (expression as TypeCast)) { return sharedBase(cast.GetSourceValue()) }
-            if (let Some(element) <- (expression as GetElementRef)) { return sharedPath(element.GetLocation(), element.GetPath()) }
-            if (let Some(field) <- (expression as Field)) { return sharedPath(field.GetBase(), field.GetPath()) }
+
+    func describe(address: FlowAddress): SharedLocation {
+        let types = pkg.typeArena
+        let body = address.root.body
+        let value = address.root.value
+        let debug = flowDebug(body, value)
+        var name = if (debug == ARENA_INVALID_ID) { flowValueName(body, value) } else { flowDebugName(body, debug) }
+        var location = if (debug == ARENA_INVALID_ID) { flowValueLocation(body, value) } else { flowLocation(body, debug) }
+        let global = address.globalId()
+        if (global != ARENA_INVALID_ID) {
+            let row = types.ReadGlobal(global)
+            location = globalLocations.get(flowString(types, row.name)) ?? location
+            if (row.owner != ARENA_INVALID_ID && flowAttr((row.attrBits, row.attrHigh), Attribute.STATIC)) {
+                name = flowString(types, types.ReadDefinition(row.owner).sourceName) + "." + name
+            }
         }
-        return flowSharedBase(value)
-    }
-    func sharedPath(value: Value, path: ArrayList<UInt64>): (Value, String, String, DebugLocation) {
-        let object = uncast(value)
-        if (!path.isEmpty()) {
-            if (let Some(ty) <- object.GetType()) {
-                if (let Some(custom) <- (flowBaseType(ty) as CustomType)) {
-                    if (custom.GetCustomTypeDef().GetIdentifier().startsWith("$Cl")) {
-                        // CreateAutoEnvImplObject stores each captured value in
-                        // the corresponding actual environment allocation field.
-                        for (user in object.GetUsers()) {
-                            if (let Some(store) <- (user as StoreElementRef)) {
-                                let storedPath = store.GetPath()
-                                if (store.GetLocation() == object && storedPath.size == 1 && storedPath[0] == path[0]) {
-                                    if (path.size == 1) { return sharedBase(store.GetValue()) }
-                                    let rest = ArrayList<UInt64>()
-                                    for (index in 1..path.size) { rest.add(path[index]) }
-                                    return sharedPath(store.GetValue(), rest)
-                                }
-                            }
-                        }
-                    }
+        var def = flowTypeDef(types, flowType(body, value))
+        for (index in address.path) {
+            let member = flowMember(types, def, index) ?? continue
+            if (name == "this") {
+                if (let Some(shell) <- definitions.get(flowString(types, types.ReadDefinition(def).name))) {
+                    location = shell.GetInstanceVar(Int64(index)).loc
                 }
             }
+            name += "." + flowString(types, member.name)
+            def = flowTypeDef(types, member.typeId)
         }
-        let (base, initialName, initialPath, initialLocation) = sharedBase(object)
-        var name = initialName; var identity = initialPath; var location = initialLocation
-        if (let Some(ty) <- object.GetType()) {
-            var current = flowBaseType(ty)
-            for (index in path) {
-                if (let Some(custom) <- (current as CustomType)) {
-                    let member = custom.GetCustomTypeDef().GetInstanceVar(Int64(index))
-                    name += "." + member.name; identity += ".${index}"
-                    if (initialName == "this" && initialPath.isEmpty()) { location = member.loc }
-                    current = flowBaseType(member.ty)
-                } else { identity += ".${index}" }
-            }
-        }
-        return (base, name, identity, location)
+        return SharedLocation(name, address.key(), location)
     }
-    func visitFunction(function: Function, args: ArrayList<Value>, mutex: Option<SharedLocation>, seen: HashSet<String>): Unit {
-        let saved = ArrayList<(Int64, Option<Value>)>()
-        let params = function.GetParams()
-        for (index in 0..(if (params.size < args.size) { params.size } else { args.size })) {
-            let id = params[index].nodeId
-            if (id == args[index].nodeId) { continue }
-            saved.add((id, aliases.get(id))); aliases[id] = uncast(args[index])
-        }
-        try {
-            if (let Some(body) <- function.GetBody()) { if (let Some(entry) <- body.GetEntryBlock()) { visit(entry, mutex, seen) } }
-        } finally {
-            for ((id, previous) in saved) {
-                if (let Some(value) <- previous) { aliases[id] = value } else { aliases.remove(id) }
-            }
-        }
+
+    func shared(body: ChirBodyReader, block: BlockId, address: FlowAddress): Bool {
+        if (address.globalId() != ARENA_INVALID_ID) { return true }
+        if (address.path.isEmpty()) { return false }
+        if (address.root.body.FunctionId() != body.FunctionId()) { return true }
+        let def = flowDef(body, address.root.value)
+        if (def == ARENA_INVALID_ID) { return ArenaValueTag(address.root.value) == ARENA_PARAMETER }
+        return body.ReadBlock(body.ReadLink(def).parent).group != body.ReadBlock(block).group
     }
-    func target(value: Value): Option<SharedLocation> {
-        let (base, name, path, location) = sharedBase(value)
-        if (path.isEmpty() && !base.IsGlobalVarWithInitializer() && !base.IsImportedVar()) { return None }
-        var qualified = name
-        if (base.TestAttr(Attribute.STATIC)) {
-            if (let Some(global) <- (base as GlobalVar)) {
-                if (let Some(owner) <- global.GetParentCustomTypeDef()) { qualified = owner.GetSrcCodeIdentifier() + "." + name }
-            }
-        }
-        return SharedLocation(base, qualified, path, location)
-    }
+
     func access(variable: SharedLocation, position: DebugLocation, mutex: Option<SharedLocation>, write: Bool): Unit {
-        let key = variable.key; targets[key] = variable
+        let key = variable.key
+        targets[key] = variable
         if (write) { writes.add(key) }
         let pos = if (position.GetBeginPos().line == 0) { variable.location } else { position }
         let posKey = pos.GetAbsPath() + ":${pos.GetBeginPos().line}:${pos.GetBeginPos().column}"
@@ -149,84 +89,109 @@ class SpawnMutexCheck {
             unlocked[key][posKey] = pos
         }
     }
-    func visit(block: Block, incoming: Option<SharedLocation>, seen: HashSet<String>): Unit {
-        let state = "${block.nodeId}:" + (if (let Some(lock) <- incoming) { lock.key } else { "unlocked" })
-        if (seen.contains(state)) { return }; seen.add(state)
+
+    func visitFunction(id: FuncId, body: ChirBodyReader, args: Array<ValId>, incoming: Option<SharedLocation>,
+        seen: HashSet<String>, active: HashSet<FuncId>): Unit {
+        if (active.contains(id)) { return }
+        let target = pkg.GetBody(id) ?? return
+        if (target.RootGroup() == ARENA_INVALID_ID || flowEntry(target) == ARENA_INVALID_ID) { return }
+        active.add(id)
+        let previous = addresses.bind(target, body, args)
+        try { visit(target, flowEntry(target), incoming, seen, active) }
+        finally {
+            addresses.aliases = previous
+            active.remove(id)
+        }
+    }
+
+    func visit(body: ChirBodyReader, block: BlockId, incoming: Option<SharedLocation>, seen: HashSet<String>,
+        active: HashSet<FuncId>): Unit {
+        let lockKey = if (let Some(lock) <- incoming) { lock.key } else { "unlocked" }
+        let state = "${body.FunctionId()}/${block}/" + lockKey
+        if (seen.contains(state)) { return }
+        seen.add(state)
         var mutex = incoming
-        for (expression in block.GetExpressions()) {
-            if (let Some(invoke) <- (expression as Invoke)) {
-                let methodType = invoke.GetMethodType(); let params = methodType.GetParamTypes()
-                if (params.size == 1 && flowTypeName(params[0]) == "Lock" && flowTypeName(methodType.GetReturnType()) == "Unit") {
-                    if (invoke.GetMethodName() == "lock") {
-                        let (base, name, path, location) = sharedBase(invoke.GetObject())
-                        mutex = SharedLocation(base, name, path, location)
-                    } else if (invoke.GetMethodName() == "unlock") { mutex = None }
+        let types = pkg.typeArena
+        flowBlock(body, block, { expr =>
+            let kind = flowKind(body, expr)
+            let callee = flowCallee(body, expr)
+            if (callee != ARENA_INVALID_ID) {
+                let fn = types.ReadFunction(callee)
+                let name = flowString(types, fn.sourceName)
+                let args = flowArgs(body, expr)
+                if (!args.isEmpty() && (name == "lock" || name == "unlock") &&
+                    (flowSubtype(types, fn.owner, "Lock", "std.sync", HashSet<DefId>()) ||
+                        flowSubtype(types, fn.owner, "ReentrantMutex", "std.sync", HashSet<DefId>()))) {
+                    mutex = if (name == "lock") { Some(describe(addresses.resolve(body, args[0], []))) } else { None }
+                }
+                if (fn.kind == UInt8(FuncKindIndex(FuncKind.LAMBDA))) {
+                    visitFunction(callee, body, args, mutex, seen, active)
                 }
             }
-            if (let Some(store) <- (expression as Store)) {
-                if (let Some(variable) <- target(store.GetLocation())) { access(variable, store.GetDebugLocation(), mutex, true) }
-            }
-            if (let Some(store) <- (expression as StoreElementRef)) {
-                let (base, name, path, location) = sharedPath(store.GetLocation(), store.GetPath())
-                access(SharedLocation(base, name, path, location), store.GetDebugLocation(), mutex, true)
-            }
-            if (let Some(load) <- (expression as Load)) {
-                let value = load.GetLocation()
-                var intermediate = false
-                if (let Some(result) <- load.GetResult()) {
-                    let users = result.GetUsers(); intermediate = users.size == 1 && users[0] is GetElementRef
-                }
-                if (!intermediate && !value.TestAttr(Attribute.READONLY) && flowTypeName(value.GetType().getOrThrow()) != "ReentrantMutex") {
-                    if (let Some(variable) <- target(value)) { access(variable, load.GetDebugLocation(), mutex, false) }
+            if (kind == ExprKind.STORE || kind == ExprKind.STORE_ELEMENT_REF) {
+                let path = if (kind == ExprKind.STORE) { Array<UInt64>() } else { flowIndexPath(body, expr) }
+                let address = addresses.resolve(body, body.Operand(expr, 1), path)
+                if (shared(body, block, address)) { access(describe(address), flowLocation(body, expr), mutex, true) }
+            } else if (kind == ExprKind.LOAD) {
+                let value = body.Operand(expr, 0)
+                let result = flowResult(body, expr)
+                let intermediate = result != ARENA_INVALID_ID && body.ReadValue(result).userLen == 1 &&
+                    flowKind(body, body.User(result, 0)) == ExprKind.GET_ELEMENT_REF
+                if (!intermediate && !flowAttr(body.ValueAttributes(value), Attribute.READONLY) &&
+                    flowTypeName(types, flowType(body, value)) != "ReentrantMutex") {
+                    let address = addresses.resolve(body, value, [])
+                    if (shared(body, block, address)) { access(describe(address), flowLocation(body, expr), mutex, false) }
                 }
             }
-            if (let Some(lambdaExpr) <- (expression as Lambda)) { closure(lambdaExpr) }
-            if (let Some((callee, _)) <- flowCall(expression)) {
-                if (let Some(function) <- (callee as Function)) {
-                    if (function.IsLambda()) {
-                        visitFunction(function, flowCall(expression).getOrThrow()[1], mutex, seen)
-                    }
-                }
-            }
-            if (expression.IsTerminator()) {
-                for (successor in expression.GetSuccessors()) { visit(successor, mutex, seen) }
+        })
+        let term = body.ReadBlock(block).lastExpr
+        if (term != ARENA_INVALID_ID) {
+            for (index in body.FirstSuccessor(term)..body.OperandCount(term)) {
+                visit(body, flowSuccessor(body, term, index), mutex, seen, active)
             }
         }
     }
-    func closure(lambdaExpr: Lambda): Unit {
-        if (checked.contains(lambdaExpr.nodeId)) { return }; checked.add(lambdaExpr.nodeId)
-        if (let Some(entry) <- lambdaExpr.GetEntryBlock()) { visit(entry, None, HashSet<String>()) }
-    }
-    // PerformCHIRCompilation has already run ClosureConversion: a spawned
-    // lambda can be an AutoEnv class cast. Follow its actual generated virtual
-    // method and lifted lambda body, as created in ClosureConversion.cj.
-    func closureValue(value: Value): Unit {
-        if (let Some(expression) <- flowValueExpression(value)) {
-            if (let Some(cast) <- (expression as TypeCast)) { closureValue(cast.GetSourceValue()); return }
-            if (let Some(lambdaExpr) <- (expression as Lambda)) { closure(lambdaExpr); return }
+
+    func closureValue(body: ChirBodyReader, value: ValId): Unit {
+        if (ArenaValueTag(value) == ARENA_FUNCTION) {
+            visitFunction(body.ReadValue(value).meta, body, [], None, HashSet<String>(), HashSet<FuncId>())
+            return
         }
-        if (let Some(ty) <- value.GetType()) {
-            if (let Some(custom) <- (flowBaseType(ty) as CustomType)) {
-                for (method in custom.GetCustomTypeDef().GetMethods()) {
-                    let name = method.GetSrcCodeIdentifier()
-                    if (name != "$GenericVirtualFunc" && name != "$InstVirtualFunc") { continue }
-                    if (let Some(function) <- (method as Function)) {
-                        visitFunction(function, ArrayList<Value>([value]), None, HashSet<String>())
-                    }
+        let expr = flowDef(body, value)
+        if (expr != ARENA_INVALID_ID) {
+            let kind = flowKind(body, expr)
+            if (flowCast(kind)) { closureValue(body, body.Operand(expr, 0)); return }
+            if (kind == ExprKind.LAMBDA) {
+                let groups = body.OwnedGroups(expr)
+                for (index in 0..groups.len) {
+                    let entry = body.ReadGroup(body.IdAt(groups, index)).entry
+                    if (entry != ARENA_INVALID_ID) { visit(body, entry, None, HashSet<String>(), HashSet<FuncId>()) }
                 }
+                return
+            }
+        }
+        let types = pkg.typeArena
+        let id = flowTypeDef(types, flowType(body, value))
+        if (id == ARENA_INVALID_ID) { return }
+        let methods = types.ReadDefinition(id).methods
+        for (index in 0..methods.len) {
+            let method = types.DeclarationIdAt(methods, index)
+            let name = flowString(types, types.ReadFunction(method).sourceName)
+            if (name == "$GenericVirtualFunc" || name == "$InstVirtualFunc") {
+                visitFunction(method, body, [value], None, HashSet<String>(), HashSet<FuncId>())
             }
         }
     }
-    func collect(expression: Expression): Unit {
-        if (let Some((callee, args)) <- flowCall(expression)) {
-            if (FlowFunctionSpec("init", "Future", ["Future", "NOT_CARE"], "ANY_TYPE", "std.core", 0).matches(callee) && args.size >= 2) {
-                closureValue(args[1])
-            }
-        }
-    }
-    func run(pkg: Package): Unit {
-        for (function in pkg.GetGlobalFuncsWithBody(includeSrcCodeImported: false)) {
-            if (let Some(body) <- function.GetBody()) { walkFlow(body, { expression => collect(expression) }) }
+
+    func run(bodies: ArrayList<ChirFuncArena>): Unit {
+        let constructor = FlowFunctionSpec("init", "Future", ["Future", "NOT_CARE"], "ANY_TYPE", "std.core", 0)
+        for (body in bodies) {
+            walkFlow(body, body.RootGroup(), { expr =>
+                if (constructor.matches(pkg.typeArena, flowCallee(body, expr))) {
+                    let args = flowArgs(body, expr)
+                    if (args.size >= 2) { closureValue(body, args[1]) }
+                }
+            })
         }
         for ((key, positions) in unlocked) {
             if (!writes.contains(key) || positions.isEmpty()) { continue }

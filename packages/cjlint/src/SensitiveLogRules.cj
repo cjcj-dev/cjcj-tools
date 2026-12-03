@@ -1,98 +1,138 @@
 package cjlint
 
 import cjcj::chir.*
-import cjcj::basic.DiagnosticEngine as FlowDiagnostics
 import std.collection.*
 
-func flowSubtype(definition: CustomTypeDef, name: String, packageName: String, visited: HashSet<Int64>): Bool {
-    if (visited.contains(definition.nodeId)) { return false }; visited.add(definition.nodeId)
-    if (definition.GetSrcCodeIdentifier() == name && definition.GetPackageName() == packageName) { return true }
-    for (parent in definition.GetImplementedInterfaceDefs()) { if (flowSubtype(parent, name, packageName, visited)) { return true } }
-    for (extension in definition.GetExtends()) {
-        for (parent in extension.GetImplementedInterfaceDefs()) { if (flowSubtype(parent, name, packageName, visited)) { return true } }
+func flowSubtype(types: ChirTypeReader, id: DefId, name: String, packageName: String, visited: HashSet<DefId>): Bool {
+    if (id == ARENA_INVALID_ID || visited.contains(id)) { return false }
+    visited.add(id)
+    let def = types.ReadDefinition(id)
+    if (flowString(types, def.sourceName) == name && flowString(types, def.packageName) == packageName) { return true }
+    for (parents in [def.parents, def.extendInterfaces]) {
+        for (index in 0..parents.len) {
+            let parent = flowTypeDef(types, types.DeclarationIdAt(parents, index))
+            if (flowSubtype(types, parent, name, packageName, visited)) { return true }
+        }
     }
-    if (let Some(classDef) <- (definition as ClassDef)) {
-        if (let Some(parent) <- classDef.GetSuperClassDef()) { return flowSubtype(parent, name, packageName, visited) }
-    }
-    return false
+    return flowSubtype(types, flowTypeDef(types, def.superClass), name, packageName, visited)
 }
 
-func flowLogText(value: Value, visited: HashSet<Int64>): String {
-    if (visited.contains(value.nodeId)) { return "" }; visited.add(value.nodeId)
-    if (let Some(local) <- (value as LocalVar)) {
-        if (let Some(expression) <- local.GetExpr()) {
-            if (let Some(constant) <- (expression as Constant)) {
-                if (constant.IsStringLit()) { return constant.GetStringLitVal() }
-            }
-            if (let Some(call) <- (expression as Apply)) {
-                if (let Some(function) <- (call.GetCallee() as Function)) {
-                    let args = call.GetArgs()
-                    if (function.IsImportedFunc() && function.GetSrcCodeIdentifier() == "+" && function.GetPackageName() == "std.core" && args.size >= 2) {
-                        return flowLogText(args[0], visited) + flowLogText(args[1], visited)
+func flowLogLevel(body: ChirBodyReader, value: ValId): Bool {
+    let root = flowLoadedFrom(body, value)
+    return ArenaValueTag(root) == ARENA_GLOBAL && flowValueName(body, root) != "OFF"
+}
+
+func flowLogArgument(body: ChirBodyReader, expr: ExprId): ValId {
+    let callee = flowCallee(body, expr)
+    if (callee == ARENA_INVALID_ID) { return ARENA_INVALID_ID }
+    let types = body.Types()
+    let function = types.ReadFunction(callee)
+    let name = flowString(types, function.sourceName)
+    if (!["trace", "debug", "info", "warn", "error", "log"].contains(name)) { return ARENA_INVALID_ID }
+    if (function.signature == ARENA_INVALID_ID || flowTypeName(types, flowReturnType(types, function.signature)) != "Unit") {
+        return ARENA_INVALID_ID
+    }
+    let args = flowArgs(body, expr)
+    let index = if (name == "log") { 2 } else { 1 }
+    if (args.size <= index || (name == "log" && !flowLogLevel(body, args[1]))) { return ARENA_INVALID_ID }
+    if (!flowSubtype(types, function.owner, "Logger", "stdx.log", HashSet<DefId>()) &&
+        !flowSubtype(types, flowTypeDef(types, flowType(body, args[0])), "Logger", "stdx.log", HashSet<DefId>())) {
+        return ARENA_INVALID_ID
+    }
+    return args[index]
+}
+
+func flowKnownString(body: ChirBodyReader, strings: HashMap<ValId, String>, value: ValId): Option<String> {
+    if (let Some(text) <- flowLiteral(body, value)) { return Some(text) }
+    return strings.get(value)
+}
+
+func flowConcat(body: ChirBodyReader, expr: ExprId): Bool {
+    let callee = flowCallee(body, expr)
+    if (callee == ARENA_INVALID_ID || body.FirstSuccessor(expr) != 3) { return false }
+    let types = body.Types()
+    let function = types.ReadFunction(callee)
+    return flowString(types, function.sourceName) == "+" && flowString(types, function.packageName) == "std.core" &&
+        function.signature != ARENA_INVALID_ID && flowTypeName(types, flowReturnType(types, function.signature)) == "String"
+}
+
+func flowStringTransfer(body: ChirBodyReader, concatenations: HashSet<ExprId>, state: HashMap<ValId, String>, expr: ExprId): Unit {
+    let kind = flowKind(body, expr)
+    let result = flowResult(body, expr)
+    var target = result
+    var text: Option<String> = None
+    if (kind == ExprKind.STORE) {
+        target = body.Operand(expr, 1)
+        text = flowKnownString(body, state, body.Operand(expr, 0))
+    } else if (kind == ExprKind.LOAD) {
+        text = state.get(body.Operand(expr, 0))
+    } else if (concatenations.contains(expr)) {
+        if ((let Some(left) <- flowKnownString(body, state, body.Operand(expr, 1))) &&
+            (let Some(right) <- flowKnownString(body, state, body.Operand(expr, 2)))) {
+            text = Some(left + right)
+        }
+    }
+    if (target == ARENA_INVALID_ID) { return }
+    if (let Some(value) <- text) { state[target] = value } else { state.remove(target) }
+}
+
+func flowDefinitelyContains(body: ChirBodyReader, concatenations: HashSet<ExprId>, state: HashMap<ValId, String>,
+    value: ValId, keyword: String): Bool {
+    if (let Some(text) <- flowKnownString(body, state, value)) { return text.contains(keyword) }
+    let expr = flowDef(body, value)
+    if (!concatenations.contains(expr)) { return false }
+    // A known fragment can contain a keyword on its own. An unknown fragment
+    // cannot be removed to form a new match across its boundaries.
+    return flowDefinitelyContains(body, concatenations, state, body.Operand(expr, 1), keyword) ||
+        flowDefinitelyContains(body, concatenations, state, body.Operand(expr, 2), keyword)
+}
+
+func checkSensitiveLogs(findings: ArrayList<Finding>, bodies: ArrayList<ChirFuncArena>, settings: JsonValue): Unit {
+    let keywords = settingStrings(settings, "SensitiveKeyword")
+    for (body in bodies) {
+        let logs = HashMap<ExprId, ValId>()
+        let concatenations = HashSet<ExprId>()
+        walkFlow(body, body.RootGroup(), { expr =>
+            let argument = flowLogArgument(body, expr)
+            if (argument != ARENA_INVALID_ID) { logs[expr] = argument }
+            if (flowConcat(body, expr)) { concatenations.add(expr) }
+        })
+        if (logs.isEmpty()) { continue }
+        // Scalar facts determine executable edges. String facts meet at CFG
+        // joins and are discarded when incoming literal values disagree.
+        let constants = ArenaConstAnalysis(body)
+        let groups = HashSet<GroupId>()
+        for ((expr, _) in logs) { groups.add(body.ReadBlock(body.ReadLink(expr).parent).group) }
+        for (group in groups) {
+            let entry = body.ReadGroup(group).entry
+            if (entry == ARENA_INVALID_ID || !constants.Reached(entry)) { continue }
+            flowForward<HashMap<ValId, String>>(body, entry, HashMap<ValId, String>(), { state =>
+                let result = HashMap<ValId, String>()
+                for ((value, text) in state) { result[value] = text }
+                return result
+            }, { target, other =>
+                let removed = ArrayList<ValId>()
+                for ((value, text) in target) {
+                    if (let Some(next) <- other.get(value)) { if (next == text) { continue } }
+                    removed.add(value)
+                }
+                for (value in removed) { target.remove(value) }
+                return !removed.isEmpty()
+            }, { block, next =>
+                let target = constants.ResolvedTarget(block)
+                return constants.Reached(next) && (target == ARENA_INVALID_ID || target == next)
+            }, { state, expr => flowStringTransfer(body, concatenations, state, expr) }, { state, expr =>
+                if (let Some(value) <- logs.get(expr)) {
+                    let emitted = HashSet<String>()
+                    for (keyword in keywords) {
+                        if (!keyword.isEmpty() && !emitted.contains(keyword) &&
+                            flowDefinitelyContains(body, concatenations, state, value, keyword)) {
+                            emitted.add(keyword)
+                            flowEmit(findings, flowLocation(body, expr), "G_OTH_01_log_sensitive_information", [keyword])
+                        }
                     }
                 }
-            }
-        }
-    }
-    return ""
-}
-
-func flowLogLevel(value: Value): Bool {
-    if (let Some(local) <- (value as LocalVar)) {
-        if (let Some(expression) <- local.GetExpr()) {
-            if (let Some(load) <- (expression as Load)) {
-                let location = load.GetLocation()
-                return (location.IsImportedVar() || location.IsGlobalVarWithInitializer()) && location.GetSrcCodeIdentifier() != "OFF"
-            }
-        }
-    }
-    return false
-}
-
-func checkSensitiveLogCall(findings: ArrayList<Finding>, expression: Expression, state: ConstDomain, keywords: Array<String>): Unit {
-    var name = ""; var owner: Option<CustomTypeDef> = None; var resultType: Option<Type> = None
-    let args = ArrayList<Value>()
-    if (let Some((callee, arguments)) <- flowCall(expression)) {
-        if (let Some(function) <- (callee as Function)) {
-            name = function.GetSrcCodeIdentifier(); owner = function.GetParentCustomTypeDef(); resultType = function.GetReturnType()
-            for (argument in arguments) { args.add(argument) }
-        }
-    } else if (let Some(call) <- (expression as Invoke)) {
-        name = call.GetMethodName(); resultType = call.GetMethodType().GetReturnType()
-        let ty = flowBaseType(call.GetObject().GetType().getOrThrow())
-        if (let Some(custom) <- (ty as CustomType)) { owner = custom.GetCustomTypeDef() }
-        for (argument in call.GetArgs()) { args.add(argument) }
-    }
-    if (!["trace", "debug", "info", "warn", "error", "log"].contains(name)) { return }
-    if (let Some(ty) <- resultType) { if (flowTypeName(ty) != "Unit") { return } } else { return }
-    if (let Some(definition) <- owner) {
-        if (!flowSubtype(definition, "Logger", "stdx.log", HashSet<Int64>())) { return }
-    } else { return }
-    let index = if (name == "log") { 2 } else { 1 }
-    if (args.size <= index || (name == "log" && !flowLogLevel(args[1]))) { return }
-    var content = ""
-    if (let Some(value) <- state.CheckAbstractValue(args[index])) {
-        if (let Some(text) <- (value as ConstStrVal)) { content = text.GetVal() }
-    }
-    if (content.isEmpty()) { content = flowLogText(args[index], HashSet<Int64>()) }
-    let emitted = HashSet<String>()
-    for (keyword in keywords) {
-        if (!keyword.isEmpty() && content.contains(keyword) && !emitted.contains(keyword)) {
-            emitted.add(keyword); flowEmit(findings, expression.GetDebugLocation(), "G_OTH_01_log_sensitive_information", [keyword])
-        }
-    }
-}
-
-func checkSensitiveLogs(findings: ArrayList<Finding>, pkg: Package, settings: JsonValue,
-    context: CHIRContext, diagnostics: FlowDiagnostics): Unit {
-    let keywords = settingStrings(settings, "SensitiveKeyword")
-    let analysis = ConstAnalysisWrapper(CHIRBuilder(context))
-    analysis.RunOnPackage(pkg, diagnostics, 1)
-    for (function in pkg.GetGlobalFuncsWithBody(includeSrcCodeImported: false)) {
-        if (let Some(result) <- analysis.CheckFuncResult(function)) {
-            result.VisitWith({ _: ConstDomain, _: Expression, _: Int64 => },
-                { state: ConstDomain, expression: Expression, _: Int64 => checkSensitiveLogCall(findings, expression, state, keywords) },
-                { state: ConstDomain, expression: Expression, _: Option<Block> => checkSensitiveLogCall(findings, expression, state, keywords) })
+            })
         }
     }
 }

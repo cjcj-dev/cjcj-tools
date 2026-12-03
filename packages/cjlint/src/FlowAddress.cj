@@ -1,0 +1,108 @@
+package cjlint
+
+import cjcj::chir.*
+import std.collection.*
+
+class FlowValueRef {
+    let body: ChirBodyReader
+    let value: ValId
+    init(body: ChirBodyReader, value: ValId) {
+        this.body = body
+        this.value = value
+    }
+}
+
+class FlowAddress {
+    let root: FlowValueRef
+    let path: Array<UInt64>
+    init(root: FlowValueRef, path: Array<UInt64>) {
+        this.root = root
+        this.path = path
+    }
+    func globalId(): GlobalId {
+        if (ArenaValueTag(root.value) == ARENA_GLOBAL) { return root.body.ReadValue(root.value).meta }
+        return ARENA_INVALID_ID
+    }
+    func key(): String {
+        let global = globalId()
+        var result = if (global != ARENA_INVALID_ID) { "global/${global}" } else {
+            "${root.body.FunctionId()}/${root.value}"
+        }
+        for (index in path) { result += ".${index}" }
+        return result
+    }
+}
+
+func flowIndexPath(body: ChirBodyReader, expr: ExprId): Array<UInt64> {
+    let span = body.Payload(expr)
+    return Array<UInt64>(Int64(span.len), { index => body.WordAt(span, UInt32(index)) })
+}
+
+func flowCast(kind: ExprKind): Bool {
+    return kind == ExprKind.NUMERIC_CAST || kind == ExprKind.CLASS_STATIC_CAST ||
+        kind == ExprKind.CAST_TO_GENERIC || kind == ExprKind.CAST_TO_CONCRETE ||
+        kind == ExprKind.UNBOX_TO_REF || kind == ExprKind.UNBOX_TO_VALUE ||
+        kind == ExprKind.TRY_NUMERIC_CAST
+}
+
+// Resolve a lifted lambda's receiver back to the caller's environment and the
+// captured values stored in its fields. Each value ID remains scoped to its body.
+class FlowAddresses {
+    var aliases = HashMap<String, FlowAddress>()
+
+    func bind(target: ChirBodyReader, caller: ChirBodyReader, args: Array<ValId>): HashMap<String, FlowAddress> {
+        let previous = aliases
+        let next = HashMap<String, FlowAddress>()
+        for ((key, address) in previous) { next[key] = address }
+        let group = target.ReadGroup(target.RootGroup())
+        let params = ArenaSpan(start: group.paramStart, len: group.paramLen)
+        for (index in 0..min(Int64(params.len), args.size)) {
+            let param = target.IdAt(params, UInt32(index))
+            let binding = resolve(caller, args[index], [])
+            if (binding.root.body.FunctionId() != target.FunctionId() || binding.root.value != param) {
+                next["${target.FunctionId()}/${param}"] = binding
+            }
+        }
+        aliases = next
+        return previous
+    }
+
+    func resolve(body: ChirBodyReader, value: ValId, path: Array<UInt64>): FlowAddress {
+        if (let Some(alias) <- aliases.get("${body.FunctionId()}/${value}")) {
+            return resolve(alias.root.body, alias.root.value, alias.path.concat(path))
+        }
+        let expr = flowDef(body, value)
+        if (expr != ARENA_INVALID_ID) {
+            let kind = flowKind(body, expr)
+            if (kind == ExprKind.LOAD || flowCast(kind)) { return resolve(body, body.Operand(expr, 0), path) }
+            if (kind == ExprKind.GET_ELEMENT_REF || kind == ExprKind.FIELD) {
+                return resolve(body, body.Operand(expr, 0), flowIndexPath(body, expr).concat(path))
+            }
+        }
+        let types = body.Types()
+        let def = flowTypeDef(types, flowType(body, value))
+        if (!path.isEmpty() && def != ARENA_INVALID_ID && flowEnvironment(types.ReadDefinition(def), types)) {
+            for (index in 0..body.ReadValue(value).userLen) {
+                let store = body.User(value, index)
+                if (flowKind(body, store) != ExprKind.STORE_ELEMENT_REF || body.Operand(store, 1) != value) { continue }
+                let field = flowIndexPath(body, store)
+                if (field.size == 1 && field[0] == path[0]) {
+                    return resolve(body, body.Operand(store, 0), path[1..])
+                }
+            }
+        }
+        return FlowAddress(FlowValueRef(body, value), path)
+    }
+}
+
+func flowMember(types: ChirTypeReader, def: DefId, index: UInt64): Option<ArenaMemberSlot> {
+    if (def == ARENA_INVALID_ID) { return None }
+    let members = types.ReadDefinition(def).members
+    if (index >= UInt64(members.len)) { return None }
+    return Some(types.ReadMember(types.DeclarationIdAt(members, UInt32(index))))
+}
+
+func flowEnvironment(def: DefSlot, types: ChirTypeReader): Bool {
+    let name = flowString(types, def.name)
+    return name.startsWith("$Cl") || name.startsWith("@$Cl")
+}

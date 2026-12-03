@@ -57,179 +57,186 @@ class FlowSourceInfo {
     }
 }
 
-func flowRootVariable(value: Value): Value {
-    if (let Some(local) <- (value as LocalVar)) {
-        if (let Some(expression) <- local.GetExpr()) {
-            if (let Some(load) <- (expression as Load)) { return flowRootVariable(load.GetLocation()) }
-            if (let Some(element) <- (expression as GetElementRef)) { return flowRootVariable(element.GetLocation()) }
-        }
-    }
-    return value
-}
-
-func flowNestedStore(value: Value, visited: HashSet<Int64>): Bool {
-    if (visited.contains(value.nodeId)) { return false }; visited.add(value.nodeId)
-    for (user in value.GetUsers()) {
-        if (user is Store) { return true }
-        if (user is Load || user is GetElementRef) {
-            if (let Some(result) <- user.GetResult()) { if (flowNestedStore(result, visited)) { return true } }
-        }
-    }
-    return false
-}
-
 class ImmutableCheck {
     let findings: ArrayList<Finding>
     let source: FlowSourceInfo
-    let changed = HashSet<Int64>()
-    let definitions = HashMap<Int64, CustomTypeDef>()
-    let members = HashMap<Int64, HashMap<Int64, Int64>>()
-    let genericSetterUsed = HashSet<Int64>()
-    let properties = ArrayList<(CustomTypeDef, Function)>()
-    init(findings: ArrayList<Finding>, source: FlowSourceInfo) { this.findings = findings; this.source = source }
-    func countStores(value: Value): Int64 {
-        var count: Int64 = 0
-        for (user in value.GetUsers()) {
-            if (user is Store) { count++ }
-            else if (user is GetElementRef) {
-                if (let Some(result) <- user.GetResult()) { if (flowNestedStore(result, HashSet<Int64>())) { count++ } }
-            }
-        }
-        return count
+    let addresses = FlowAddresses()
+    let writes = HashMap<String, Int64>()
+    let memberWrites = HashMap<String, Int64>()
+    let changed = HashSet<String>()
+    let calledSetters = HashSet<FuncId>()
+    let genericSetterUsed = HashSet<DefId>()
+    let locals = HashMap<String, (DebugLocation, String)>()
+
+    init(findings: ArrayList<Finding>, source: FlowSourceInfo) {
+        this.findings = findings
+        this.source = source
     }
-    func collect(definition: CustomTypeDef): Unit {
-        if (definition.TestAttr(Attribute.PUBLIC)) { return }
-        let instantiated = definition.TestAttr(Attribute.GENERIC_INSTANTIATED)
-        for (method in definition.GetMethods()) {
-            if (let Some(setter) <- (method as Function)) {
-                if (setter.GetFuncKind() != FuncKind.SETTER) { continue }
-                let users = setter.GetUsers()
-                if (users.isEmpty()) {
-                    if (!instantiated) { properties.add((definition, setter)) }
-                } else {
-                    if (instantiated) {
-                        if (let Some(generic) <- definition.GetGenericDecl()) { genericSetterUsed.add(generic.nodeId) }
-                    }
-                    for (user in users) {
-                        if (user.GetNumOfOperands() > 1) { changed.add(user.GetOperand(1).nodeId) }
-                    }
-                }
-            }
+
+    func write(pkg: ChirArenaPackage, body: ChirBodyReader, address: FlowAddress): Unit {
+        let root = FlowAddress(address.root, [])
+        let global = root.globalId()
+        let function = body.FunctionId()
+        let types = pkg.typeArena
+        let fn = types.ReadFunction(function)
+        var initialization = false
+        if (global != ARENA_INVALID_ID) {
+            let declaration = types.ReadGlobal(global)
+            // Literal globals are written by a generated per-file initializer.
+            // Nonliteral globals name their own initializer in GlobalSlot.
+            initialization = function == pkg.literalInit || function == pkg.initFunc ||
+                (fn.kind == UInt8(FuncKindIndex(FuncKind.GLOBALVAR_INIT)) &&
+                    (declaration.initializerKind == 1 || declaration.initializer == function))
         }
-        if (instantiated) { return }
-        let counts = HashMap<Int64, Int64>()
-        let all = definition.GetAllInstanceVars()
-        for (index in 0..all.size) {
-            // ClosureConversion capture slots are generated members without
-            // source declarations; only source members can receive this advice.
-            if (!all[index].loc.IsValid() || all[index].loc.GetAbsPath().isEmpty() || all[index].TestAttr(Attribute.READONLY)) { continue }
-            if (let Some(classDef) <- (definition as ClassDef)) {
-                var direct = false
-                for (member in classDef.GetDirectInstanceVars()) { if (member.name == all[index].name) { direct = true } }
-                if (!direct) { continue }
-            }
-            counts[index] = 0
+        if (!initialization) {
+            let rootKey = root.key()
+            writes[rootKey] = (writes.get(rootKey) ?? 0) + 1
         }
-        definitions[definition.nodeId] = definition; members[definition.nodeId] = counts
-    }
-    func storeMember(base: Value, path: ArrayList<UInt64>): Unit {
-        if (path.isEmpty()) { return }
-        if (let Some(ty) <- base.GetType()) {
-            if (let Some(custom) <- (flowBaseType(ty) as CustomType)) {
-                var definition = custom.GetCustomTypeDef()
-                for (index in 0..path.size - 1) {
-                    let member = definition.GetInstanceVar(Int64(path[index]))
-                    if (let Some(nested) <- (flowBaseType(member.ty) as CustomType)) { definition = nested.GetCustomTypeDef() }
-                    else { return }
-                }
-                if (definition.TestAttr(Attribute.GENERIC_INSTANTIATED)) { definition = definition.GetGenericDecl() ?? definition }
-                if (let Some(counts) <- members.get(definition.nodeId)) {
-                    let index = Int64(path[path.size - 1])
-                    if (counts.contains(index)) { counts[index] = counts[index] + 1 }
-                }
+        if (address.path.isEmpty()) { return }
+        var def = flowTypeDef(types, flowType(address.root.body, address.root.value))
+        for (index in 0..address.path.size) {
+            let field = address.path[index]
+            let member = flowMember(types, def, field) ?? return
+            if (index == address.path.size - 1) {
+                let declaration = types.ReadDefinition(def).genericDecl
+                let owner = if (declaration == ARENA_INVALID_ID) { def } else { declaration }
+                let fieldKey = "${owner}/${field}"
+                memberWrites[fieldKey] = (memberWrites.get(fieldKey) ?? 0) + 1
+            } else {
+                def = flowTypeDef(types, member.typeId)
             }
         }
     }
-    func body(root: BlockGroup): Unit {
-        let locals = HashMap<Int64, (LocalVar, Debug, Int64)>()
-        // Collect first, so a derived write cannot precede its Debug node in
-        // the block visitation order and escape the assignment count.
-        walkFlow(root, { expression =>
-            if (let Some(debug) <- (expression as Debug)) {
-                if (let Some(result) <- debug.GetResult()) {
-                    if (let Some(local) <- (debug.GetValue() as LocalVar)) {
-                        if (debug.GetDebugLocation().IsValid() && !debug.GetDebugLocation().GetAbsPath().isEmpty() && !result.TestAttr(Attribute.READONLY) && !local.TestAttr(Attribute.READONLY) &&
-                            !source.inUnsafe(debug.GetDebugLocation()) && !changed.contains(local.nodeId)) {
-                            locals[local.nodeId] = (local, debug, countStores(local))
-                        }
-                    }
+
+    func scan(pkg: ChirArenaPackage, body: ChirFuncArena, active: HashSet<FuncId>, bindings!: Bool = false): Unit {
+        let id = body.FunctionId()
+        if (active.contains(id)) { return }
+        active.add(id)
+        let types = pkg.typeArena
+        walkFlow(body, body.RootGroup(), { expr =>
+            let kind = flowKind(body, expr)
+            if (kind == ExprKind.STORE || kind == ExprKind.STORE_ELEMENT_REF) {
+                let target = body.Operand(expr, 1)
+                let path = if (kind == ExprKind.STORE) { Array<UInt64>() } else { flowIndexPath(body, expr) }
+                let address = addresses.resolve(body, target, path)
+                if (!bindings || address.root.body.FunctionId() != id) { write(pkg, body, address) }
+            }
+            let callee = flowCallee(body, expr)
+            if (callee == ARENA_INVALID_ID) { return }
+            let function = types.ReadFunction(callee)
+            if (function.kind == UInt8(FuncKindIndex(FuncKind.SETTER))) {
+                calledSetters.add(callee)
+                if (function.owner != ARENA_INVALID_ID) {
+                    let generic = types.ReadDefinition(function.owner).genericDecl
+                    if (generic != ARENA_INVALID_ID) { genericSetterUsed.add(generic) }
+                }
+                let args = flowArgs(body, expr)
+                if (!args.isEmpty() && !flowAttr((function.attrBits, function.attrHigh), Attribute.STATIC)) {
+                    let address = addresses.resolve(body, args[0], [])
+                    changed.add(FlowAddress(address.root, []).key())
+                }
+            }
+            if (function.kind == UInt8(FuncKindIndex(FuncKind.LAMBDA)) && !active.contains(callee)) {
+                if (let Some(target) <- pkg.GetBody(callee)) {
+                    if (target.RootGroup() == ARENA_INVALID_ID) { return }
+                    let previous = addresses.bind(target, body, flowArgs(body, expr))
+                    try { scan(pkg, target, active, bindings: true) }
+                    finally { addresses.aliases = previous }
                 }
             }
         })
-        let increase = { location: Value =>
-            let base = flowRootVariable(location)
-            if (let Some(entry) <- locals.get(base.nodeId)) { locals[base.nodeId] = (entry[0], entry[1], entry[2] + 1) }
-        }
-        walkFlow(root, { expression =>
-            if (let Some(store) <- (expression as Store)) {
-                if (let Some(local) <- (store.GetLocation() as LocalVar)) {
-                    if (let Some(address) <- local.GetExpr()) {
-                        if (let Some(element) <- (address as GetElementRef)) { storeMember(element.GetLocation(), element.GetPath()) }
-                        if (address is Load || address is GetElementRef) { increase(store.GetLocation()) }
-                    }
-                }
-            }
-            if (let Some(store) <- (expression as StoreElementRef)) {
-                storeMember(store.GetLocation(), store.GetPath()); increase(store.GetLocation())
-            }
-        })
-        for ((_, entry) in locals) {
-            if (entry[2] <= 1 && !source.derivedMacro(entry[1].GetDebugLocation())) {
-                flowEmit(findings, entry[1].GetDebugLocation(), "G_VAR_01_prefer_immutable_var", [entry[1].GetSrcCodeIdentifier()])
-            }
-        }
+        active.remove(id)
     }
-    func run(pkg: Package): Unit {
-        for (definition in pkg.GetClasses()) { collect(definition) }
-        for (definition in pkg.GetStructs()) { collect(definition) }
-        for (definition in pkg.GetEnums()) { collect(definition) }
-        for (definition in pkg.GetExtends()) { collect(definition) }
-        for ((definition, setter) in properties) {
-            if (genericSetterUsed.contains(definition.nodeId)) { continue }
-            var name = setter.GetSrcCodeIdentifier()
-            if (name.startsWith("$")) { name = name[1..]; if (name.endsWith("set")) { name = name[..name.size - 3] } }
-            flowEmit(findings, source.propertyLocation(setter), "G_VAR_01_prefer_immutable_prop", [name])
+
+    func collectLocals(body: ChirFuncArena): Unit {
+        walkFlow(body, body.RootGroup(), { expr =>
+            if (flowKind(body, expr) != ExprKind.DEBUGEXPR) { return }
+            let value = body.Operand(expr, 0)
+            let result = flowResult(body, expr)
+            if (ArenaValueTag(value) != ARENA_LOCAL || result == ARENA_INVALID_ID ||
+                flowAttr(body.ValueAttributes(result), Attribute.READONLY) ||
+                flowAttr(body.ValueAttributes(value), Attribute.READONLY)) { return }
+            let location = flowLocation(body, expr)
+            if (!location.IsValid() || location.GetAbsPath().isEmpty() || source.inUnsafe(location)) { return }
+            let address = addresses.resolve(body, value, [])
+            let root = FlowAddress(address.root, [])
+            locals[root.key()] = (location, flowDebugName(body, expr))
+        })
+    }
+
+    func globalKey(types: ChirTypeReader, global: GlobalSlot, owner: DefId): String {
+        "${owner}/" + flowString(types, global.sourceName)
+    }
+
+    func run(pkg: ChirArenaPackage, declarations: Package, bodies: ArrayList<ChirFuncArena>): Unit {
+        let types = pkg.typeArena
+        for (body in bodies) {
+            scan(pkg, body, HashSet<FuncId>())
+            if (!flowGeneric(types, types.ReadFunction(body.FunctionId()))) { collectLocals(body) }
         }
-        let genericChanged = HashSet<String>()
-        for (variable in pkg.GetGlobalVarsWithInit(includeSrcCodeImported: false)) {
-            if (let Some(parent) <- variable.GetParentCustomTypeDef()) {
-                if (parent.TestAttr(Attribute.GENERIC_INSTANTIATED) && countStores(variable) > 1) {
-                    if (let Some(generic) <- parent.GetGenericDecl()) { genericChanged.add("${generic.nodeId}:" + variable.GetSrcCodeIdentifier()) }
+        for ((key, (location, name)) in locals) {
+            if ((writes.get(key) ?? 0) <= 1 && !changed.contains(key) && !source.derivedMacro(location)) {
+                flowEmit(findings, location, "G_VAR_01_prefer_immutable_var", [name])
+            }
+        }
+
+        let defs = HashMap<String, DefId>()
+        for (id in pkg.definitions) { defs[flowString(types, types.ReadDefinition(id).name)] = id }
+        for (definition in declarations.GetCurPkgCustomTypeDef()) {
+            if (definition.TestAttr(Attribute.PUBLIC) || definition.TestAttr(Attribute.GENERIC_INSTANTIATED)) { continue }
+            let id = defs.get(definition.GetIdentifier()) ?? continue
+            if (!genericSetterUsed.contains(id)) {
+                for (method in definition.GetMethods()) {
+                    let setter = (method as Function) ?? continue
+                    if (setter.GetFuncKind() != FuncKind.SETTER) { continue }
+                    let setterId = pkg.FindFunctionId(setter) ?? continue
+                    if (calledSetters.contains(setterId)) { continue }
+                    var name = setter.GetSrcCodeIdentifier()
+                    if (name.startsWith("$")) {
+                        name = name[1..]
+                        if (name.endsWith("set")) { name = name[..name.size - 3] }
+                    }
+                    flowEmit(findings, source.propertyLocation(setter), "G_VAR_01_prefer_immutable_prop", [name])
                 }
             }
-        }
-        for (variable in pkg.GetGlobalVarsWithInit(includeSrcCodeImported: false)) {
-            // Compiler-generated package initialization guards have no source declaration.
-            if (!variable.GetDebugLocation().IsValid() || variable.GetDebugLocation().GetAbsPath().isEmpty()) { continue }
-            if (variable.TestAttr(Attribute.READONLY) || variable.TestAttr(Attribute.PUBLIC) || changed.contains(variable.nodeId)) { continue }
-            if (let Some(parent) <- variable.GetParentCustomTypeDef()) {
-                if (parent.TestAttr(Attribute.PUBLIC) || parent.TestAttr(Attribute.GENERIC_INSTANTIATED) ||
-                    genericChanged.contains("${parent.nodeId}:" + variable.GetSrcCodeIdentifier())) { continue }
-            }
-            if (countStores(variable) == 1) {
-                flowEmit(findings, variable.GetDebugLocation(), "G_VAR_01_prefer_immutable_var", [variable.GetSrcCodeIdentifier()])
-            }
-        }
-        for (function in pkg.GetGlobalFuncsWithBody(includeSrcCodeImported: false)) {
-            if (!flowGeneric(function)) { if (let Some(root) <- function.GetBody()) { body(root) } }
-        }
-        for ((id, counts) in members) {
-            for ((index, count) in counts) {
-                let member = definitions[id].GetInstanceVar(index)
-                if (count <= 1 && !source.derivedMacro(member.loc)) {
+            let members = definition.GetAllInstanceVars()
+            for (index in 0..members.size) {
+                let member = members[index]
+                if (!member.loc.IsValid() || member.loc.GetAbsPath().isEmpty() || member.TestAttr(Attribute.READONLY)) { continue }
+                if (let Some(classDef) <- (definition as ClassDef)) {
+                    var direct = false
+                    for (field in classDef.GetDirectInstanceVars()) {
+                        if (field.name == member.name) { direct = true }
+                    }
+                    if (!direct) { continue }
+                }
+                if ((memberWrites.get("${id}/${index}") ?? 0) <= 1 && !source.derivedMacro(member.loc)) {
                     flowEmit(findings, member.loc, "G_VAR_01_prefer_immutable_member", [member.name])
                 }
             }
+        }
+
+        let globalIds = HashMap<String, GlobalId>()
+        let genericChanged = HashSet<String>()
+        for (id in pkg.globals) {
+            let global = types.ReadGlobal(id)
+            globalIds[flowString(types, global.name)] = id
+            if (global.owner != ARENA_INVALID_ID && (writes.get("global/${id}") ?? 0) > 0) {
+                let generic = types.ReadDefinition(global.owner).genericDecl
+                if (generic != ARENA_INVALID_ID) { genericChanged.add(globalKey(types, global, generic)) }
+            }
+        }
+        for (variable in declarations.GetGlobalVarsWithInit(includeSrcCodeImported: false)) {
+            let id = globalIds.get(variable.GetIdentifier()) ?? continue
+            let global = types.ReadGlobal(id)
+            let key = "global/${id}"
+            if (variable.TestAttr(Attribute.READONLY) || variable.TestAttr(Attribute.PUBLIC) ||
+                changed.contains(key) || (writes.get(key) ?? 0) > 0) { continue }
+            if (let Some(parent) <- variable.GetParentCustomTypeDef()) {
+                if (parent.TestAttr(Attribute.PUBLIC) || parent.TestAttr(Attribute.GENERIC_INSTANTIATED) ||
+                    genericChanged.contains(globalKey(types, global, global.owner))) { continue }
+            }
+            flowEmit(findings, variable.GetDebugLocation(), "G_VAR_01_prefer_immutable_var", [variable.GetSrcCodeIdentifier()])
         }
     }
 }

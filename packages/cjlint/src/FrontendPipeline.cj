@@ -170,7 +170,17 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
                 chirSucceeded = chirSucceeded && diagnostics.GetErrorCount() == 0 && compiler.PerformCHIRCompilation()
                 frontendSucceeded = chirSucceeded && diagnostics.GetErrorCount() == 0
                 if (frontendSucceeded) {
-                    for (pkg in compiler.chirData.getOrThrow().GetAllRealCHIRPackages()) { runDataflowRules(selected, collected, pkg, options.config, compiler.chirData.getOrThrow().GetRealCHIRContext(), compiler.importManager.getOrThrow().GetDiagnosticEngine(), flowSource) }
+                    let data = compiler.chirData.getOrThrow()
+                    let previous = data.GetCurrentRealCHIRPackage()
+                    try {
+                        for (declarations in data.GetAllRealCHIRPackages()) {
+                            data.SetCurrentRealCHIRPackage(Some(declarations))
+                            let arena = data.GetArenaPackage().getOrThrow()
+                            runDataflowRules(selected, collected, arena, declarations, options.config, flowSource)
+                        }
+                    } finally {
+                        data.SetCurrentRealCHIRPackage(previous)
+                    }
                     frontendSucceeded = diagnostics.GetErrorCount() == 0
                 } else {
                     diagnostics.EmitCategoryGroup()

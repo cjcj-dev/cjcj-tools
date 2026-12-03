@@ -3,232 +3,246 @@ package cjlint
 import cjcj::chir.*
 import std.collection.*
 
-func flowTypeName(typeValue: Type): String {
-    let ty = flowBaseType(typeValue)
-    if (let Some(custom) <- (ty as CustomType)) { return custom.GetCustomTypeDef().GetSrcCodeIdentifier() }
-    return ty.ToString()
+func flowTypeName(types: ChirTypeReader, input: ChirTypeId): String {
+    let id = flowBaseType(types, input)
+    if (id == ARENA_INVALID_ID) { return "" }
+    let row = types.ReadType(id)
+    if (row.defId != ARENA_INVALID_ID) { return flowString(types, types.ReadDefinition(row.defId).sourceName) }
+    return flowPrimitiveTypes.get(row.kind) ?? ""
+}
+
+private let flowPrimitiveTypes = buildFlowPrimitiveTypes()
+
+private func buildFlowPrimitiveTypes(): HashMap<UInt8, String> {
+    let names = HashMap<UInt8, String>()
+    for (kind in [TypeKind.TYPE_INT8, TypeKind.TYPE_INT16, TypeKind.TYPE_INT32, TypeKind.TYPE_INT64,
+        TypeKind.TYPE_INT_NATIVE, TypeKind.TYPE_UINT8, TypeKind.TYPE_UINT16, TypeKind.TYPE_UINT32, TypeKind.TYPE_UINT64,
+        TypeKind.TYPE_UINT_NATIVE, TypeKind.TYPE_FLOAT16, TypeKind.TYPE_FLOAT32, TypeKind.TYPE_FLOAT64, TypeKind.TYPE_RUNE,
+        TypeKind.TYPE_BOOLEAN, TypeKind.TYPE_UNIT, TypeKind.TYPE_NOTHING, TypeKind.TYPE_VOID, TypeKind.TYPE_TUPLE,
+        TypeKind.TYPE_FUNC, TypeKind.TYPE_RAWARRAY, TypeKind.TYPE_VARRAY, TypeKind.TYPE_CPOINTER, TypeKind.TYPE_CSTRING,
+        TypeKind.TYPE_GENERIC, TypeKind.TYPE_THIS, TypeKind.TYPE_BOXTYPE]) {
+        names[UInt8(TypeKindIndex(kind))] = TypeKindName(kind)
+    }
+    return names
+}
+
+func flowReturnType(types: ChirTypeReader, signature: ChirTypeId): ChirTypeId {
+    types.TypeArgument(signature, types.ReadType(signature).argLen - 1)
+}
+
+func flowReturnSlot(body: ChirBodyReader, value: ValId): Bool {
+    if (ArenaValueTag(value) != ARENA_LOCAL) { return false }
+    return body.ReadValue(value).meta == 1
 }
 
 class FlowFunctionSpec {
-    let name: String; let parent: String; let params: Array<String>; let result: String; let packageName: String; let destination: Int64
-    init(name: String, parent: String, params: Array<String>, result: String, packageName: String, destination: Int64) {
-        this.name=name; this.parent=parent; this.params=params; this.result=result; this.packageName=packageName; this.destination=destination
-    }
-    func matches(value: Value): Bool {
-        if (let Some(function) <- (value as Function)) {
-            if (function.GetSrcCodeIdentifier() != name || (packageName != "NOT_CARE" && packageName != function.GetPackageName())) { return false }
-            if (parent != "NOT_CARE" && parent != "ANY_TYPE") {
-                if (let Some(owner) <- function.GetParentCustomTypeDef()) { if (owner.GetSrcCodeIdentifier() != parent) { return false } }
-            }
-            let returned = function.GetReturnType().getOrThrow()
-            if (result != "NOT_CARE" && result != "ANY_TYPE" && flowTypeName(returned) != result) { return false }
-            if (result == "ANY_TYPE" && flowTypeName(returned).isEmpty()) { return false }
-            let signature = (function.GetType().getOrThrow() as FuncType).getOrThrow()
-            let arguments = signature.GetParamTypes()
-            for (i in 0..(if (params.size < arguments.size) { params.size } else { arguments.size })) {
-                if (params[i] == "NOT_CARE") { return true }
-                if (params[i] != "ANY_TYPE" && params[i] != flowTypeName(arguments[i])) { return false }
-            }
-            return params.size == arguments.size
-        }
-        return false
-    }
-}
+    let name: String
+    let parent: String
+    let params: Array<String>
+    let result: String
+    let packageName: String
+    let destination: Int64
 
-func flowArgumentName(value: Value): String {
-    if (let Some(local) <- (value as LocalVar)) {
-        if (let Some(debug) <- local.GetDebugExpr()) { return debug.GetSrcCodeIdentifier() }
-        if (let Some(expression) <- local.GetExpr()) {
-            if (let Some(load) <- (expression as Load)) { return flowArgumentName(load.GetLocation()) }
-        }
-        return local.GetIdentifier()
+    init(name: String, parent: String, params: Array<String>, result: String, packageName: String, destination: Int64) {
+        this.name = name
+        this.parent = parent
+        this.params = params
+        this.result = result
+        this.packageName = packageName
+        this.destination = destination
     }
-    return value.GetSrcCodeIdentifier()
+
+    func matches(types: ChirTypeReader, id: FuncId): Bool {
+        if (id == ARENA_INVALID_ID) { return false }
+        let function = types.ReadFunction(id)
+        if (flowString(types, function.sourceName) != name ||
+            (packageName != "NOT_CARE" && packageName != flowString(types, function.packageName))) { return false }
+        if (parent != "NOT_CARE" && parent != "ANY_TYPE") {
+            let owner = if (function.owner == ARENA_INVALID_ID) { "" } else {
+                flowString(types, types.ReadDefinition(function.owner).sourceName)
+            }
+            if (owner != parent) { return false }
+        }
+        let signature = function.signature
+        if (signature == ARENA_INVALID_ID) { return false }
+        let returned = flowTypeName(types, flowReturnType(types, signature))
+        if (result != "NOT_CARE" && result != "ANY_TYPE" && result != returned) { return false }
+        if (result == "ANY_TYPE" && returned.isEmpty()) { return false }
+        let count = Int64(types.ReadType(signature).argLen) - 1
+        for (index in 0..min(params.size, count)) {
+            if (params[index] == "NOT_CARE") { return true }
+            if (params[index] != "ANY_TYPE" && params[index] != flowTypeName(types, types.TypeArgument(signature, UInt32(index)))) {
+                return false
+            }
+        }
+        return params.size == count
+    }
 }
 
 class ExternalFlowCheck {
     let findings: ArrayList<Finding>
-    let sanitized = HashMap<String, HashSet<Int64>>()
-    let globals = HashSet<String>()
+    let globals = HashSet<GlobalId>()
     let returnDiagnostics = HashSet<String>()
-    init(findings: ArrayList<Finding>) { this.findings=findings }
-    func returns(block: Block): Bool {
-        for (expression in block.GetExpressions()) {
-            if (expression.GetExprKind() == ExprKind.EXIT) { return true }
-            // This frontend lowers an early return to a store into the return
-            // allocation followed by a jump to the shared Exit block.
-            if (let Some(store) <- (expression as Store)) {
-                if (let Some(local) <- (store.GetLocation() as LocalVar)) { if (local.IsRetValue()) { return true } }
-            }
+
+    init(findings: ArrayList<Finding>) { this.findings = findings }
+
+    func returns(body: ChirBodyReader, block: BlockId): Bool {
+        var expr = body.ReadBlock(block).firstExpr
+        while (expr != ARENA_INVALID_ID) {
+            let kind = flowKind(body, expr)
+            if (kind == ExprKind.EXIT ||
+                (kind == ExprKind.STORE && flowReturnSlot(body, body.Operand(expr, 1)))) { return true }
+            expr = body.ReadLink(expr).next
         }
         return false
     }
-    func successors(block: Block, result: HashSet<Int64>): Unit {
-        if (result.contains(block.nodeId)) { return }; result.add(block.nodeId)
-        for (expression in block.GetExpressions()) {
-            if (expression.IsTerminator()) { for (next in expression.GetSuccessors()) { successors(next, result) } }
+
+    func successors(body: ChirBodyReader, block: BlockId, result: HashSet<BlockId>): Unit {
+        if (result.contains(block)) { return }
+        result.add(block)
+        let term = body.ReadBlock(block).lastExpr
+        if (term == ARENA_INVALID_ID) { return }
+        for (index in body.FirstSuccessor(term)..body.OperandCount(term)) {
+            successors(body, flowSuccessor(body, term, index), result)
         }
     }
-    func decontaminate(value: Value, result: HashSet<Int64>, visited: HashSet<Int64>): Unit {
-        for (user in value.GetUsers()) {
-            if (visited.contains(user.nodeId)) { continue }; visited.add(user.nodeId)
-            if (let Some(branch) <- (user as Branch)) {
-                if (branch.GetCondition() == value) {
-                    if (returns(branch.GetTrueBlock())) { successors(branch.GetFalseBlock(), result) }
-                    if (returns(branch.GetFalseBlock())) { successors(branch.GetTrueBlock(), result) }
-                }
-            } else if (let Some(next) <- user.GetResult()) { decontaminate(next, result, visited) }
-        }
-    }
-    func mark(value: Value, name: String, tainted: HashSet<String>): Unit {
-        tainted.add(name)
-        let alias = flowArgumentName(value); tainted.add(alias)
-        let blocks = HashSet<Int64>(); decontaminate(value, blocks, HashSet<Int64>()); sanitized[name] = blocks; sanitized[alias] = blocks
-    }
-    func stored(store: Store, tainted: HashSet<String>): Unit {
-        if (let Some(local) <- (store.GetLocation() as LocalVar)) {
-            if (local.IsRetValue()) { returned(store); return }
-        }
-        mark(store.GetLocation(), store.GetLocation().GetSrcCodeIdentifier(), tainted)
-    }
-    func returned(store: Store): Unit {
-        var location = store.GetDebugLocation()
-        if (location.GetBeginPos().IsZero()) {
-            if (let Some(block) <- store.GetParentBlock()) {
-                if (let Some(terminator) <- block.GetTerminator()) { location = terminator.GetDebugLocation() }
-            }
-        }
-        let key = "${location.GetFileID()}:${location.GetBeginPos().line}:${location.GetBeginPos().column}"
-        if (returnDiagnostics.contains(key)) { return }; returnDiagnostics.add(key)
-        flowEmit(findings, location, "G_CHK_01_illegal_return", [])
-    }
-    func argumentUser(user: Expression, value: Value): Unit {
-        var name = ""; var member = false
-        let arguments = ArrayList<Value>()
-        if (let Some((callee, args)) <- flowCall(user)) {
-            for (spec in flowPropagation) { if (spec.name == callee.GetSrcCodeIdentifier()) { return } }
-            name = callee.GetSrcCodeIdentifier()
-            if (let Some(function) <- (callee as Function)) {
-                member = function.GetBody().isSome() && !function.TestAttr(Attribute.STATIC) &&
-                    (function.GetParentCustomTypeDef().isSome() || function.GetFuncKind() == FuncKind.LAMBDA)
-            } else if (let Some(local) <- (callee as LocalVar)) {
-                if (let Some(expression) <- local.GetExpr()) { if (let Some(lambdaExpr) <- (expression as Lambda)) { name = lambdaExpr.GetSrcCodeIdentifier() } }
-            }
-            for (argument in args) { arguments.add(argument) }
-        } else if (let Some(call) <- (user as Invoke)) {
-            name = call.GetMethodName(); for (argument in call.GetArgs()) { arguments.add(argument) }
-        } else if (let Some(call) <- (user as InvokeStatic)) {
-            name = call.GetMethodName(); for (argument in call.GetArgs()) { arguments.add(argument) }
-        } else if (let Some(call) <- (user as TryInvoke)) {
-            name = call.GetMethodName(); for (argument in call.GetArgs()) { arguments.add(argument) }
-        } else { return }
-        let block = user.GetParentBlock().getOrThrow()
-        if (let Some(blocks) <- sanitized.get(flowArgumentName(value))) { if (blocks.contains(block.nodeId)) { return } }
-        for (i in 0..arguments.size) {
-            if (arguments[i] == value) {
-                let index = if (member) { i } else { i + 1 }
-                flowEmit(findings, user.GetDebugLocation(), "G_CHK_01_illegal_func_arg",
-                    [name, "the ${index}st argument is untrusted, we can't deliver it outter."])
+
+    func decontaminate(body: ChirBodyReader, value: ValId, result: HashSet<BlockId>, visited: HashSet<ValId>): Unit {
+        if (visited.contains(value)) { return }
+        visited.add(value)
+        for (index in 0..body.ReadValue(value).userLen) {
+            let expr = body.User(value, index)
+            if (flowKind(body, expr) == ExprKind.BRANCH && body.Operand(expr, 0) == value) {
+                let first = body.FirstSuccessor(expr)
+                let yes = flowSuccessor(body, expr, first)
+                let no = flowSuccessor(body, expr, first + 1)
+                if (returns(body, yes)) { successors(body, no, result) }
+                if (returns(body, no)) { successors(body, yes, result) }
+            } else {
+                let next = flowResult(body, expr)
+                if (next != ARENA_INVALID_ID) { decontaminate(body, next, result, visited) }
             }
         }
     }
-    func call(expression: Expression, tainted: HashSet<String>): Unit {
-        if (let Some((callee, args)) <- flowCall(expression)) {
+
+    func tainted(body: ChirBodyReader, state: HashSet<ValId>, value: ValId): Bool {
+        return state.contains(value) ||
+            (ArenaValueTag(value) == ARENA_GLOBAL && globals.contains(body.ReadValue(value).meta))
+    }
+
+    func destination(body: ChirBodyReader, expr: ExprId, args: Array<ValId>, spec: FlowFunctionSpec): ValId {
+        if (spec.destination == -1) { return flowResult(body, expr) }
+        if (spec.destination > 0 && spec.destination <= args.size) { return args[spec.destination - 1] }
+        return ARENA_INVALID_ID
+    }
+
+    func analyze(body: ChirFuncArena, entry: BlockId, initializeGlobals: Bool): Unit {
+        let types = body.Types()
+        let sources = HashMap<ExprId, ValId>()
+        let propagation = HashMap<ExprId, ValId>()
+        walkFlow(body, body.ReadBlock(entry).group, { expr =>
+            let callee = flowCallee(body, expr)
+            if (callee == ARENA_INVALID_ID) { return }
             for (spec in flowSources) {
-                if (spec.matches(callee)) {
-                    if (let Some(result) <- expression.GetResult()) {
-                        mark(result, result.GetIdentifier(), tainted)
-                        for (user in result.GetUsers()) {
-                            if (let Some(store) <- (user as Store)) { stored(store, tainted) }
-                            else { argumentUser(user, result) }
-                        }
-                    }
+                if (spec.matches(types, callee)) {
+                    sources[expr] = destination(body, expr, flowArgs(body, expr), spec)
                     return
                 }
             }
             for (spec in flowPropagation) {
-                if (!spec.matches(callee)) { continue }
-                var found = false
-                for (argument in args) { if (tainted.contains(flowArgumentName(argument))) { found = true } }
-                if (found) {
-                    var destination: Option<Value> = None
-                    if (spec.destination == -1) { if (let Some(value) <- expression.GetResult()) { destination = value } }
-                    else if (spec.destination > 0 && spec.destination <= args.size) { destination = args[spec.destination - 1] }
-                    if (let Some(value) <- destination) {
-                        mark(value, flowArgumentName(value), tainted)
-                        for (user in value.GetUsers()) { if (let Some(store) <- (user as Store)) { stored(store, tainted); break } }
-                    }
+                if (spec.matches(types, callee)) {
+                    propagation[expr] = destination(body, expr, flowArgs(body, expr), spec)
                     return
                 }
             }
-        }
-    }
-    func derived(value: Value, result: LocalVar, tainted: HashSet<String>): Unit {
-        let name = if (value.GetSrcCodeIdentifier().isEmpty()) { value.GetIdentifier() } else { value.GetSrcCodeIdentifier() }
-        if (!tainted.contains(name)) { return }; tainted.add(result.GetIdentifier())
-        for (user in result.GetUsers()) {
-            if (let Some(store) <- (user as Store)) {
-                if (let Some(local) <- (store.GetLocation() as LocalVar)) { if (local.IsRetValue()) { returned(store); continue } }
-                if (store.GetLocation() == result) { tainted.remove(name) } else { stored(store, tainted) }
-            } else { argumentUser(user, result) }
-        }
-    }
-    func visitBlock(block: Block, incoming: HashSet<String>, visited: HashSet<Int64>): Unit {
-        if (visited.contains(block.nodeId)) { return }; visited.add(block.nodeId)
-        let tainted = HashSet<String>(); for (name in incoming) { tainted.add(name) }
-        for (expression in block.GetExpressions()) {
-            if (let Some(lambdaExpr) <- (expression as Lambda)) {
-                if (let Some(entry) <- lambdaExpr.GetEntryBlock()) { visitBlock(entry, globals, HashSet<Int64>()) }; continue
+        }, nested: false)
+        let guarded = HashMap<ValId, HashSet<BlockId>>()
+        flowMay<ValId>(body, entry, HashSet<ValId>(), { state, expr =>
+            if (let Some(result) <- sources.get(expr)) {
+                if (result != ARENA_INVALID_ID) {
+                    state.add(result)
+                    state.add(flowLoadedFrom(body, result))
+                }
+                return
             }
-            if (expression.GetExprKind() == ExprKind.APPLY) { call(expression, tainted); continue }
-            if (let Some(load) <- (expression as Load)) {
-                if (let Some(result) <- load.GetResult()) { derived(load.GetLocation(), result, tainted) }; continue
+            if (let Some(result) <- propagation.get(expr)) {
+                var marked = false
+                for (arg in flowArgs(body, expr)) { if (tainted(body, state, arg)) { marked = true } }
+                if (marked && result != ARENA_INVALID_ID) { state.add(result) }
+                return
             }
-            if (let Some(store) <- (expression as Store)) {
-                if (tainted.contains(flowArgumentName(store.GetValue()))) {
-                    if (let Some(local) <- (store.GetLocation() as LocalVar)) { if (local.IsRetValue()) { returned(store) } }
-                    tainted.add(flowArgumentName(store.GetLocation()))
-                }; continue
-            }
-            if (let Some(cast) <- (expression as TypeCast)) {
-                if (let Some(result) <- cast.GetResult()) { derived(cast.GetSourceValue(), result, tainted) }
-                if (!expression.IsTerminator()) { continue }
-            }
-            if (let Some(tupleExpr) <- (expression as Tuple)) {
-                var taint = false
-                for (value in tupleExpr.GetElementValues()) { if (tainted.contains(flowArgumentName(value))) { taint=true } }
-                if (taint) {
-                    if (let Some(result) <- tupleExpr.GetResult()) {
-                        let users=result.GetUsers()
-                        if (users.size == 1) { if (let Some(store) <- (users[0] as Store)) { stored(store, tainted) } }
+            let kind = flowKind(body, expr)
+            if (kind == ExprKind.STORE || kind == ExprKind.STORE_ELEMENT_REF) {
+                let value = body.Operand(expr, 0)
+                let target = body.Operand(expr, 1)
+                if (tainted(body, state, value)) { state.add(target) }
+                else if (kind == ExprKind.STORE) { state.remove(target) }
+            } else if (kind == ExprKind.LOAD || kind == ExprKind.FIELD || kind == ExprKind.TUPLE || flowCast(kind)) {
+                let result = flowResult(body, expr)
+                if (result != ARENA_INVALID_ID) {
+                    for (index in 0..body.FirstSuccessor(expr)) {
+                        if (tainted(body, state, body.Operand(expr, index))) { state.add(result) }
                     }
-                }; continue
-            }
-            if (let Some(store) <- (expression as StoreElementRef)) {
-                if (tainted.contains(flowArgumentName(store.GetValue()))) { tainted.add(flowArgumentName(store.GetLocation())) }; continue
-            }
-            if (let Some(field) <- (expression as Field)) {
-                if (tainted.contains(flowArgumentName(field.GetBase()))) {
-                    if (let Some(result) <- field.GetResult()) { tainted.add(flowArgumentName(result)) }
-                }; continue
-            }
-            if (expression.IsTerminator()) {
-                if (expression.GetExprKind() == ExprKind.TRY_APPLY) { call(expression, tainted) }
-                for (next in expression.GetSuccessors()) { visitBlock(next, tainted, visited) }
-            }
-        }
-    }
-    func run(pkg: Package): Unit {
-        for (variable in pkg.GetGlobalVarsWithInit()) {
-            if (let Some(function) <- variable.GetInitFunc()) {
-                if (let Some(entry) <- function.GetEntryBlock()) {
-                    for (expression in entry.GetExpressions()) { if (expression.GetExprKind() == ExprKind.APPLY) { call(expression, globals) } }
                 }
             }
+        }, { state, expr =>
+            let kind = flowKind(body, expr)
+            if (kind == ExprKind.STORE && tainted(body, state, body.Operand(expr, 0))) {
+                let target = body.Operand(expr, 1)
+                if (initializeGlobals && ArenaValueTag(target) == ARENA_GLOBAL) { globals.add(body.ReadValue(target).meta) }
+                if (!initializeGlobals && flowReturnSlot(body, target)) {
+                    var location = flowLocation(body, expr)
+                    if (location.GetBeginPos().IsZero()) {
+                        let term = body.ReadBlock(body.ReadLink(expr).parent).lastExpr
+                        if (term != ARENA_INVALID_ID) { location = flowLocation(body, term) }
+                    }
+                    if (location.GetBeginPos().IsZero()) { location = flowValueLocation(body, body.Operand(expr, 0)) }
+                    let key = "${location.GetFileID()}:${location.GetBeginPos().line}:${location.GetBeginPos().column}"
+                    if (!returnDiagnostics.contains(key)) {
+                        returnDiagnostics.add(key)
+                        flowEmit(findings, location, "G_CHK_01_illegal_return", [])
+                    }
+                }
+            }
+            let callee = flowCallee(body, expr)
+            if (initializeGlobals || callee == ARENA_INVALID_ID || sources.contains(expr) || propagation.contains(expr)) { return }
+            let function = types.ReadFunction(callee)
+            let name = flowString(types, function.sourceName)
+            let member = function.defined && !flowAttr((function.attrBits, function.attrHigh), Attribute.STATIC) &&
+                (function.owner != ARENA_INVALID_ID || function.kind == UInt8(FuncKindIndex(FuncKind.LAMBDA)))
+            let args = flowArgs(body, expr)
+            for (index in 0..args.size) {
+                let value = args[index]
+                if (!tainted(body, state, value)) { continue }
+                let root = flowLoadedFrom(body, value)
+                if (!guarded.contains(root)) {
+                    let blocks = HashSet<BlockId>()
+                    decontaminate(body, root, blocks, HashSet<ValId>())
+                    guarded[root] = blocks
+                }
+                if (guarded[root].contains(body.ReadLink(expr).parent)) { continue }
+                let position = if (member) { index } else { index + 1 }
+                flowEmit(findings, flowLocation(body, expr), "G_CHK_01_illegal_func_arg",
+                    [name, "the ${position}st argument is untrusted, we can't deliver it outter."])
+            }
+        })
+    }
+
+    func run(pkg: ChirArenaPackage, bodies: ArrayList<ChirFuncArena>): Unit {
+        let types = pkg.typeArena
+        let initializers = HashSet<FuncId>()
+        for (id in pkg.globals) {
+            let global = types.ReadGlobal(id)
+            if (global.initializerKind == 2) { initializers.add(global.initializer) }
         }
-        for (function in pkg.GetGlobalFuncsWithBody(includeSrcCodeImported: false)) {
-            if (!function.GetIdentifier().startsWith("@_CGV")) {
-                if (let Some(entry) <- function.GetEntryBlock()) { visitBlock(entry, globals, HashSet<Int64>()) }
+        for (body in bodies) {
+            if (initializers.contains(body.FunctionId())) { analyze(body, flowEntry(body), true) }
+        }
+        for (body in bodies) {
+            if (flowGenerated(types, types.ReadFunction(body.FunctionId()))) { continue }
+            for (group in 0u32..body.GroupCount()) {
+                let entry = body.ReadGroup(group).entry
+                if (entry != ARENA_INVALID_ID) { analyze(body, entry, false) }
             }
         }
     }

@@ -3,125 +3,123 @@ package cjlint
 import cjcj::chir.*
 import std.collection.*
 
-func flowDetailedType(input: Type): String {
-    let ty = flowBaseType(input)
-    if (let Some(custom) <- (ty as CustomType)) {
-        let prefix = if (ty is ClassType) { "Class-" } else if (ty is StructType) { "Struct-" } else if (ty is EnumType) { "Enum-" } else { "" }
-        var name = prefix + custom.GetCustomTypeDef().GetSrcCodeIdentifier()
-        let args = custom.GetTypeArgs()
-        for (index in 0..args.size) { name += (if (index == 0) { "<" } else { ", " }) + flowDetailedType(args[index]) }
-        if (!args.isEmpty()) { name += ">" }
-        return name
-    }
-    return ty.ToString()
+func flowDetailedType(types: ChirTypeReader, input: ChirTypeId): String {
+    let id = flowBaseType(types, input)
+    if (id == ARENA_INVALID_ID) { return "" }
+    let row = types.ReadType(id)
+    let name = flowTypeName(types, id)
+    if (row.defId == ARENA_INVALID_ID) { return name }
+    let prefix = if (row.kind == UInt8(TypeKindIndex(TypeKind.TYPE_CLASS))) { "Class-" }
+        else if (row.kind == UInt8(TypeKindIndex(TypeKind.TYPE_STRUCT))) { "Struct-" }
+        else if (row.kind == UInt8(TypeKindIndex(TypeKind.TYPE_ENUM))) { "Enum-" } else { "" }
+    let args = Array<String>(Int64(row.argLen), { index => flowDetailedType(types, types.TypeArgument(id, UInt32(index))) })
+    return prefix + name + (if (args.isEmpty()) { "" } else { "<" + String.join(args, delimiter: ", ") + ">" })
 }
 
-func flowValueExpression(value: Value): Option<Expression> {
-    if (let Some(local) <- (value as LocalVar)) { return local.GetExpr() }
-    return None
-}
-
-func flowMemberName(value: Value): String {
-    if (!value.GetSrcCodeIdentifier().isEmpty()) { return value.GetSrcCodeIdentifier() }
-    if (let Some(expression) <- flowValueExpression(value)) {
-        if (let Some(element) <- (expression as GetElementRef)) {
-            var result = ""
-            if (let Some(ty) <- element.GetLocation().GetType()) {
-                var current = flowBaseType(ty)
-                for (index in element.GetPath()) {
-                    if (let Some(custom) <- (current as CustomType)) {
-                        let member = custom.GetCustomTypeDef().GetInstanceVar(Int64(index))
-                        result += (if (result.isEmpty()) { "" } else { "." }) + member.name
-                        current = flowBaseType(member.ty)
-                    } else { return result }
-                }
-            }
-            return result
-        }
+func flowMemberName(body: ChirBodyReader, value: ValId): String {
+    let name = flowValueName(body, value)
+    if (!name.isEmpty()) { return name }
+    let address = FlowAddresses().resolve(body, value, [])
+    let types = body.Types()
+    var def = flowTypeDef(types, flowType(address.root.body, address.root.value))
+    let fields = ArrayList<String>()
+    for (index in address.path) {
+        let member = flowMember(types, def, index) ?? continue
+        fields.add(flowString(types, member.name))
+        def = flowTypeDef(types, member.typeId)
     }
-    return ""
+    return String.join(fields.toArray(), delimiter: ".")
 }
 
 class SerialTypeInfo {
-    let name: String; let location: DebugLocation
-    init(name: String, location: DebugLocation) { this.name = name; this.location = location }
+    let name: String
+    let location: DebugLocation
+    init(name: String, location: DebugLocation) {
+        this.name = name
+        this.location = location
+    }
 }
 
 class SerializationFlowCheck {
     let findings: ArrayList<Finding>
+    let pkg: ChirArenaPackage
     let types = ArrayList<SerialTypeInfo>()
     let returnedFields = HashMap<String, ArrayList<SerialTypeInfo>>()
     let fields = HashMap<String, ArrayList<SerialTypeInfo>>()
-    let visited = HashSet<Int64>()
+    let visited = HashSet<FuncId>()
     let location: DebugLocation
-    init(findings: ArrayList<Finding>, location: DebugLocation) { this.findings = findings; this.location = location }
-    func serializeInfo(expression: Expression, field: Bool): Option<SerialTypeInfo> {
-        if (let Some((callee, args)) <- flowCall(expression)) {
-            if (FlowFunctionSpec("serialize", "NOT_CARE", ["NOT_CARE"], "DataModel", "NOT_CARE", 0).matches(callee) && !args.isEmpty()) {
-                let signature = (callee.GetType().getOrThrow() as FuncType).getOrThrow()
-                var pos = expression.GetDebugLocation()
-                if (field) {
-                    if (let Some(argExpression) <- flowValueExpression(args[0])) {
-                        pos = argExpression.GetDebugLocation()
-                        if (let Some(load) <- (argExpression as Load)) {
-                            if (let Some(inner) <- flowValueExpression(load.GetLocation())) { pos = inner.GetDebugLocation() }
-                        }
-                    }
-                }
-                return SerialTypeInfo(flowDetailedType(signature.GetParamTypes()[0]), pos)
+
+    init(findings: ArrayList<Finding>, pkg: ChirArenaPackage, location: DebugLocation) {
+        this.findings = findings
+        this.pkg = pkg
+        this.location = location
+    }
+
+    func serializeInfo(body: ChirBodyReader, expr: ExprId, field: Bool): Option<SerialTypeInfo> {
+        if (expr == ARENA_INVALID_ID) { return None }
+        let callee = flowCallee(body, expr)
+        let types = pkg.typeArena
+        if (!FlowFunctionSpec("serialize", "NOT_CARE", ["NOT_CARE"], "DataModel", "NOT_CARE", 0).matches(types, callee)) {
+            return None
+        }
+        let args = flowArgs(body, expr)
+        if (args.isEmpty()) { return None }
+        var pos = flowLocation(body, expr)
+        if (field) {
+            let argExpr = flowDef(body, args[0])
+            if (argExpr != ARENA_INVALID_ID) {
+                let address = flowDef(body, flowLoadedFrom(body, args[0]))
+                pos = flowLocation(body, if (address != ARENA_INVALID_ID) { address } else { argExpr })
             }
         }
-        return None
+        let signature = types.ReadFunction(callee).signature
+        return Some(SerialTypeInfo(flowDetailedType(types, types.TypeArgument(signature, 0)), pos))
     }
+
     func add(map: HashMap<String, ArrayList<SerialTypeInfo>>, key: String, info: SerialTypeInfo): Unit {
-        if (!map.contains(key)) { map[key] = ArrayList<SerialTypeInfo>() }; map[key].add(info)
+        if (!map.contains(key)) { map[key] = ArrayList<SerialTypeInfo>() }
+        map[key].add(info)
     }
-    func collect(expression: Expression): Unit {
-        if (let Some(store) <- (expression as Store)) {
-            if (let Some(target) <- (store.GetLocation() as LocalVar)) {
-                if (target.IsRetValue()) {
-                    if (let Some(call) <- flowValueExpression(store.GetValue())) {
-                        if (let Some(info) <- serializeInfo(call, false)) {
-                            types.add(info)
-                            let args = flowCall(call).getOrThrow()[1]
-                            var argument = flowValueExpression(args[0])
-                            if (let Some(argumentExpr) <- argument) {
-                                if (let Some(cast) <- (argumentExpr as TypeCast)) { argument = flowValueExpression(cast.GetSourceValue()) }
-                            }
-                            if (let Some(expr) <- argument) {
-                                if (let Some(load) <- (expr as Load)) { add(returnedFields, flowMemberName(load.GetLocation()), info) }
-                            }
-                        }
-                    }
-                    return
-                }
+
+    func collect(body: ChirBodyReader, expr: ExprId): Unit {
+        if (flowKind(body, expr) == ExprKind.STORE && flowReturnSlot(body, body.Operand(expr, 1))) {
+            let call = flowDef(body, body.Operand(expr, 0))
+            if (let Some(info) <- serializeInfo(body, call, false)) {
+                types.add(info)
+                var value = flowArgs(body, call)[0]
+                let arg = flowDef(body, value)
+                if (arg != ARENA_INVALID_ID && flowCast(flowKind(body, arg))) { value = body.Operand(arg, 0) }
+                let addr = flowLoadedFrom(body, value)
+                if (addr != value) { add(returnedFields, flowMemberName(body, addr), info) }
             }
+            return
         }
-        if (let Some((callee, args)) <- flowCall(expression)) {
-            if (FlowFunctionSpec("init", "NOT_CARE", ["Field", "String", "DataModel"], "Field", "stdx.serialization.serialization", 0).matches(callee) && args.size == 3) {
-                let key = flowLiteral(args[1])
-                if (!key.isEmpty()) {
-                    if (let Some(serialized) <- flowValueExpression(args[2])) {
-                        if (let Some(info) <- serializeInfo(serialized, true)) { add(fields, key, info) }
-                    }
-                }
-            } else if (FlowFunctionSpec("add", "NOT_CARE", ["DataModelStruct", "Field"], "DataModelStruct", "stdx.serialization.serialization", 0).matches(callee) && args.size == 2) {
-                if (let Some(fieldExpr) <- flowValueExpression(args[1])) {
-                    if (let Some((_, fieldArgs)) <- flowCall(fieldExpr)) {
-                        if (fieldArgs.size < 2) { return }
-                        let key = flowLiteral(fieldArgs[0])
-                        if (!key.isEmpty()) {
-                            if (let Some(data) <- flowValueExpression(fieldArgs[1])) {
-                                if (let Some(load) <- (data as Load)) {
-                                    add(fields, key, SerialTypeInfo(flowDetailedType(load.GetLocation().GetType().getOrThrow()), expression.GetDebugLocation()))
-                                }
-                            }
-                        }
-                    }
+        let callee = flowCallee(body, expr)
+        if (callee == ARENA_INVALID_ID) { return }
+        let args = flowArgs(body, expr)
+        let arena = pkg.typeArena
+        if (args.size == 3 &&
+            FlowFunctionSpec("init", "NOT_CARE", ["Field", "String", "DataModel"], "Field", "stdx.serialization.serialization", 0)
+                .matches(arena, callee)) {
+            if (let Some(key) <- flowLiteral(body, args[1])) {
+                if (let Some(info) <- serializeInfo(body, flowDef(body, args[2]), true)) { add(fields, key, info) }
+            }
+        } else if (args.size == 2 &&
+            FlowFunctionSpec("add", "NOT_CARE", ["DataModelStruct", "Field"], "DataModelStruct", "stdx.serialization.serialization", 0)
+                .matches(arena, callee)) {
+            let fieldExpr = flowDef(body, args[1])
+            if (fieldExpr == ARENA_INVALID_ID || flowCallee(body, fieldExpr) == ARENA_INVALID_ID) { return }
+            let fieldArgs = flowArgs(body, fieldExpr)
+            if (fieldArgs.size < 2) { return }
+            if (let Some(key) <- flowLiteral(body, fieldArgs[0])) {
+                let address = flowLoadedFrom(body, fieldArgs[1])
+                if (address != fieldArgs[1]) {
+                    add(fields, key, SerialTypeInfo(flowDetailedType(arena, flowType(body, address)), flowLocation(body, expr)))
                 }
             }
         }
     }
+
     func joinInfos(infos: ArrayList<SerialTypeInfo>, dataModel!: Bool = false): String {
         var text = ""
         for (index in 0..infos.size) {
@@ -131,69 +129,84 @@ class SerializationFlowCheck {
         }
         return text
     }
+
     func hasType(infos: ArrayList<SerialTypeInfo>, name: String): Bool {
-        for (info in infos) { if (info.name == name) { return true } }; return false
+        for (info in infos) { if (info.name == name) { return true } }
+        return false
     }
-    func check(expression: Expression): Unit {
-        if (let Some((callee, args)) <- flowCall(expression)) {
-            if (!FlowFunctionSpec("deserialize", "NOT_CARE", ["DataModel"], "NOT_CARE", "NOT_CARE", 0).matches(callee) || args.isEmpty()) {
-                if (let Some(function) <- (callee as Function)) {
-                    if (!visited.contains(function.nodeId)) {
-                        visited.add(function.nodeId)
-                        if (let Some(body) <- function.GetBody()) { walkFlow(body, { nested => check(nested) }) }
+
+    func checkFunction(id: FuncId): Unit {
+        if (visited.contains(id)) { return }
+        visited.add(id)
+        if (let Some(body) <- pkg.GetBody(id)) {
+            if (body.RootGroup() != ARENA_INVALID_ID) { walkFlow(body, body.RootGroup(), { expr => check(body, expr) }) }
+        }
+    }
+
+    func check(body: ChirBodyReader, expr: ExprId): Unit {
+        let callee = flowCallee(body, expr)
+        if (callee == ARENA_INVALID_ID) { return }
+        let arena = pkg.typeArena
+        let args = flowArgs(body, expr)
+        if (args.isEmpty() || !FlowFunctionSpec("deserialize", "NOT_CARE", ["DataModel"], "NOT_CARE", "NOT_CARE", 0)
+            .matches(arena, callee)) {
+            checkFunction(callee)
+            return
+        }
+        let result = flowResult(body, expr)
+        if (result == ARENA_INVALID_ID) { return }
+        let name = flowDetailedType(arena, flowType(body, result))
+        let line = flowLocation(body, expr).GetBeginPos().line
+        let description = "'" + name + "'(line ${line})"
+        let arg = flowDef(body, args[0])
+        if (arg != ARENA_INVALID_ID &&
+            FlowFunctionSpec("get", "DataModelStruct", ["DataModelStruct", "String"], "DataModel", "stdx.serialization.serialization", 0)
+                .matches(arena, flowCallee(body, arg))) {
+            let getArgs = flowArgs(body, arg)
+            if (getArgs.size == 2) {
+                if (let Some(key) <- flowLiteral(body, getArgs[1])) {
+                    let fieldTypes = fields.get(key) ?? ArrayList<SerialTypeInfo>()
+                    let returnTypes = returnedFields.get(key) ?? ArrayList<SerialTypeInfo>()
+                    if (fieldTypes.isEmpty() && !returnTypes.isEmpty()) {
+                        flowEmit(findings, location, "G_SER_03_return_error", [key, description, joinInfos(returnTypes, dataModel: true)])
+                    } else if (fieldTypes.isEmpty()) {
+                        flowEmit(findings, location, "G_SER_03_key_lack", [key, description, key])
+                    } else if (!hasType(fieldTypes, name)) {
+                        flowEmit(findings, location, "G_SER_03_type_error", [key, description, joinInfos(fieldTypes)])
                     }
                 }
-                return
             }
-            let result = expression.GetResult().getOrThrow().GetType().getOrThrow()
-            let name = flowDetailedType(result)
-            let description = "'" + name + "'(line ${expression.GetDebugLocation().GetBeginPos().line})"
-            if (let Some(arg) <- flowValueExpression(args[0])) {
-                if (let Some((get, getArgs)) <- flowCall(arg)) {
-                    if (FlowFunctionSpec("get", "DataModelStruct", ["DataModelStruct", "String"], "DataModel", "stdx.serialization.serialization", 0).matches(get) && getArgs.size == 2) {
-                        let key = flowLiteral(getArgs[1])
-                        if (!key.isEmpty()) {
-                            let fieldTypes = fields.get(key) ?? ArrayList<SerialTypeInfo>()
-                            let returnTypes = returnedFields.get(key) ?? ArrayList<SerialTypeInfo>()
-                            if (fieldTypes.isEmpty() && !returnTypes.isEmpty()) {
-                                flowEmit(findings, location, "G_SER_03_return_error", [key, description, joinInfos(returnTypes, dataModel: true)])
-                            } else if (fieldTypes.isEmpty()) {
-                                flowEmit(findings, location, "G_SER_03_key_lack", [key, description, key])
-                            } else if (!hasType(fieldTypes, name)) {
-                                flowEmit(findings, location, "G_SER_03_type_error", [key, description, joinInfos(fieldTypes)])
-                            }
-                        }
-                    }
-                }
-            }
-            if (!types.isEmpty() && !hasType(types, name)) {
-                flowEmit(findings, location, "G_SER_03_type_lack", [name, "${expression.GetDebugLocation().GetBeginPos().line}", joinInfos(types)])
-            }
+        }
+        if (!types.isEmpty() && !hasType(types, name)) {
+            flowEmit(findings, location, "G_SER_03_type_lack", [name, line.toString(), joinInfos(types)])
         }
     }
 }
 
-func checkSerializationFlow(findings: ArrayList<Finding>, pkg: Package): Unit {
-    let definitions = ArrayList<CustomTypeDef>()
-    for (definition in pkg.GetClasses()) { definitions.add(definition) }
-    for (definition in pkg.GetStructs()) { definitions.add(definition) }
-    for (definition in definitions) {
-        if (definition.TestAttr(Attribute.GENERIC_INSTANTIATED) || !flowSubtype(definition, "Serializable", "stdx.serialization.serialization", HashSet<Int64>())) { continue }
-        var serialize: Option<Function> = None; var deserialize: Option<Function> = None
-        let name = definition.GetSrcCodeIdentifier()
-        for (method in definition.GetMethods()) {
-            if (let Some(function) <- (method as Function)) {
-                if (FlowFunctionSpec("serialize", name, [name], "DataModel", "NOT_CARE", 0).matches(function)) { serialize = function }
-                if (FlowFunctionSpec("deserialize", name, ["DataModel"], name, "NOT_CARE", 0).matches(function)) { deserialize = function }
-            }
+func checkSerializationFlow(findings: ArrayList<Finding>, pkg: ChirArenaPackage, declarations: Package): Unit {
+    let types = pkg.typeArena
+    let shells = HashMap<FuncId, Function>()
+    for (function in declarations.GetGlobalFunctionsRef()) {
+        if (let Some(id) <- pkg.FindFunctionId(function)) { shells[id] = function }
+    }
+    for (id in pkg.definitions) {
+        let def = types.ReadDefinition(id)
+        if (flowAttr((def.attrBits, def.attrHigh), Attribute.GENERIC_INSTANTIATED) ||
+            !flowSubtype(types, id, "Serializable", "stdx.serialization.serialization", HashSet<DefId>())) { continue }
+        let name = flowString(types, def.sourceName)
+        var serialize = ARENA_INVALID_ID
+        var deserialize = ARENA_INVALID_ID
+        for (index in 0..def.methods.len) {
+            let method = types.DeclarationIdAt(def.methods, index)
+            if (FlowFunctionSpec("serialize", name, [name], "DataModel", "NOT_CARE", 0).matches(types, method)) { serialize = method }
+            if (FlowFunctionSpec("deserialize", name, ["DataModel"], name, "NOT_CARE", 0).matches(types, method)) { deserialize = method }
         }
-        if (let Some(serial) <- serialize) {
-            if (let Some(deserial) <- deserialize) {
-                let check = SerializationFlowCheck(findings, deserial.GetDebugLocation())
-                if (let Some(body) <- serial.GetBody()) { walkFlow(body, { expression => check.collect(expression) }) }
-                check.visited.add(deserial.nodeId)
-                if (let Some(body) <- deserial.GetBody()) { walkFlow(body, { expression => check.check(expression) }) }
-            }
-        }
+        if (serialize == ARENA_INVALID_ID || deserialize == ARENA_INVALID_ID) { continue }
+        let serial = pkg.GetBody(serialize) ?? continue
+        let deserial = shells.get(deserialize) ?? continue
+        if (serial.RootGroup() == ARENA_INVALID_ID) { continue }
+        let check = SerializationFlowCheck(findings, pkg, deserial.GetDebugLocation())
+        walkFlow(serial, serial.RootGroup(), { expr => check.collect(serial, expr) })
+        check.checkFunction(deserialize)
     }
 }

@@ -380,6 +380,16 @@ for(const name of ['immutable-captured-write-control','immutable-captured-read-p
 }
 cases.push({name:'immutable-captured-iife-write-control',rule:'G.VAR.01',source:'func api(): Int64 { var value = 1\n { => value = 2 }()\n value }\n',kinds:[]});
 cases.push({name:'immutable-captured-iife-read-positive',rule:'G.VAR.01',source:'func api(): Int64 { var value = 1\n { => value }() }\n',kinds:['G_VAR_01_prefer_immutable_var']});
+// Use the public SDK consumer's default configuration and exact smoke source.
+for (const [name, keyword, body, expected] of [
+  ['immutable-sdk-positive', 'var', 'value', 1],
+  ['immutable-sdk-let-control', 'let', 'value', 0],
+  ['immutable-sdk-reassigned-control', 'var', 'value = 2; value', 0],
+]) {
+  cases.push({name, rule:'G.VAR.01', defaultConfig:true,
+    source:`package example\n${keyword} value = 1\nfunc api(): Int64 { ${body} }\n`,
+    kinds:Array(expected).fill('G_VAR_01_prefer_immutable_var')});
+}
 let executed=0;
 for(const c of cases){
   if(v['cli-only']&&!['declaration-positive','declaration-control','function-control','constant-control'].includes(c.name))continue;
@@ -396,12 +406,14 @@ for(const c of cases){
   for(const [name,content] of Object.entries(c.files??{})){fs.mkdirSync(path.dirname(path.join(source,name)),{recursive:true});fs.writeFileSync(path.join(source,name),content);}
   const report=path.join(root,'report.json');
   if(c.dependencies)assert.ok(v['import-path'],'real dependency --import-path required');
-  const result=run(c.name,['-f',source,'-c',root,'-o',report,...(c.dependencies?['--import-path',v['import-path']]:[])]);
+  const result=run(c.name,['-f',source,...(c.defaultConfig?[]:['-c',root]),'-o',report,
+    ...(c.dependencies?['--import-path',v['import-path']]:[])]);
   check(c.name,()=>{
     assert.equal(result.status,c.rc??0,`${c.name}: actual executable failed`);
     if(c.error)assert.ok(result.stderr.includes(c.error),'real frontend error diagnostic');
     if(c.noReport){assert.equal(fs.existsSync(report),false,'early frontend failure must not produce a report');return;}
-    const findings=JSON.parse(fs.readFileSync(report,'utf8'));
+    const rows=JSON.parse(fs.readFileSync(report,'utf8'));
+    const findings=c.defaultConfig?rows.filter(row=>row.defectType==='G_VAR_01_prefer_immutable_var'):rows;
     assert.deepEqual(findings.map(f=>f.defectType).sort(),c.kinds.slice().sort(),'target rule diagnostics');
     if (c.message) assert.ok(findings.some(f=>f.description.includes(c.message)));
     for(const f of findings){

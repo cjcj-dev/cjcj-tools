@@ -3,115 +3,123 @@ package cjlint
 import cjcj::chir.*
 import std.collection.*
 
-func pathDebug(debug: Debug): Bool {
-    let ty = flowBaseType(debug.GetValue().GetType().getOrThrow())
-    if (let Some(structure) <- (ty as StructType)) { return structure.GetCustomTypeDef().GetSrcCodeIdentifier() == "Path" }
-    return false
+func flowPathValue(body: ChirBodyReader, value: ValId): Bool {
+    let types = body.Types()
+    let def = flowTypeDef(types, flowType(body, value))
+    if (def == ARENA_INVALID_ID) { return false }
+    let row = types.ReadDefinition(def)
+    return flowString(types, row.sourceName) == "Path" && flowString(types, row.packageName) == "std.fs"
 }
 
-class PathValidationAnalysis <: Analysis<TemporaryFileDomain> {
-    let indexes = HashMap<String, Int64>()
-    let settings: JsonValue
-    let canonicalize: Bool
-    init(function: Function, settings: JsonValue, canonicalize: Bool) {
-        super(function); this.settings = settings; this.canonicalize = canonicalize
-        if (let Some(body) <- function.GetBody()) {
-            for (block in body.GetBlocks()) {
-                for (expression in block.GetExpressions()) {
-                    if (let Some(debug) <- (expression as Debug)) {
-                        if (pathDebug(debug) && !indexes.contains(debug.GetSrcCodeIdentifier())) { indexes[debug.GetSrcCodeIdentifier()] = indexes.size }
-                    }
-                }
-            }
+func flowLoadedFrom(body: ChirBodyReader, value: ValId): ValId {
+    let expr = flowDef(body, value)
+    if (expr != ARENA_INVALID_ID && flowKind(body, expr) == ExprKind.LOAD) { return body.Operand(expr, 0) }
+    return value
+}
+
+func checkPathFunction(findings: ArrayList<Finding>, body: ChirFuncArena, settings: JsonValue,
+    parameters: HashSet<UInt32>, canonicalize: Bool): Unit {
+    let types = body.Types()
+    let group = body.ReadGroup(body.RootGroup())
+    let params = ArenaSpan(start: group.paramStart, len: group.paramLen)
+    let initial = HashSet<ValId>()
+    for (index in parameters) {
+        if (index < params.len) {
+            let value = body.IdAt(params, index)
+            if (flowPathValue(body, value)) { initial.add(value) }
         }
     }
-    public override func Bottom(): TemporaryFileDomain { return TemporaryFileDomain(indexes.size) }
-    public override func InitializeFuncEntryState(state: TemporaryFileDomain): Unit { state.SetReachable(true); state.GenAll() }
-    func transfer(state: TemporaryFileDomain, from: Option<Debug>, to: Option<Debug>): Unit {
-        if (let Some(source) <- from) {
-            if (let Some(destination) <- to) {
-                if (let Some(a) <- indexes.get(source.GetSrcCodeIdentifier())) {
-                    if (let Some(b) <- indexes.get(destination.GetSrcCodeIdentifier())) { state.PropagateFrom(a, b) }
-                }
-            }
-        }
-    }
-    public override func PropagateExpressionEffect(state: TemporaryFileDomain, expression: Expression): Unit {
-        if (let Some(call) <- (expression as Apply)) {
-            if (canonicalize && flowFunctionMatches(call.GetCallee(), settings, "CanonicalizeFunc")) {
-                if (let Some(result) <- call.GetResult()) {
-                    if (let Some(local) <- flowStoredLocal(result)) {
-                        let debug = local.GetDebugExpr().getOrThrow()
-                        if (let Some(index) <- indexes.get(debug.GetSrcCodeIdentifier())) { state.Kill(index) }
-                    }
-                }
-            } else if (!canonicalize && flowFunctionMatches(call.GetCallee(), settings, "VerifyFunc")) {
-                for (argument in call.GetArgs()) {
-                    if (let Some(debug) <- flowDebug(argument)) {
-                        if (pathDebug(debug)) { if (let Some(index) <- indexes.get(debug.GetSrcCodeIdentifier())) { state.Kill(index) } }
+    if (initial.isEmpty()) { return }
+    let verify = HashSet<ExprId>()
+    let canonical = HashSet<ExprId>()
+    walkFlow(body, body.RootGroup(), { expr =>
+        let callee = flowCallee(body, expr)
+        if (flowFunctionMatches(types, callee, settings, "VerifyFunc")) { verify.add(expr) }
+        if (flowFunctionMatches(types, callee, settings, "CanonicalizeFunc")) { canonical.add(expr) }
+    }, nested: false)
+    flowMay<ValId>(body, group.entry, initial, { state, expr =>
+        let result = flowResult(body, expr)
+        if (canonical.contains(expr)) {
+            if (result != ARENA_INVALID_ID) {
+                if (canonicalize) { state.remove(result) }
+                else {
+                    for (arg in flowArgs(body, expr)) {
+                        if (state.contains(arg)) { state.add(result) }
                     }
                 }
             }
+        } else if (!canonicalize && verify.contains(expr)) {
+            for (arg in flowArgs(body, expr)) {
+                state.remove(arg)
+                state.remove(flowLoadedFrom(body, arg))
+            }
         }
-        if (let Some(store) <- (expression as Store)) { transfer(state, flowDebug(store.GetValue()), flowDebug(store.GetLocation())) }
-        if (let Some(load) <- (expression as Load)) {
-            if (let Some(result) <- load.GetResult()) { transfer(state, flowDebug(load.GetLocation()), result.GetDebugExpr()) }
+        match (flowKind(body, expr)) {
+            case ExprKind.STORE =>
+                let value = body.Operand(expr, 0)
+                let target = body.Operand(expr, 1)
+                if (state.contains(value)) { state.add(target) } else { state.remove(target) }
+            case ExprKind.LOAD =>
+                if (result != ARENA_INVALID_ID) {
+                    if (state.contains(body.Operand(expr, 0))) { state.add(result) } else { state.remove(result) }
+                }
+            case _ => ()
+        }
+    }, { state, expr =>
+        if (flowCallee(body, expr) == ARENA_INVALID_ID) { return }
+        if (canonicalize && !verify.contains(expr)) { return }
+        if (!canonicalize && (verify.contains(expr) || canonical.contains(expr))) { return }
+        for (value in flowArgs(body, expr)) {
+            if (!state.contains(value) || !flowPathValue(body, value)) { continue }
+            let debug = flowDebug(body, value)
+            let name = if (debug == ARENA_INVALID_ID) { flowValueName(body, value) } else { flowDebugName(body, debug) }
+            flowEmit(findings, flowLocation(body, expr),
+                if (canonicalize) { "G_CHK_03_without_canonicalize" } else { "G_CHK_03_without_verify" }, [name])
+        }
+    })
+}
+
+func pathConsumers(body: ChirBodyReader, value: ValId, consumers: HashMap<FuncId, HashSet<UInt32>>,
+    visited: HashSet<ValId>): Unit {
+    if (visited.contains(value)) { return }
+    visited.add(value)
+    for (index in 0..body.ReadValue(value).userLen) {
+        let expr = body.User(value, index)
+        let callee = flowCallee(body, expr)
+        if (callee != ARENA_INVALID_ID) {
+            let args = flowArgs(body, expr)
+            for (arg in 0..args.size) {
+                if (args[arg] != value) { continue }
+                if (!consumers.contains(callee)) { consumers[callee] = HashSet<UInt32>() }
+                consumers[callee].add(UInt32(arg))
+            }
+        } else if (flowKind(body, expr) == ExprKind.STORE && body.Operand(expr, 0) == value) {
+            pathConsumers(body, body.Operand(expr, 1), consumers, visited)
+        } else if (flowKind(body, expr) == ExprKind.LOAD) {
+            let result = flowResult(body, expr)
+            if (result != ARENA_INVALID_ID) { pathConsumers(body, result, consumers, visited) }
         }
     }
 }
 
-func checkPathFunction(findings: ArrayList<Finding>, function: Function, settings: JsonValue, canonicalize: Bool): Unit {
-    let analysis = PathValidationAnalysis(function, settings, canonicalize)
-    let result = Engine<TemporaryFileDomain>(function, analysis).IterateToFixpoint().getOrThrow()
-    result.VisitWith({ state: TemporaryFileDomain, expression: Expression, _: Int64 =>
-        if (let Some(call) <- (expression as Apply)) {
-            if (!(call.GetCallee() as Function).isSome()) { return }
-            let verify = flowFunctionMatches(call.GetCallee(), settings, "VerifyFunc")
-            if (canonicalize && !verify) { return }
-            if (!canonicalize && (verify || flowFunctionMatches(call.GetCallee(), settings, "CanonicalizeFunc"))) { return }
-            for (argument in call.GetArgs()) {
-                if (let Some(debug) <- flowDebug(argument)) {
-                    let name = debug.GetSrcCodeIdentifier()
-                    if (let Some(index) <- analysis.indexes.get(name)) {
-                        if (state.IsTrueAt(index)) {
-                            if (let Some(value) <- call.GetResult()) {
-                                flowEmit(findings, value.GetDebugLocation(),
-                                    if (canonicalize) { "G_CHK_03_without_canonicalize" } else { "G_CHK_03_without_verify" }, [name])
-                            }
-                        }
-                    }
-                }
+func checkPathValidation(findings: ArrayList<Finding>, pkg: ChirArenaPackage, bodies: ArrayList<ChirFuncArena>,
+    settings: JsonValue): Unit {
+    let consumers = HashMap<FuncId, HashSet<UInt32>>()
+    for (body in bodies) {
+        let function = pkg.typeArena.ReadFunction(body.FunctionId())
+        if (flowGenerated(pkg.typeArena, function) || flowGeneric(pkg.typeArena, function)) { continue }
+        walkFlow(body, body.RootGroup(), { expr =>
+            if (flowFunctionMatches(pkg.typeArena, flowCallee(body, expr), settings, "ExternalDateFunc")) {
+                let result = flowResult(body, expr)
+                if (result != ARENA_INVALID_ID) { pathConsumers(body, result, consumers, HashSet<ValId>()) }
             }
-        }
-    }, { _: TemporaryFileDomain, _: Expression, _: Int64 => },
-    { _: TemporaryFileDomain, _: Expression, _: Option<Block> => })
-}
-
-func checkPathValidation(findings: ArrayList<Finding>, pkg: Package, settings: JsonValue): Unit {
-    for (function in pkg.GetGlobalFuncsWithBody(includeSrcCodeImported: false)) {
-        if (function.GetIdentifier().startsWith("@_CGV") || flowGeneric(function)) { continue }
-        if (let Some(body) <- function.GetBody()) {
-            for (block in body.GetBlocks()) {
-                for (expression in block.GetExpressions()) {
-                    if (let Some(call) <- (expression as Apply)) {
-                        if (!flowFunctionMatches(call.GetCallee(), settings, "ExternalDateFunc")) { continue }
-                        if (let Some(result) <- call.GetResult()) {
-                            if (let Some(local) <- flowStoredLocal(result)) {
-                                for (user in local.GetUsers()) {
-                                    if (let Some(consumer) <- (user as Apply)) {
-                                        if (let Some(callee) <- (consumer.GetCallee() as Function)) {
-                                            if (callee.GetBody().isSome()) {
-                                                checkPathFunction(findings, callee, settings, true)
-                                                checkPathFunction(findings, callee, settings, false)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        })
+    }
+    for ((callee, parameters) in consumers) {
+        if (let Some(body) <- pkg.GetBody(callee)) {
+            if (body.RootGroup() == ARENA_INVALID_ID || flowEntry(body) == ARENA_INVALID_ID) { continue }
+            checkPathFunction(findings, body, settings, parameters, true)
+            checkPathFunction(findings, body, settings, parameters, false)
         }
     }
 }
