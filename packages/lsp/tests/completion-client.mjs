@@ -299,4 +299,65 @@ if(mode==='local-signature')await client('local-signature',async c=>{
  const localResult=await complete(c,p,local.point);assert(localResult.result?.items.some(i=>i.label==='view'),JSON.stringify(localResult));
  await finish(c);
 },0);
+
+if (mode === 'local-api-import') {
+ const libraryRoot = path.join(directory, 'imports');
+ const libraryPackage = path.join(libraryRoot, 'completion_api');
+ const librarySource = path.join(libraryPackage, 'api.cj');
+ fs.mkdirSync(libraryPackage, {recursive: true});
+ fs.writeFileSync(librarySource, `package completion_api
+public class CompletionApiBox {
+ public init() {}
+ public func viewPlain(): Int64 { 1 }
+ public func viewLocal(this @ local?): Int64 { 2 }
+}
+`);
+ const compiler = path.join(sdk, 'bin', process.platform === 'win32' ? 'cjc.exe' : 'cjc');
+ const built = spawnSync(compiler, ['--experimental', '--enable-local-mode', '--output-type=staticlib',
+  '--output-dir', libraryPackage, librarySource], {encoding: 'utf8', timeout: 180000});
+ assert.equal(built.status, 0, built.error?.message ?? built.stderr);
+ assert(fs.existsSync(path.join(libraryPackage, 'completion_api.cjo')));
+
+ await client('local-api-import', async c => {
+  const file = path.join(directory, 'main.cj');
+  const database = path.join(directory, 'compile_commands.json');
+  const input = marked('package example\nimport completion_api.*\nfunc use(box: CompletionApiBox): Int64 { box.vi|ewPlain() }\n');
+  fs.writeFileSync(file, input.text);
+  function selectMode(enabled) {
+   const flags = enabled ? ['--experimental', '--enable-local-mode'] : [];
+   const args = ['cjc', ...flags, '--import-path', libraryRoot, '--output-type=staticlib', file];
+   fs.writeFileSync(database, JSON.stringify([{directory, file, arguments: args}]));
+  }
+  selectMode(false);
+  await init(c, {initializationOptions: {compilationDatabase: database}});
+  assert.deepEqual(await open(c, file, input.text), []);
+  for (const enabled of [false, true, false]) {
+   selectMode(enabled);
+   const reply = await complete(c, file, input.point);
+   assert.equal(reply.error, undefined, JSON.stringify(reply));
+   const items = reply.result.items;
+   assert(items.some(item => item.label === 'viewPlain'));
+   assert.equal(items.some(item => item.label === 'viewLocal'), enabled, JSON.stringify(items));
+  }
+  await finish(c);
+ }, 0);
+}
+
+if (mode === 'unused-import-edit') await client('unused-import-edit', async c => {
+ const file = path.join(directory, 'standalone.cj');
+ const unused = 'package sample\nimport std.fs.File\nfunc use(): Int64 { 1 }\n';
+ const used = unused.replace('use(): Int64 { 1 }', 'use(input: File): File { input }');
+ fs.writeFileSync(file, unused);
+ await init(c);
+ const checkUnused = diagnostics => {
+  assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
+  assert.match(diagnostics[0].message, /unused import 'std.fs.File'/);
+  assert.equal(diagnostics[0].range.start.line, 1);
+ };
+ checkUnused(await open(c, file, unused));
+ checkUnused(await change(c, file, unused.replace('{ 1 }', '{ 2 }'), 2));
+ assert.deepEqual(await change(c, file, used, 3), []);
+ checkUnused(await change(c, file, unused, 4));
+ await finish(c);
+}, 0);
 console.log('COMPLETION_STDIO_PASS '+cases.length);

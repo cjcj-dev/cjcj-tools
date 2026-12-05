@@ -10,3 +10,4 @@ cangjie_lsp_protocol = { path = "protocol" }
 "cjcj::ast" = { path = "@FRONTEND@/packages/ast" }
 "cjcj::basic" = { path = "@FRONTEND@/packages/basic" }
 "cjcj::frontend" = { path = "@FRONTEND@/packages/frontend" }
+"cjcj::sema" = { path = "@FRONTEND@/packages/sema" }

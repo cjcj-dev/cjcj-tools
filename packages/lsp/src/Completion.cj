@@ -5,6 +5,7 @@ import cjcj::ast.*
 import cjcj::lex.{Lexer, TokenKind, StringPartKind}
 import cjcj::basic.{SourceManager, DiagnosticEngine, DiagSeverity}
 import cjcj::frontend.ExtendMemberQueryType
+import cjcj::sema.HasLocalSignature
 
 public class CompletionSpan {
     public let first: Int64
@@ -145,8 +146,11 @@ extend SemanticDocument {
         let hole = holes[0]
         let candidates = ArrayList<CompletionName>()
         let seen = HashSet<String>()
+        let localMode = compiler.invocation.globalOptions.enableLocalMode
         let add = { name: String, decl: Decl =>
             if (name != marker && name.startsWith(prefix) && !name.isEmpty()) {
+                if (!localMode && (HasModalInputs(decl) || HasLocalModifier(decl, TokenKind.EXCLAVE) ||
+                    (decl.GetTy().map(HasLocalSignature) ?? false))) { return }
                 let id = decl.identifier; var location: Option<SemanticLocation> = None
                 if (id.Begin().fileID != 0 && id.End().fileID == id.Begin().fileID) {
                     let source = compiler.GetSourceManager().GetSource(id.Begin().fileID)
