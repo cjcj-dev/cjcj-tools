@@ -1,9 +1,11 @@
 package cangjie_lsp
 import std.collection.*
 import std.fs.*
+import std.sort.*
 import stdx.encoding.json.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*
+import cjcj::basic.DiagKindRefactor
 
 class CompletionRequest {
     let sdk: String
@@ -15,6 +17,8 @@ class CompletionRequest {
     let marker: String
     let database: String
     let databaseBytes: String
+    let projectPackages = HashSet<String>()
+    var dependenciesValid = true
     init(sdk: String, semantics: HashMap<String, SemanticDocument>, database: String, analyzedDatabase: String, selectedGraph: Option<ProjectGraph>,
         path: String, point: ProtocolPosition) {
         this.sdk = sdk; this.database = database
@@ -34,8 +38,19 @@ class CompletionRequest {
             let command = graph.files.get(path).getOrThrow()
             arguments = command.semanticArguments()
             for (file in command.files) { selected.add(semantics.get(file).getOrThrow().snapshot) }
+            for (entry in graph.commands.values()) {
+                if (!entry.moduleName.isEmpty()) { projectPackages.add(entry.moduleName) }
+            }
             for ((file, semantic) in semantics) {
-                if (!command.files.contains(file) && !semantic.succeeded) { throw IllegalArgumentException("Completion requires valid project dependencies") }
+                if (!semantic.succeeded) {
+                    if (!command.files.contains(file)) { dependenciesValid = false }
+                    continue
+                }
+                let moduleName = graph.files[file].moduleName
+                let packageName = semantic.SourcePackageName()
+                if (moduleName.isEmpty() || packageName == moduleName || packageName.startsWith(moduleName + ".")) {
+                    projectPackages.add(packageName)
+                }
             }
         }
         peers = selected.toArray()
@@ -79,9 +94,11 @@ class CompletionRequest {
     func result(): JsonValue {
         let probeText = changed(marker)
         let probe = compile(probeText)
-        let outsideError = probe.CompletionExternalError(marker, span.first)
-        let discovered = try { probe.CompletionNames(marker, span.first, "") }
-            finally { probe.compiler.DestroyASTResources() }
+        let (outsideError, discovered) = try {
+            if (let Some(items) <- projectImportItems(probe)) { return finish(items) }
+            if (!dependenciesValid) { throw IllegalArgumentException("Completion requires valid project dependencies") }
+            (probe.CompletionExternalError(marker, span.first), probe.CompletionNames(marker, span.first, ""))
+        } finally { probe.compiler.DestroyASTResources() }
         // Try actual prefix candidates first. A successful normal SEMA repairs
         // propagated hole errors as well. Only seek a nonmatching empty-result
         // witness when the probe has no diagnostic outside the request token.
@@ -112,17 +129,47 @@ class CompletionRequest {
                 witnessed = true
                 if (!name.name.startsWith(span.prefix)) { continue }
                 emitted.add(name.name)
-                items.add(object([("label", JsonString(name.name)), ("detail", JsonString(hover.getOrThrow().text)),
-                    ("textEdit", object([("range", rangeJson(ProtocolPositionAt(original.text, span.first), ProtocolPositionAt(original.text, span.last))),
-                        ("newText", JsonString(name.name))]))]))
+                items.add(item(name.name, hover.getOrThrow().text))
             } finally { semantic.compiler.DestroyASTResources() }
         }
         // No successful repair is distinguishable from a valid empty name set
         // only after a semantic witness. Never hide unrelated compilation errors.
         if (!witnessed) { throw IllegalArgumentException("No semantically validated completion for this snapshot") }
+        return finish(items.toArray())
+    }
+
+    private func projectImportItems(probe: SemanticDocument): Option<Array<JsonValue>> {
+        if (projectPackages.isEmpty()) { return None }
+        if (let Some((prefix, organization)) <- probe.CompletionImportPath(marker, span.first)) {
+            let parentName = if (prefix.isEmpty()) { "" } else { prefix + if (organization) { "::" } else { "." } }
+            let candidates = HashSet<String>()
+            for (packageName in projectPackages where packageName.startsWith(parentName)) {
+                candidates.add(packageName[parentName.size..].split(".")[0])
+            }
+            if (!prefix.isEmpty() && candidates.isEmpty()) { return None }
+            let names = candidates.toArray()
+            sort(names)
+            let items = ArrayList<JsonValue>()
+            for (name in names where name.startsWith(span.prefix)) { items.add(item(name, "project package")) }
+            if (!items.isEmpty()) { return Some(items.toArray()) }
+            for (diag in probe.records where diag.rKind == DiagKindRefactor.package_multiple_package_declarations) {
+                // A mismatched source declaration cannot override the selected module.
+                return Some([])
+            }
+        }
+        return None
+    }
+
+    private func item(name: String, detail: String): JsonValue {
+        return object([("label", JsonString(name)), ("detail", JsonString(detail)),
+            ("textEdit", object([("range", rangeJson(ProtocolPositionAt(original.text, span.first), ProtocolPositionAt(original.text, span.last))),
+                ("newText", JsonString(name))]))])
+    }
+
+    private func finish(items: Array<JsonValue>): JsonValue {
         if (!database.isEmpty() && String.fromUtf8(File.readFrom(database)) != databaseBytes) {
             throw IllegalArgumentException("Project configuration changed during completion")
         }
-        return object([("isIncomplete", JsonBool(false)), ("items", JsonArray(items.toArray()))])
+        return object([("isIncomplete", JsonBool(false)), ("items", JsonArray(items))])
     }
 }

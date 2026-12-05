@@ -236,6 +236,39 @@ if(mode==='subpackage')for(const graph of [true,false])await client('subpackage-
  await finish(c);
 },0);
 
+if(mode==='mixed-package-import')await client('mixed-package-import',async c=>{
+ const root=path.join(directory,'project'),child=path.join(root,'child');
+ fs.mkdirSync(child,{recursive:true});
+ const main=path.join(root,'main.cj'),peer=path.join(root,'peer.cj'),nested=path.join(child,'child.cj');
+ const db=path.join(root,'compile_commands.json'),module='currentOrg::sample';
+ const body='package '+module+'\nmain(): Int64 { 42 }\n';
+ fs.writeFileSync(main,body);
+ fs.writeFileSync(peer,'package oldOrg::sample\nfunc peer(): Int64 { 1 }\n');
+ fs.writeFileSync(nested,'public package '+module+'.child\npublic let answer: Int64 = 42\n');
+ const args=['cjc','--module-name',module,'--output-type=staticlib'];
+ fs.writeFileSync(db,JSON.stringify([
+  ...[main,peer].map(file=>({directory:root,file,arguments:[...args,main,peer]})),
+  {directory:child,file:nested,arguments:[...args,nested]}
+ ]));
+ await init(c,{initializationOptions:{compilationDatabase:db}});
+ const initial=await open(c,main,body);
+ assert(initial.some(d=>d.severity===1),'mixed package declarations have a compiler error');
+ let version=1;
+ for(const [query,expected] of [['cur|',[module]],[module+'.ch|',['child']],['old|',[]]]){
+  const input=marked('package '+module+'\nimport '+query+'\nmain(): Int64 { 42 }\n');
+  await change(c,main,input.text,++version);
+  const reply=await complete(c,main,input.point);
+  assert.equal(reply.error,undefined,JSON.stringify(reply));
+  assert.deepEqual(reply.result.items.map(item=>item.label),expected);
+ }
+ fs.writeFileSync(peer,'package '+module+'\nfunc peer(): Int64 { 1 }\n');
+ const control=marked('package '+module+'\nmain(): Int64 { let answer = 42; ans|wer }\n');
+ assert.deepEqual(await change(c,main,control.text,++version),[]);
+ const reply=await complete(c,main,control.point);
+ assert(reply.result.items.some(item=>item.detail==='answer: Int64'),'normal semantic completion');
+ await finish(c);
+},0);
+
 if(mode==='interpolation')await client('interpolation',async c=>{
  await init(c);
  const p=path.join(directory,'expression.cj');let version=0;

@@ -80,6 +80,26 @@ public class CompletionName {
 }
 
 extend SemanticDocument {
+    public func CompletionImportPath(marker: String, at: Int64): Option<(String, Bool)> {
+        for (pkg in compiler.GetSourcePackages()) {
+            for (file in pkg.files where file.filePath == snapshot.uri) {
+                var path: Option<(String, Bool)> = None
+                Walker(file, visitPre: Some({ node: Node =>
+                    if (let Some(content) <- (node as ImportContent)) {
+                        let id = content.identifier
+                        if (id.Val() == marker && id.Begin().fileID != 0 &&
+                            compiler.GetSourceManager().GetSource(id.Begin().fileID).PosToOffset(id.Begin()) == at) {
+                            path = Some((content.GetPrefixPath(), content.hasDoubleColon && content.prefixPaths.size == 1))
+                        }
+                    }
+                    VisitAction.WALK_CHILDREN
+                }), walkExprDesugar: false).Walk()
+                return path
+            }
+        }
+        return None
+    }
+
     public func CompletionExternalError(marker: String, at: Int64): String {
         // Preserve diagnostics outside the hole. A matching candidate must
         // repair the entire normal SEMA input; these diagnostics forbid
