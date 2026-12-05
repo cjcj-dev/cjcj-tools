@@ -10,7 +10,6 @@ import std.fs.*
 import std.sync.*
 import std.fs.remove as fsRemove
 import std.env.*
-import std.posix.getcwd
 
 let createDirectoryMtx: Mutex = Mutex()
 
@@ -144,7 +143,7 @@ public func getAbsolutePath(path: String): (String, Bool) {
             ppath = replaceEnvVars(path.replace("~", home))
         case '.' =>
             // Query the directory directly: std.env also needs process info (/proc on Linux).
-            ppath = replaceEnvVars(Path(getcwd()).join(path).toString())
+            ppath = replaceEnvVars(canonicalize(".").join(path).toString())
         case _ => ppath = replaceEnvVars(path)
     }
     try {

@@ -803,14 +803,12 @@ class LexStateMachine {
 
     static func lexBool(lex: Lexer): LEXSTATE {
         let cs = StringBuilder()
-        while (true) {
-            let c = lex.next()
-            if (!isLetter(c)) {
-                lex.backup()
-                break
-            }
+        var c = lex.next()
+        while (isLetter(c)) {
             cs.append(c)
+            c = lex.next()
         }
+        lex.backup()
         let s = cs.toString()
         if (s == "true" || s == "false") {
             lex.emit(ITEMTYPE.BOOL)

@@ -55,7 +55,7 @@ public open class Handle {
         helpLongOptionSpecs.add(all: this.longOptionSpecs)
         helpLongOptionSpecs.add("help")
 
-        // ArgOpt keeps parsing options after "--", but those arguments belong
+        // The option parser keeps parsing after "--", but those arguments belong
         // to the command being run rather than to cjpm. Restrict help detection
         // to the prefix before "--" so a pass-through "--help" cannot be
         // confused with a preceding option value such as "--run-args -h".

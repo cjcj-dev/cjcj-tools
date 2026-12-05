@@ -6,7 +6,6 @@
 
 package cjpm.command
 
-import std.argopt.*
 import std.collection.*
 import std.regex.*
 import cjpm.util.*
@@ -39,10 +38,62 @@ func getBoolOption(argMap: HashMap<String, String>, shortArg: String, longArg: S
 
 public func getParseOption(sysArgs: Array<String>, shortArg: String, longArgList: Array<String>):
     (HashMap<String, String>, Array<String>) {
-    var ao = ArgOpt(sysArgs, shortArg, longArgList)
-    let argMap: HashMap<String, String> = ao.getArgumentsMap()
-    let unparseArgs = ao.getUnparseArgs()
-    return (argMap, unparseArgs)
+    let longOptions = HashMap<String, Bool>()
+    for (spec in longArgList where !spec.isEmpty()) {
+        let name = "--" + spec.removePrefix("--")
+        let key = name[0..(name.indexOf("=") ?? name.size)]
+        if (!longOptions.contains(key)) {
+            longOptions.add(key, key != name)
+        }
+    }
+    let argMap = HashMap<String, String>()
+    let unparsed = ArrayList<String>()
+    var index = 0
+    while (index < sysArgs.size) {
+        let arg = sysArgs[index]
+        index++
+        if (let Some((key, takesValue, suffix)) <- matchOption(arg, shortArg, longOptions)) {
+            if (let Some(value) <- suffix) {
+                argMap.add(key, value)
+                continue
+            }
+            if (!takesValue) {
+                argMap.add(key, "")
+                continue
+            }
+            // Legacy cjpm permits an option value that starts with '-'.
+            if (index < sysArgs.size) {
+                argMap.add(key, sysArgs[index])
+                index++
+                continue
+            }
+        }
+        unparsed.add(arg)
+    }
+    return (argMap, unparsed.toArray())
+}
+
+func matchOption(arg: String, shortArg: String, longOptions: HashMap<String, Bool>):
+    ?(String, Bool, ?String) {
+    if (arg.startsWith("--") && arg.size > 2) {
+        let split = arg.indexOf("=") ?? arg.size
+        let key = arg[0..split]
+        let takesValue = longOptions.get(key) ?? return None
+        let hasValue = split < arg.size
+        if (hasValue && !takesValue) {
+            return None
+        }
+        return Some((key, takesValue, if (hasValue) { Some(arg[split + 1..]) } else { None }))
+    }
+    if (!arg.startsWith("-") || arg.size < 2 || arg == "--") {
+        return None
+    }
+    let offset = shortArg.indexOf(arg[1]) ?? return None
+    let takesValue = offset + 1 < shortArg.size && shortArg[offset + 1] == b':'
+    if (arg.size > 2 && !takesValue) {
+        return None
+    }
+    return Some((arg[0..2], takesValue, if (arg.size > 2) { Some(arg[2..]) } else { None }))
 }
 
 public func hasHelpCommand(cmdHandler: Handle): Bool {

@@ -35,6 +35,8 @@ public func execAndToTerminal(exeTool: String, arguments: Array<String>, timeout
 public func execWithOutput(exeTool: String, arguments: ArrayList<String>,
     envMap!: HashMap<String, String> = HashMap<String, String>(), timeout!: Option<Duration> = None,
     workingDirectory!: ?Path = None, spawnForScript!: Bool = false): (Bool, String, String) {
+    // Keep the script option for existing callers. Both paths now use launch.
+    let _ = spawnForScript
     let subProcess: SubProcess
     var returnCode: Int64
     var outInfo = ""

@@ -51,6 +51,7 @@ public class LinkedHashMap<K, V> <: Map<K, V> where K <: Hashable & Equatable<K>
     }
 
     public func add(all!: Collection<(K, V)>): Unit {
+        let _ = all
         throw IllegalStateException("not implement")
     }
 
@@ -67,6 +68,7 @@ public class LinkedHashMap<K, V> <: Map<K, V> where K <: Hashable & Equatable<K>
     }
 
     public func remove(all!: Collection<K>): Unit {
+        let _ = all
         throw IllegalStateException("not implement")
     }
 
@@ -180,6 +182,7 @@ class LinkedHashMapKeys<K, V> <: EquatableCollection<K> where K <: Hashable & Eq
     }
 
     public func contains(all!: Collection<K>): Bool {
+        let _ = all
         throw IllegalStateException("not implement")
     }
 
