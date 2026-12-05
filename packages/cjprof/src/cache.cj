@@ -103,10 +103,17 @@ class ProfileCache {
         c.pos = 16; c.limit = bytes.size - 16
         let offsets = Array<Int64>(8, repeat: 0); let counts = Array<Int64>(8, repeat: 0)
         let widths: Array<Int64> = [1, 21, 51, 8, 17, 48, 8, 1]
+        let payloadEnd = UInt64(c.limit)
+        var previousEnd: UInt64 = 144
         for (i in 0..8) {
-            let offset = c.little(8); let count = c.little(8)
-            if (offset > UInt64(c.limit) || count > UInt64(c.limit)/UInt64(widths[i]) || count*UInt64(widths[i]) > UInt64(c.limit)-offset) { throw IllegalArgumentException("cache section outside file") }
+            let offset = c.little(8)
+            let count = c.little(8)
+            let width = UInt64(widths[i])
+            if (offset < previousEnd || offset > payloadEnd || count > (payloadEnd - offset) / width) {
+                throw IllegalArgumentException("invalid cache section bounds")
+            }
             offsets[i] = Int64(offset); counts[i] = Int64(count)
+            previousEnd = offset + count * width
         }
         let p = Profile()
         let names = HashMap<UInt64, String>()
@@ -119,10 +126,16 @@ class ProfileCache {
             let start = c.little(8); let count = c.little(4)
             if (obj.category > 6 || start > UInt64(counts[3]) || count > UInt64(counts[3])-start || name >= UInt64(counts[7])) { throw IllegalArgumentException("invalid cache object") }
             objectRefs[id] = (Int64(start), Int64(count))
-            let saved = c.pos; c.pos = offsets[7]+Int64(name)
-            let data = ArrayList<UInt8>()
-            while (c.pos < offsets[7]+counts[7]) { let b = UInt8(c.number(1)); if (b == 0) { break }; data.add(b) }
-            obj.name = String.fromUtf8(data.toArray()); c.pos = saved
+            obj.name = names.get(name).getOrDefault({ =>
+                let start = offsets[7] + Int64(name)
+                let limit = offsets[7] + counts[7]
+                var end = start
+                while (end < limit && bytes[end] != 0) { end++ }
+                if (end == limit) { throw IllegalArgumentException("unterminated cache object name") }
+                let value = String.fromUtf8(bytes[start..end].toArray())
+                names[name] = value
+                value
+            })
             p.objects[id] = obj
         }
         for ((id, refs) in objectRefs) {

@@ -115,9 +115,10 @@ class Profile {
         while (c.pos < c.limit) {
             let tag = c.number(1)
             if (tag == 1) {
-                let end = c.recordEnd(metadataSize())
-                let id = c.number(metadataSize())
-                if (c.pos > end) { throw IllegalArgumentException("short string record") }
+                let idWidth = metadataSize()
+                let end = c.recordEnd(idWidth)
+                if (end - c.pos < idWidth) { throw IllegalArgumentException("short string record") }
+                let id = c.number(idWidth)
                 strings[id] = String.fromUtf8(c.take(end - c.pos))
                 continue
             }
