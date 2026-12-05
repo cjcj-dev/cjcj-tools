@@ -472,6 +472,10 @@ public struct Triple <: ToString {
     }
 
     public static func fromString(triple: String): Result<Triple, String> {
+        if (isWasmJsTarget(triple)) {
+            return Ok(Triple(WASM_JS_TARGET, arch: Arch.parse("wasm32"), os: OS.parse("js"),
+                env: Env.NOT_AVAILABLE, apiVersion: None))
+        }
         let errmesg = Result<Triple, String>.Err(
             "The target-triple must be of form {ARCH}-{VENDOR}-{SYSTEM}-{ENV} or {ARCH}-{SYSTEM}-{ENV}. Got: ${triple}"
         )
@@ -859,6 +863,7 @@ public enum CjcParallelConfig {
 }
 
 public class BuildConfig <: CommandConfig {
+    public var wasmThreads: Bool = false
     public var exportCompileCommands: String = ""
     public let compileCommands = HashMap<String, String>()
     public let compileCommandsMutex = Mutex()
@@ -967,7 +972,7 @@ public class RunConfig {
     public var isDebug: Bool = false
     public var rootPkgName: String = ""
     public var name: String = "main"
-    // canonical cross target of `cjpm run --target` (wasm32-wasi only), empty for a native run
+    // Canonical Wasm target of `cjpm run --target`, empty for a native run.
     public var target: String = ""
     public var buildArgs: String = ""
     public var runArgs: String = ""

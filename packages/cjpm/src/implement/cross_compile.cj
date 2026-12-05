@@ -6,6 +6,8 @@
 
 package cjpm.implement
 
+import std.collection.*
+import std.fs.Path
 import cjpm.config.*
 
 // Append native data for cross-compile.
@@ -32,18 +34,30 @@ func appendNativeData(buildConfig: BuildConfig, data: ModuleResolve): Unit {
     return
 }
 
-// wasm32-wasi has no dynamic linking. Only packages compiled for the target are checked, after
-// appendNativeData decided the platforms: macro packages stay host libraries (lib-macro_*.so).
-func checkWasmTargetOutputTypes(buildConfig: BuildConfig, data: ModuleResolve): Bool {
-    if (!buildConfig.isCrossCompile || !isWasmCrossCompile()) {
-        return true
+// A dynamic Wasm module is a final product. Dependencies and packages under test link as archives.
+func wasmOutputType(item: ResolveItem, buildConfig: BuildConfig): OutputType {
+    if (item.outputType != Dynamic || item.isMacroPackage) {
+        return item.outputType
     }
-    for (item in data.resolves) {
-        if (item.targetPlatform && !buildConfig.packageList.isMacro(item.fullName) && item.outputType == Dynamic) {
-            eprintln(wasmUnsupportedFeatureMessage(
-                "'output-type = \"dynamic\"' of package '${item.fullName}' (no dynamic libraries)"))
-            return false
+    let isRoot = item.fullName == buildConfig.globalConfig.rootName ||
+        (COMMON_INFO.inWorkspace && item.fullName == item.rootPkgName &&
+            COMMON_INFO.currentMembers.contains(getCanonicalPath(item.modulePath)))
+    let isDependency = buildConfig.requiresMap.values().iterator().any { requires => requires.contains(item.fullName) }
+    if (isRoot && !isDependency && !buildConfig.requiredForTests) { Dynamic } else { Static }
+}
+
+func wasmGuestImportPaths(targetDir: String, nativeDir: String, packages: Collection<ResolveItem>,
+    nativeBins: HashMap<String, BinDeps>, guestBins: HashMap<String, BinDeps>): ArrayList<String> {
+    let paths = ArrayList<String>([targetDir])
+    paths.add(all: getPackageRequires(guestBins))
+    for (pkg in packages where pkg.isMacroPackage) {
+        let hostDir = Path(nativeDir).join(swapOrgName(pkg.rootPkgName))
+        paths.add(hostDir.join(pkg.packagePath.product.outputSuffix.toString()).toString())
+    }
+    for ((_, binaries) in nativeBins) {
+        for ((_, pkg) in binaries.packageRequires where pkg.isMacroPackage) {
+            paths.add(pkg.cjPath)
         }
     }
-    return true
+    paths
 }

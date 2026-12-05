@@ -14,7 +14,16 @@ let BIN_DEPENDENCIES: String = "bin-dependencies"
 let FFI: String = "ffi"
 const PATH_OPTION = "path-option"
 const PACKAGE_OPTION = "package-option"
+const JS_ASSETS = "js-assets"
 public const COMPILE_TARGET_MACROS: String = "compile-macros-for-target"
+
+func deserializeJsAssets(dm: DataModel): ArrayList<String> {
+    match (dm) {
+        case files: DataModelSeq => ArrayList<String>.deserialize(files)
+        case _: DataModelNull => ArrayList<String>()
+        case _ => throw DataModelException("'js-assets' must be an array of file paths")
+    }
+}
 
 public class BinDependencies <: Serializable<BinDependencies> {
     public var pathOption: ArrayList<String> = ArrayList<String>()
@@ -51,6 +60,7 @@ public class TargetInfo <: Serializable<TargetInfo> {
     public var someTargetMacros: ArrayList<String> = ArrayList<String>() // used by cross compile
     public var allTargetMacros: String = "" // used by cross compile
     public var ffi: ForeignInterfaces = ForeignInterfaces()
+    public var jsAssets: ArrayList<String> = ArrayList<String>()
 
     // Serialize of toml is useless.
     public func serialize(): DataModel {
@@ -78,6 +88,7 @@ public class TargetInfo <: Serializable<TargetInfo> {
         result.binDependencies = BinDependencies.deserialize(
             (dms.get(BIN_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
         result.ffi = ForeignInterfaces.deserialize((dms.get(FFI) as DataModelStruct) ?? DataModelStruct())
+        result.jsAssets = deserializeJsAssets(dms.get(JS_ASSETS))
         return result
     }
 
@@ -190,6 +201,7 @@ public class TargetConfig <: Serializable<TargetConfig> {
             (dms.get(BIN_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
         result.commonTargetInfo.ffi = ForeignInterfaces.deserialize((dms.get(FFI) as DataModelStruct) ??
             DataModelStruct())
+        result.commonTargetInfo.jsAssets = deserializeJsAssets(dms.get(JS_ASSETS))
         result.debugTargetInfo = TargetInfo.deserialize((dms.get("debug") as DataModelStruct) ?? DataModelStruct())
         result.releaseTargetInfo = TargetInfo.deserialize((dms.get("release") as DataModelStruct) ?? DataModelStruct())
         return result
@@ -214,6 +226,7 @@ public func replaceTargetInfo(path: String, oriInfo: TargetInfo, newInfo: Target
     oriInfo.compileOption = combineOptionString(oriInfo.compileOption, newInfo.compileOption)
     oriInfo.overrideCompileOption = combineOptionString(oriInfo.overrideCompileOption, newInfo.overrideCompileOption)
     oriInfo.linkOption = combineOptionString(oriInfo.linkOption, newInfo.linkOption)
+    oriInfo.jsAssets.add(all: newInfo.jsAssets)
     if (!combineDependencies(path, oriInfo.dependencies, newInfo.dependencies, targetName)) {
         return false
     }
@@ -313,8 +326,52 @@ func verifyTargetInfo(targetInfo: TargetInfo, path: String, configFilePath: Stri
     if (!verifyCLibConfig(targetInfo.ffi.cLibs, path, configFilePath, targetString: "target.${targetInfo.targetName}.")) {
         return false
     }
-
     return true
+}
+
+func normalizeWasmJsAssets(assets: ArrayList<String>, packageRoot: String): ?ArrayList<String> {
+    if (assets.isEmpty()) {
+        return Some(assets)
+    }
+    let root = getCanonicalPath(packageRoot)
+    if (root.isEmpty()) {
+        eprintln("Error: cannot resolve package root '${packageRoot}' for 'target.wasm32-js.js-assets'")
+        return None
+    }
+    let rootPrefix = if (root.endsWith(PATH_SPLIT_CHAR)) { root } else { root + PATH_SPLIT_CHAR }
+    let normalized = ArrayList<String>()
+    var valid = true
+    for (asset in assets) {
+        let badTraversal = asset.isEmpty() || Path(asset).isAbsolute() ||
+            asset.split("/", removeEmpty: false).contains("..") ||
+            asset.split("\\", removeEmpty: false).contains("..")
+        if (badTraversal) {
+            eprintln("Error: 'target.wasm32-js.js-assets' path '${asset}' escapes package root")
+            valid = false
+            continue
+        }
+        let candidate = Path(root).join(asset)
+        let canonical = try {
+            canonicalize(candidate).toString()
+        } catch (_: Exception) {
+            ""
+        }
+        if (canonical.isEmpty() || !fileExists(canonical)) {
+            eprintln("Error: 'target.wasm32-js.js-assets' entry '${asset}' must be an existing regular file")
+            valid = false
+            continue
+        }
+        if (!canonical.startsWith(rootPrefix)) {
+            eprintln("Error: 'target.wasm32-js.js-assets' path '${asset}' escapes package root")
+            valid = false
+            continue
+        }
+        let relative = Path(asset).normalize().toString().replace(PATH_SPLIT_CHAR, "/")
+        if (!normalized.contains(relative)) {
+            normalized.add(relative)
+        }
+    }
+    if (valid) { Some(normalized) } else { None }
 }
 
 func verifyBinDependencies(targetInfo: TargetInfo, path: String, configFilePath: String): Bool {

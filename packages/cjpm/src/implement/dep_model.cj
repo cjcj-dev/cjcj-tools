@@ -246,7 +246,7 @@ class DepModel {
                 this.globalConfig.nativeOverrideOption = nativeOverrideOption
             }
         }
-        if (!tomlInfo.replaceTargetConfig(path, targetName, this.globalConfig.isDebug, this.globalConfig.isTest)) {
+        if (!tomlInfo.replaceTargetConfig(curModulePath, targetName, this.globalConfig.isDebug, this.globalConfig.isTest)) {
             return false
         }
         if (COMMON_INFO.inWorkspace && COMMON_INFO.currentMembers.contains(getCanonicalPath(path)) &&

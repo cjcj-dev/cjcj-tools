@@ -36,7 +36,7 @@ public func doBuild(tomlInfo: TomlInfo, buildConfig: BuildConfig, isScriptDep!: 
     // record '.cjpm-history' file at originTargetPath
     let resolveString = curResolveData.serialize().toJson().toJsonString()
     let historyFile = Path(buildConfig.originTargetPath).join(HISTORY_FILE_NAME).toString()
-    if (!createAndWriteFile(historyFile, resolveString)) {
+    if (!createDirectory(buildConfig.originTargetPath) || !createAndWriteFile(historyFile, resolveString)) {
         return false
     }
 
@@ -45,9 +45,6 @@ public func doBuild(tomlInfo: TomlInfo, buildConfig: BuildConfig, isScriptDep!: 
     prepareBuild(buildConfig, curResolveData)
     keepPkgVisibilityPkgCheck(buildConfig)
     appendNativeData(buildConfig, curResolveData)
-    if (!checkWasmTargetOutputTypes(buildConfig, curResolveData)) {
-        return false
-    }
 
     if (buildConfig.globalConfig.isAnalysisCompilePerformance) {
         let performanceDir = Path(buildConfig.globalConfig.targetDir).join(COMPILE_PERFORMANCE_DIR).toString()
@@ -235,7 +232,9 @@ func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptD
         buildConfig.globalConfig.rootPath, buildConfig.targetDir, configFileDir, true) ??
         return Option<ModuleResolve>.None
     buildConfig.globalConfig.originDir = buildConfig.globalConfig.targetDir
-    buildConfig.originTargetPath = buildConfig.globalConfig.targetDir
+    buildConfig.originTargetPath = if (buildConfig.isCrossCompile && isWasmCrossCompile()) {
+        Path(buildConfig.globalConfig.targetDir).join(crossCompileTarget).toString()
+    } else { buildConfig.globalConfig.targetDir }
 
     if (!replaceEnvforScriptDir(tomlInfo, Path(buildConfig.globalConfig.rootPath))) {
             return Option<ModuleResolve>.None
@@ -528,7 +527,25 @@ func appendCompilerOptions(compileTask: CompileTask): ArrayList<String> {
     res.add(all: extractOptionByString(compileTask.overrideOption))
     res.add(all: appendLinkOption(compileTask))
     res.add(all: getTypeCommand(compileTask))
+    appendWasmJsAssetArgs(res, compileTask.wasmJsAssets)
     return res
+}
+
+func appendWasmJsAssetArgs(args: ArrayList<String>, assets: ArrayList<String>): Unit {
+    for (asset in assets) {
+        args.add("--wasm-js-asset")
+        args.add(asset)
+    }
+}
+
+func wasmAssetCacheOptions(modulePath: String, assets: ArrayList<String>): ArrayList<String> {
+    let res = ArrayList<String>()
+    for (asset in assets) {
+        let path = Path(modulePath).join(asset)
+        let contentHash = hashWasmFile(path)?.toString() ?? "missing"
+        res.add("cjpm-wasm-js-asset:${asset}:${contentHash}")
+    }
+    res
 }
 
 func appendImportPaths(compileTask: CompileTask, buildConfig: BuildConfig): ArrayList<String> {
@@ -540,7 +557,17 @@ func appendImportPaths(compileTask: CompileTask, buildConfig: BuildConfig): Arra
         compileTask.featureMapping.addFeature(compileTask.sourceSetFeatures).collect()
     } else { compileTask.allEnabledFeatures }
 
-    for (p in buildConfig.globalConfig.cjPathList) {
+    let importPaths = if (!buildConfig.isCrossCompile || !isWasmCrossCompile()) {
+        buildConfig.globalConfig.cjPathList
+    } else if (compileTask.isCrossCompile) {
+        wasmGuestImportPaths(compileTask.targetDir, buildConfig.globalConfig.nativeDir,
+            buildConfig.resolveItemMap.values(), buildConfig.binDepMap, buildConfig.crossBinDepMap)
+    } else {
+        let paths = ArrayList<String>([compileTask.targetDir])
+        paths.add(all: getPackageRequires(buildConfig.binDepMap))
+        paths
+    }
+    for (p in importPaths) {
         if (directoryExists(p)) {
             res.add("--import-path=${p}")
         }
@@ -566,7 +593,10 @@ func appendCommandOptions(compileTask: CompileTask): ArrayList<String> {
         res.add("--experimental")
     }
     if (compileTask.isCrossCompile) {
-        res.add("--target=${crossCompileTarget}")
+        res.add("--target=${compileTask.target}")
+    }
+    if (compileTask.wasmThreads && isWasmTarget(compileTask.target)) {
+        res.add("--wasm-threads")
     }
     if (compileTask.isDebug) {
         res.add("-g")

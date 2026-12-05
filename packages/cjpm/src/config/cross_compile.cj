@@ -26,6 +26,9 @@ public func makeTargetMacroName(fileName: String, target: String): String {
 
 public func makeTargetDylibName(fileName: String, target: String): String {
     let processedFileName = swapOrgName(fileName)
+    if (isWasmTarget(target)) {
+        return if (processedFileName.endsWith(".wasm")) { processedFileName } else { "${processedFileName}.wasm" }
+    }
     if (target.contains("mingw32") || target.contains("windows-gnu")) {
         return "lib${processedFileName}.dll"
     } else if (target.contains("apple-ios") || target.contains("darwin")) {

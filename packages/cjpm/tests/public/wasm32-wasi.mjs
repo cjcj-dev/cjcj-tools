@@ -1,7 +1,4 @@
-// cjpm wasm32-wasi (WASI preview1, M0) consumer suite.
-// usage: node wasm32-wasi.mjs <cjpm> <new-work-dir>   (CANGJIE_HOME = a wasm32-wasi capable SDK, e.g. ci/wasm-sdk-overlay.mjs output)
-// Writes small projects, runs cjpm build/run/test --target for wasm32-wasi and checks exact exit codes and messages.
-// Cases marked BLOCKED pin today's explicit failure of a dependency outside cjpm (lane-1 wasm std) and flip when it lands.
+// cjpm consumer suite for WASI Preview 1 commands and reactors.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -12,8 +9,10 @@ assert(cjpmArg && workArg, 'usage: wasm32-wasi.mjs <cjpm> <new-work-dir>');
 const cjpm = path.resolve(cjpmArg), work = path.resolve(workArg);
 assert(!fs.existsSync(work) || fs.readdirSync(work).length === 0, 'use a new empty work directory');
 const home = process.env.CANGJIE_HOME;
-assert(home && fs.existsSync(path.join(home, 'modules/wasi_wasm32_cjnative/std/std.core.cjo')), 'CANGJIE_HOME must be a wasm32-wasi SDK');
-const node = path.join(home, 'tools/bin/node');
+const wasiStd = path.join(home ?? '', 'modules/wasm32_wasi_cjnative/std');
+assert(home && fs.existsSync(path.join(wasiStd, 'std.core.cjo')), 'CANGJIE_HOME must include wasm32_wasi_cjnative');
+const sdkNode = path.join(home, 'tools/bin/node');
+const node = fs.existsSync(sdkNode) ? sdkNode : process.execPath;
 const REL = 'target/wasm32-unknown-wasi/release';
 // node flags cjpm passes to the runner (WasmRunner.command); direct-runner cases use the same set.
 const NODE_FLAGS = ['--no-warnings', '--no-turbo-fast-api-calls'];
@@ -30,6 +29,11 @@ module('zero', 'executable', ['mathlib'], 'main.cj', 'package zero\n\nimport mat
 module('twice', 'static', [], 'twice.cj', 'macro package twice\n\nimport std.ast.*\n\npublic macro Twice(input: Tokens): Tokens {\n    return quote(($input) + ($input))\n}\n');
 module('appm', 'executable', ['twice'], 'main.cj', 'package appm\n\nimport twice.Twice\n\nmain(): Int64 {\n    println("twice(21)=${@Twice(21)}")\n    return 0\n}\n');
 module('athrow', 'executable', [], 'main.cj', 'package athrow\n\nmain(): Int64 {\n    throw Exception("boom")\n}\n');
+module('reactor', 'dynamic', ['mathlib'], 'lib.cj', `package reactor
+import mathlib.fib
+@C
+public func answer(): Int32 { Int32(fib(9)) }
+`);
 
 const results = [];
 function run(name, dir, args, {env = {}, expectRc, expect}) {
@@ -60,9 +64,15 @@ for (const alias of ['wasm32-wasip1', 'wasm32-unknown-wasi', 'wasm32-unknown-was
 for (const t of ['wasm32-unknown-unknown', 'wasm32-wasip2', 'wasm64-wasi', 'wasm32-unknown-emscripten', 'wasm32-wasi-threads']) {
   run(`reject-${t}`, 'app', [cjpm, 'build', '--target', t], {expectRc: 1, expect: new RegExp(`wasm target '${t}' is not supported`)});
 }
-run('run-rejects-non-wasm-target', 'app', [cjpm, 'run', '--target', 'aarch64-unknown-linux-gnu'], {expectRc: 1, expect: /supports only the wasm32-wasi target/});
-run('test-needs-wasm-std.unittest', 'app', [cjpm, 'test', '--target', 'wasm32-wasi'], {expectRc: 1, expect: /needs std\.unittest built for wasm32-wasi/});
-run('bench-needs-wasm-std.unittest', 'app', [cjpm, 'bench', '--target', 'wasm32-wasi'], {expectRc: 1, expect: /needs std\.unittest built for wasm32-wasi/});
+run('run-rejects-non-wasm-target', 'app', [cjpm, 'run', '--target', 'aarch64-unknown-linux-gnu'], {expectRc: 1, expect: /supports wasm32-wasi and wasm32-js targets/});
+if (fs.existsSync(path.join(wasiStd, 'std.unittest.cjo'))) {
+  write(path.join(work, 'mathlib', 'src', 'fib_test.cj'),
+    'package mathlib\nimport std.unittest.*\nimport std.unittest.testmacro.*\n@Test\nfunc fibonacci(): Unit { @Expect(fib(9), 34) }\n');
+  run('run-wasi-tests', 'mathlib', [cjpm, 'test', '--target', 'wasm32-wasi'], {expectRc: 0, expect: /fibonacci/});
+} else {
+  run('test-needs-wasm-std.unittest', 'app', [cjpm, 'test', '--target', 'wasm32-wasi'], {expectRc: 1, expect: /needs std\.unittest built for wasm32-wasi/});
+  run('bench-needs-wasm-std.unittest', 'app', [cjpm, 'bench', '--target', 'wasm32-wasi'], {expectRc: 1, expect: /needs std\.unittest built for wasm32-wasi/});
+}
 run('build-target-dir', 'app', [cjpm, 'build', '--target', 'wasm32-wasi', '--target-dir', path.join(work, 'tdir')], {expectRc: 0, expect: /cjpm build success/});
 fileCase('target-dir-artifact', path.join(work, 'tdir', 'wasm32-unknown-wasi/release/bin/main.wasm'), '0061736d');
 run('run-missing-node-override', 'app', [cjpm, 'run', '--target', 'wasm32-wasi', '--skip-build'], {env: {CJPM_WASM_NODE: '/nonexistent/node'}, expectRc: 1, expect: /CJPM_WASM_NODE='\/nonexistent\/node' does not exist/});
@@ -84,7 +94,23 @@ for (const [a, b] of [['wasm32-wasi', 'wasm32-unknown-wasi'], ['wasm32-wasip1', 
 }
 const libToml = path.join(work, 'mathlib', 'cjpm.toml'), libOriginal = fs.readFileSync(libToml, 'utf8');
 fs.writeFileSync(libToml, libOriginal.replace('output-type = "static"', 'output-type = "dynamic"'));
-run('reject-dynamic-library', 'app', [cjpm, 'build', '--target', 'wasm32-wasi'], {expectRc: 1, expect: /package 'mathlib' \(no dynamic libraries\) is not supported/});
+run('link-dynamic-dependency-as-static', 'app', [cjpm, 'build', '--target', 'wasm32-wasi'], {expectRc: 0, expect: /cjpm build success/});
+fileCase('dynamic-dependency-archive', path.join(work, 'app', REL, 'mathlib/libmathlib.a'), '213c6172');
+run('build-reactor', 'reactor', [cjpm, 'build', '--target', 'wasm32-wasi'], {expectRc: 0, expect: /cjpm build success/});
+fileCase('reactor-module', path.join(work, 'reactor', REL, 'reactor/reactor.wasm'), '0061736d');
+write(path.join(work, 'reactor', 'embed.mjs'), `
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {WASI} from 'node:wasi';
+const wasi = new WASI({version: 'preview1', args: [], env: {}, preopens: {}});
+const {instance} = await WebAssembly.instantiate(await readFile('${REL}/reactor/reactor.wasm'), wasi.getImportObject());
+assert.equal(typeof instance.exports._initialize, 'function');
+assert.equal(instance.exports._start, undefined);
+wasi.initialize(instance);
+assert.equal(instance.exports.answer(), 34);
+console.log('reactor initialized and returned 34');
+`);
+run('initialize-reactor', 'reactor', [node, ...NODE_FLAGS, 'embed.mjs'], {expectRc: 0, expect: /reactor initialized and returned 34/});
 fs.writeFileSync(libToml, libOriginal);
 run('runtime-exception-explicit', 'athrow', [cjpm, 'run', '--target', 'wasm32-wasi'], {expectRc: 1, expect: /throwing an exception/});
 run('runtime-exception-status', 'athrow', [node, ...NODE_FLAGS, `${REL}/cjpm-wasi-runner.mjs`, `${REL}/bin/main.wasm`], {expectRc: 134, expect: /throwing an exception/});
@@ -105,8 +131,11 @@ run('build-script-run', 'scripted', [cjpm, 'run', '--target', 'wasm32-wasi'], {e
 const marker = path.join(work, 'scripted', 'script-target.txt');
 const seen = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : 'MISSING';
 results.push({name: 'build-script-sees-canonical-target', rc: seen === 'wasm32-unknown-wasi' ? 0 : 1, expectRc: 0, expect: 'script-target.txt == wasm32-unknown-wasi', pass: seen === 'wasm32-unknown-wasi', tail: seen});
-run('BLOCKED-macro-consumer-needs-wasm-std.ast', 'appm', [cjpm, 'build', '-V', '--target', 'wasm32-wasi'], {expectRc: 1,
-  expect: /(?=[\s\S]*Compiling package .twice.:(?:(?!--target)[^\n])*--compile-macro)(?=[\s\S]*Compiling package .appm.:[^\n]*--target=wasm32-unknown-wasi)[\s\S]*can not find package .std\.ast./});
+const macroBuilt = fs.existsSync(path.join(wasiStd, 'std.ast.cjo'));
+run('macro-compiles-for-host', 'appm', [cjpm, 'build', '-V', '--target', 'wasm32-wasi'], {
+  expectRc: macroBuilt ? 0 : 1,
+  expect: /(?=[\s\S]*Compiling package .twice.:(?:(?!--target)[^\n])*--compile-macro)(?=[\s\S]*Compiling package .appm.:[^\n]*--target=wasm32-unknown-wasi)/,
+});
 
 fs.writeFileSync(path.join(work, 'results.json'), JSON.stringify({cjpm, home, results}, null, 2));
 const failed = results.filter(r => !r.pass);

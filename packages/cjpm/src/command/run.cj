@@ -28,7 +28,7 @@ Available options:
   --skip-build                skip compile, only run the executable product
   --run-args <value>          the arguments to pass to the executable product
   --target-dir <value>        specify target directory
-  --target <value>            run a cross-compiled product; only wasm32-wasi is supported (via Node.js node:wasi)
+  --target <value>            run a wasm32-wasi or wasm32-js product via Node.js
   --enable-features <value>   explicitly specify comma-separated list of features to be enabled
   --no-feature-deduce         disables auto-enabling of features, deduced from other options, machine properties, etc.
   -g                          enable debug version
@@ -156,7 +156,7 @@ Available options:
         match (handleCrossTarget(argMap)) {
             case Some(true) =>
                 if (!isWasmCrossCompile()) {
-                    eprintln("Error: 'cjpm run --target' supports only the wasm32-wasi target (${WASM_WASI_ALIASES}), " +
+                    eprintln("Error: 'cjpm run --target' supports wasm32-wasi and wasm32-js targets, " +
                         "got '${crossCompileTarget}'")
                     return false
                 }

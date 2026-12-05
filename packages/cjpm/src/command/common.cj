@@ -160,7 +160,7 @@ func crossCompileCheck(target: String): (Bool, Bool) {
     var matched = Regex(REGEXP_CROSS_COMPILE)
     match (matched.find(target)) {
         case Some(_) =>
-            // wasm32-wasi: one canonical spelling for cjc, the target directory and [target.*] lookup;
+            // Wasm aliases use one canonical spelling for cjc, the target directory and [target.*] lookup;
             // every other wasm triple is rejected explicitly instead of being passed through.
             if (isWasmFamilyTarget(target)) {
                 match (canonicalWasmTarget(target)) {

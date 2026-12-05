@@ -34,6 +34,8 @@ public class TomlInfo <: Serializable<TomlInfo> {
     public var crossFfi: ForeignInterfaces = ForeignInterfaces()
     public var profile: Profile = Profile()
     public var targetConfigMap: HashMap<String, TargetConfig> = HashMap<String, TargetConfig>()
+    // Normalized package-relative files selected by [target.wasm32-js].
+    public var wasmJsAssets: ArrayList<String> = ArrayList<String>()
     public var isPkgConfig: Bool = true
     public var isWorkSpaceConfig: Bool = false
     public var multiplatformConfig: ?CJMPConfigSchema = None
@@ -259,6 +261,9 @@ public class TomlInfo <: Serializable<TomlInfo> {
         this.pkg.compileOption = currentInfo.compileOption
         this.pkg.overrideCompileOption = currentInfo.overrideCompileOption
         this.pkg.linkOption = currentInfo.linkOption
+        if (isWasmJsTarget(targetName)) {
+            this.wasmJsAssets = normalizeWasmJsAssets(currentInfo.jsAssets, path) ?? return false
+        }
         return true
     }
 

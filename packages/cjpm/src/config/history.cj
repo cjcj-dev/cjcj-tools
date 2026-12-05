@@ -110,6 +110,7 @@ public class ResolveItem <: Serializable<ResolveItem> {
     public var superPkgCfg: ?SuperPackageConfig = None
     public var features: HashSet<Feature> = HashSet() // The set of features, which was specified when resolving dependencies
     public var featureDeducer: FeatureDeducer = FeatureDeducer.empty
+    public var wasmJsAssets: ArrayList<String> = ArrayList<String>()
 
     public init() {}
 
@@ -126,6 +127,7 @@ public class ResolveItem <: Serializable<ResolveItem> {
         this.srcDir = toml.pkg.srcDir.value
         this.modulePath = toml.pkg.path
         this.version = toml.pkg.version
+        this.wasmJsAssets = toml.wasmJsAssets
     }
 
     public prop isMultiplatform: Bool {
@@ -178,6 +180,7 @@ func serializeResolve(r: ResolveItem): DataModel {
         .add(field<String>("accessLevel", r.accessLevel))
         .add(field<HashSet<Feature>>("features", r.features))
         .add(field<FeatureDeducer>("deducer", r.featureDeducer))
+        .add(field<ArrayList<String>>("wasm-js-assets", r.wasmJsAssets))
     return result
 }
 
@@ -213,6 +216,7 @@ func deserializeResolve(dm: DataModel): ResolveItem {
     result.features = Array<String>.deserialize((dms.get("features") as DataModelSeq) ?? DataModelSeq())
         .map { it => Feature.fromString(it).getOrThrow() } |> collectHashSet
     result.featureDeducer = FeatureDeducer.deserialize((dms.get("deducer") as DataModelStruct) ?? DataModelStruct())
+    result.wasmJsAssets = ArrayList<String>.deserialize((dms.get("wasm-js-assets") as DataModelSeq) ?? DataModelSeq())
     return result
 }
 
@@ -309,7 +313,7 @@ public func getLdPathConfig(targetDir: String, nativeDir: String, resolve: Modul
     return ldPath
 }
 
-func getPackageRequires(binDeps: HashMap<String, BinDeps>): ArrayList<String> {
+public func getPackageRequires(binDeps: HashMap<String, BinDeps>): ArrayList<String> {
     var cjPathList: ArrayList<String> = ArrayList<String>()
     for ((_, item) in binDeps) {
         for ((_, require) in item.packageRequires) {

@@ -8,25 +8,30 @@ package cjpm.config
 
 import std.collection.*
 
-// wasm32-wasi (WASI preview1 command modules), staged subset M0.
-//
-// cjc accepts four spellings of the one supported Wasm target and reports it as
-// `wasm32-unknown-wasi`; cjpm uses that canonical spelling everywhere (target
-// directory, `[target.<triple>]` lookup, artifact naming, runner selection and
-// the `--target=` value handed to cjc). Every other wasm triple (wasm32-unknown-unknown,
-// emscripten, wasip2, wasi-threads, wasm64-*) is rejected explicitly instead of being
-// passed through as an opaque cross target.
+// Manifest lookup, build scripts, compiler invocations and output directories share the same spelling.
 public const WASM_WASI_TARGET: String = "wasm32-unknown-wasi"
+public const WASM_JS_TARGET: String = "wasm32-js"
 
 public const WASM_WASI_ALIASES: String = "wasm32-wasi, wasm32-wasip1, wasm32-unknown-wasi, wasm32-unknown-wasip1"
+public const WASM_JS_ALIASES: String = "wasm32-js, wasm32-unknown-js"
 
-// Some(canonical triple) for a supported WASI preview1 spelling, None for anything else.
 public func canonicalWasmTarget(target: String): ?String {
     if (target == "wasm32-wasi" || target == "wasm32-wasip1" || target == "wasm32-unknown-wasi" ||
         target == "wasm32-unknown-wasip1") {
         return Some(WASM_WASI_TARGET)
     }
+    if (target == "wasm32-js" || target == "wasm32-unknown-js") {
+        return Some(WASM_JS_TARGET)
+    }
     return None
+}
+
+public func isWasmWasiTarget(target: String): Bool {
+    canonicalWasmTarget(target) == Some(WASM_WASI_TARGET)
+}
+
+public func isWasmJsTarget(target: String): Bool {
+    canonicalWasmTarget(target) == Some(WASM_JS_TARGET)
 }
 
 // True for any triple whose architecture is WebAssembly, supported or not.
@@ -35,60 +40,65 @@ public func isWasmFamilyTarget(target: String): Bool {
     arch == "wasm32" || arch == "wasm64"
 }
 
-// True only for the supported (canonical or alias) wasm32-wasi target.
+// True only for a supported Wasm target.
 public func isWasmTarget(target: String): Bool {
     canonicalWasmTarget(target).isSome()
 }
 
-// True when the current cross-compile target is wasm32-wasi.
 public func isWasmCrossCompile(): Bool {
     isWasmTarget(crossCompileTarget)
 }
 
 public func unsupportedWasmTargetMessage(target: String): String {
-    "Error: the wasm target '${target}' is not supported, cjpm supports only WASI preview1 " +
-        "(${WASM_WASI_ALIASES}); wasm32-unknown-unknown, emscripten, wasip2, wasi-threads and wasm64 are not supported"
+    "Error: the wasm target '${target}' is not supported, cjpm supports WASI Preview 1 " +
+        "(${WASM_WASI_ALIASES}) and JavaScript (${WASM_JS_ALIASES})"
 }
 
-// Explicitly unsupported features of the wasm32-wasi target (M0).
 public func wasmUnsupportedFeatureMessage(feature: String): String {
-    "Error: ${feature} is not supported for the wasm32-wasi target (${WASM_WASI_TARGET})"
+    "Error: ${feature} is not supported for the ${crossCompileTarget} target"
 }
 
-// Every `[target.<spelling>]` section that names the wasm32-wasi target, canonical or alias.
-public func wasmTargetSections(targetConfigMap: HashMap<String, TargetConfig>): ArrayList<String> {
+func wasmTargetSectionsFor(targetConfigMap: HashMap<String, TargetConfig>, target: String): ArrayList<String> {
     let keys = ArrayList<String>()
     for ((targetName, _) in targetConfigMap) {
-        if (isWasmTarget(targetName)) {
+        if (canonicalWasmTarget(targetName) == Some(target)) {
             keys.add(targetName)
         }
     }
     keys
 }
 
-// `[target.wasm32-wasi]` and the other aliases name the canonical target; a single such section is
-// re-keyed so that every lookup by crossCompileTarget (always canonical) finds it. Two or more spellings
-// are left as they are and rejected by checkWasmTargetSections (no silent, map-order-dependent pick).
+public func wasmSdkLayout(target: String): String {
+    if (isWasmJsTarget(target)) { "wasm32_js_cjnative" } else { "wasm32_wasi_cjnative" }
+}
+
+// Re-key a single alias section to its canonical target. Two spellings for the same target are
+// retained and rejected by checkWasmTargetSections.
 public func canonicalizeWasmTargetKeys(targetConfigMap: HashMap<String, TargetConfig>): Unit {
-    let keys = wasmTargetSections(targetConfigMap)
-    if (keys.size != 1 || keys[0] == WASM_WASI_TARGET) {
-        return
-    }
-    if (let Some(config) <- targetConfigMap.remove(keys[0])) {
-        targetConfigMap.add(WASM_WASI_TARGET, config)
+    for (canonical in [WASM_WASI_TARGET, WASM_JS_TARGET]) {
+        let keys = wasmTargetSectionsFor(targetConfigMap, canonical)
+        if (keys.size == 1 && keys[0] != canonical) {
+            if (let Some(config) <- targetConfigMap.remove(keys[0])) {
+                targetConfigMap.add(canonical, config)
+            }
+        }
     }
 }
 
 public func checkWasmTargetSections(targetConfigMap: HashMap<String, TargetConfig>, configFilePath: String): Bool {
-    let keys = wasmTargetSections(targetConfigMap)
-    if (keys.size <= 1) {
-        return true
+    var valid = true
+    for (canonical in [WASM_WASI_TARGET, WASM_JS_TARGET]) {
+        let keys = wasmTargetSectionsFor(targetConfigMap, canonical)
+        if (keys.size <= 1) {
+            continue
+        }
+        let names = ArrayList<String>()
+        for (key in keys) {
+            names.add("[target.${key}]")
+        }
+        eprintln("Error: ${String.join(names.toArray(), delimiter: ", ")} in ${configFilePath} all configure " +
+            "${canonical}; keep exactly one of these sections")
+        valid = false
     }
-    let names = ArrayList<String>()
-    for (key in keys) {
-        names.add("[target.${key}]")
-    }
-    eprintln("Error: ${String.join(names.toArray(), delimiter: ", ")} in ${configFilePath} all configure " +
-        "${WASM_WASI_TARGET}; keep exactly one of these sections")
-    return false
+    valid
 }

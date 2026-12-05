@@ -47,16 +47,28 @@ exit(rc ?? 0);
 
 public let WASM_NODE_FLAGS: Array<String> = ["--no-warnings", "--no-turbo-fast-api-calls"]
 
-public class WasmRunner {
-    public WasmRunner(public let node: String, public let script: String) {}
+let JS_RUNNER_SOURCE: String = """
+import { pathToFileURL } from 'node:url';
+import { argv, env } from 'node:process';
+const [adapter, ...args] = argv.slice(2);
+const { default: init } = await import(pathToFileURL(adapter));
+const result = await init({ args: [adapter, ...args], env });
+if (typeof result === 'number' || typeof result === 'bigint') process.exitCode = Number(result);
+"""
 
-    // (command, arguments) that run `module` with `moduleArgs` under node:wasi.
+func wasmJsAdapterPath(module: String): String {
+    module.removeSuffix(".wasm") + ".mjs"
+}
+
+public class WasmRunner {
+    public WasmRunner(public let node: String, public let script: String, let target: String) {}
+
     // --no-turbo-fast-api-calls: on node 20/22 a V8 GC entered from the WASI fd_write fast-API callback can SIGSEGV
     // (rc 139, buffered stdout lost) once a module has grown a large linear memory; the flag keeps the runner exit contract.
     public func command(module: String, moduleArgs: Collection<String>): (String, Array<String>) {
         let args = ArrayList<String>(WASM_NODE_FLAGS)
         args.add(script)
-        args.add(module)
+        args.add(if (isWasmJsTarget(target)) { wasmJsAdapterPath(module) } else { module })
         args.add(all: moduleArgs)
         (node, args.toArray())
     }
@@ -107,29 +119,35 @@ public func resolveWasmNode(): ?String {
 
 // Resolve node and write the runner script into `scratchDir`; prints an explicit error and returns
 // None when no Node.js is available.
-public func resolveWasmRunner(scratchDir: String): ?WasmRunner {
+public func resolveWasmRunner(scratchDir: String, target: String): ?WasmRunner {
     let node = match (resolveWasmNode()) {
         case Some(n) => n
         case None =>
-            eprintln("Error: running wasm32-wasi modules needs Node.js (node:wasi): set CJPM_WASM_NODE, " +
+            eprintln("Error: running '${target}' modules needs Node.js: set CJPM_WASM_NODE, " +
                 "install the SDK node at CANGJIE_HOME/tools/bin/node, or put 'node' on PATH")
             return None
     }
-    let script = Path(scratchDir).join(WASI_RUNNER_FILE_NAME)
+    let isJs = isWasmJsTarget(target)
+    let script = Path(scratchDir).join(if (isJs) { "cjpm-js-runner.mjs" } else { WASI_RUNNER_FILE_NAME })
     try {
         if (!directoryExists(scratchDir)) {
             Directory.create(Path(scratchDir), recursive: true)
         }
-        File.writeTo(script, WASI_RUNNER_SOURCE.toArray())
+        File.writeTo(script, (if (isJs) { JS_RUNNER_SOURCE } else { WASI_RUNNER_SOURCE }).toArray())
     } catch (e: Exception) {
         eprintln("Error: cannot write the wasm runner ${script}: ${e.message}")
         return None
     }
-    return Some(WasmRunner(node, script.toString()))
+    return Some(WasmRunner(node, script.toString(), target))
 }
 
-// SDK layout probe: <CANGJIE_HOME>/modules/wasi_wasm32_cjnative/std/<module>.cjo
-public func wasmStdModulePath(module: String): ?String {
+public func wasmStdModulePath(target: String, module: String): ?String {
     let home = resolveCangjieHome() ?? return None
-    Some(Path(home).join("modules").join("wasi_wasm32_cjnative").join("std").join("${module}.cjo").toString())
+    let modules = Path(home).join("modules")
+    let layout = modules.join(wasmSdkLayout(target))
+    // Existing Preview 1 SDKs used the inverse spelling for their target directory.
+    let targetModules = if (isWasmWasiTarget(target) && !directoryExists(layout.toString())) {
+        modules.join("wasi_wasm32_cjnative")
+    } else { layout }
+    Some(targetModules.join("std").join("${module}.cjo").toString())
 }

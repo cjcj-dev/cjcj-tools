@@ -27,6 +27,7 @@ class PkgTestInfo {
         public let fqname: PackageFqName,
         public let packagePath: CJMPSource,
         public var linkOptions!: Array<String>,
+        public let modulePath!: String,
         public let outLogFile!: String = "",
         public let errLogFile!: String = ""
     ) { }
@@ -73,10 +74,12 @@ public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
         targetName = crossCompileTarget
     }
     if (testConfig.isCrossCompile && isWasmCrossCompile()) {
-        let unittestCjo = wasmStdModulePath("std.unittest") ?? ""
+        testConfig.originTargetPath = Path(testConfig.originTargetPath).join(targetName).toString()
+        let unittestCjo = wasmStdModulePath(targetName, "std.unittest") ?? ""
         if (unittestCjo.isEmpty() || !fileExists(unittestCjo)) {
-            eprintln("Error: running unit tests or benchmarks for ${crossCompileTarget} needs std.unittest built for wasm32-wasi, " +
-                "which this SDK does not provide (missing ${unittestCjo}); 'cjpm test' and 'cjpm bench' are not supported on wasm32-wasi yet")
+            let profile = if (isWasmJsTarget(targetName)) { WASM_JS_TARGET } else { "wasm32-wasi" }
+            eprintln("Error: running unit tests or benchmarks needs std.unittest built for ${profile}, " +
+                "which this SDK does not provide (missing ${unittestCjo})")
             return false
         }
     }
@@ -206,7 +209,12 @@ func startTest(testConfig: TestConfig, scriptConfig: ScriptConfig): Bool {
     testConfig.globalConfig.cLibLinkMap = cLibLinkMap.clone()
     testConfig.globalConfig.crossCLibLinkMap = crossCLibLinkMap.clone()
     testConfig.globalConfig.ldPath.add(all: ldPath)
-    testConfig.globalConfig.cjPathList.add(all: cjPathList)
+    if (testConfig.isCrossCompile && isWasmCrossCompile()) {
+        testConfig.globalConfig.cjPathList = wasmGuestImportPaths(testConfig.globalConfig.targetDir,
+            testConfig.globalConfig.nativeDir, resolve.resolves, resolve.binDeps, resolve.crossBinDeps)
+    } else {
+        testConfig.globalConfig.cjPathList.add(all: cjPathList)
+    }
 
     let (testPkgsMap, linkMap) = prepareTest(resolve, testConfig)
 
@@ -452,6 +460,8 @@ func prepareTest(res: ModuleResolve, testConfig: TestConfig): (HashMap<PackageFq
             testPkgsMap[fqname] = PkgDescTest(
                 fqname,
                 r.packagePath,
+                r.modulePath,
+                r.wasmJsAssets,
                 r.hasTestFiles,
                 r.hasProdFiles,
                 r.hasTestsInProdFiles
@@ -578,6 +588,9 @@ func getLinkList(res: ModuleResolve, fullName: String, requires: HashSet<String>
             }
             validCommand.add(all: extractOptionByString(testConfig.profile.compileOption))
             validCommand.add(all: appendLinkOption(r.linkOption))
+            if (testConfig.isCrossCompile && isWasmJsTarget(crossCompileTarget)) {
+                appendWasmJsAssetArgs(validCommand, r.wasmJsAssets)
+            }
             break
         }
         if (r.isPureTestPkg()) {
@@ -678,6 +691,10 @@ func addOptionsForSeparateCompilation(pkgInfo: PkgTestInfo, testConfig: TestConf
     }
 }
 
+func wasmTestCompilerDirectory(modulePath: String, testConfig: TestConfig): ?Path {
+    if (testConfig.isCrossCompile && isWasmJsTarget(crossCompileTarget)) { Some(Path(modulePath)) } else { None }
+}
+
 func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Bool): Bool {
     let cmdList = ArrayList<String>()
     cmdList.add(all: [])
@@ -744,7 +761,8 @@ func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Boo
         File(pkgInfo.outLogFile, OpenMode.Append),
         File(pkgInfo.errLogFile, OpenMode.ReadWrite),
         envBuilder: envBuilder,
-        originalEnv: env
+        originalEnv: env,
+        workingDirectory: wasmTestCompilerDirectory(pkgInfo.modulePath, testConfig)
     )
     code == 0
 }
@@ -838,14 +856,13 @@ func mkExecTestRunnerCommand(testConfig: TestConfig, pkgFullName: String, runner
     (output, cmdList, envBuilder)
 }
 
-// node:wasi runner for wasm32-wasi test modules; set by execAllTests.
+// Node.js runner for Wasm test modules, set by execAllTests.
 var wasmTestRunner: ?WasmRunner = None
 
 func mkExecTestPackageCommand(testConfig: TestConfig, pkgFullName: String): TestPackageExecuteCommand {
     let output = getOutput(getCanonicalPath(testConfig.globalConfig.targetDir), pkgFullName, testConfig.isCrossCompile)
     let unittestArgs = mkUnittestArgs(testConfig, includeJson: false)
     if (let Some(runner) <- wasmTestRunner) {
-        // the host test runner launches each wasm test module through node:wasi
         let (command, args) = runner.command(output, unittestArgs)
         return TestPackageExecuteCommand(command, args, HashMap<String, String>())
     }
@@ -875,6 +892,7 @@ func compileAllTests(linkMap: HashMap<PackageFqName, Array<String>>, testPkgsMap
         for ((pkgFqName, pkgDesc) in testPkgsMap) {
             if (testConfig.rebuildList.contains(pkgDesc.fqname.value) || rebuildTestPkgs(testConfig, pkgDesc.fqname) ||
                     rebuildTestSources(testConfig, pkgDesc.srcDir, pkgDesc.fqname) ||
+                    rebuildWasmJsTest(testConfig, pkgDesc) ||
                     rebuildPureTestDependencies(testConfig, pkgDesc.fqname)) {
                 finalTestPkgsMap.add(pkgDesc.fqname, pkgDesc)
             }
@@ -907,6 +925,21 @@ func rebuildTestPkgs(testConfig: TestConfig, fqname: PackageFqName): Bool {
     } catch (e: Exception) {
         return true
     }
+}
+
+func rebuildWasmJsTest(testConfig: TestConfig, pkg: PkgDescTest): Bool {
+    if (!testConfig.isCrossCompile || !isWasmJsTarget(crossCompileTarget)) {
+        return false
+    }
+    let hash = wasmJsTestFingerprint(testConfig, pkg) ?? return true
+    testConfig.incrementalCache.get(pkg.fqname.value)?.get("wasmJsFingerprint") != Some(hash)
+}
+
+func wasmJsTestFingerprint(testConfig: TestConfig, pkg: PkgDescTest): ?String {
+    let output = getOutput(testConfig.globalConfig.targetDir, pkg.fqname.value, true)
+    let product = hashWasmJsTestProduct(output) ?? return None
+    let assets = wasmAssetCacheOptions(pkg.modulePath, pkg.wasmJsAssets) |> unorderedHash
+    Some("${product}:${assets}")
 }
 
 // Every test compilation consumes its test sources, including mixed packages.
@@ -986,6 +1019,10 @@ func saveTestIncremental(testConfig: TestConfig, testPkgsMap: HashMap<PackageFqN
         }
         // Record the same test-source input consumed by incremental selection.
         pkgCache.add("testSourceHash", getTestSourceHash(pkgDesc.srcDir))
+        if (testConfig.isCrossCompile && isWasmJsTarget(crossCompileTarget) &&
+            let Some(hash) <- wasmJsTestFingerprint(testConfig, pkgDesc)) {
+            pkgCache.add("wasmJsFingerprint", hash)
+        }
         testConfig.incrementalCache.add(pkgDesc.fqname.value, pkgCache)
     }
     let cacheStr = testConfig.incrementalCache.serialize().toJson().toJsonString()
@@ -1064,6 +1101,7 @@ func parallelCompileTests(
                     pkgDesc.fqname,
                     pkgDesc.srcDir,
                     linkOptions: linkMap[pkgDesc.fqname],
+                    modulePath: pkgDesc.modulePath,
                     outLogFile: outLogFile,
                     errLogFile: errLogFile
                 )
@@ -1130,7 +1168,8 @@ class DummyTestFile {
         let pkgInfo = PkgTestInfo(
             fqname,
             pkgDesc.srcDir,
-            linkOptions: linkMap.get(fqname) ?? Array<String>()
+            linkOptions: linkMap.get(fqname) ?? Array<String>(),
+            modulePath: pkgDesc.modulePath
         )
         addOptionsForSeparateCompilation(pkgInfo, testConfig)
         cmdList.add("--test-only")
@@ -1165,7 +1204,8 @@ class DummyTestFile {
             COMPILE_TOOL,
             cmdList.toArray(),
             envBuilder: envBuilder,
-            originalEnv: env
+            originalEnv: env,
+            workingDirectory: wasmTestCompilerDirectory(pkgDesc.modulePath, testConfig)
         )
     }
 }
@@ -1261,12 +1301,12 @@ func execAllTests(testPkgsMap: HashMap<PackageFqName, PkgDescTest>, testConfig: 
         println("   Executable files at `${Path(testConfig.globalConfig.targetDir).join(UNITTEST_BIN)}`")
     }
 
-    // Cross-compiled tests are only built, except wasm32-wasi whose test modules run under node:wasi.
     if (testConfig.noRun || (testConfig.isCrossCompile && !isWasmCrossCompile())) {
         return true
     }
     if (isWasmCrossCompile()) {
-        wasmTestRunner = resolveWasmRunner(Path(testConfig.globalConfig.targetDir).join(UNITTEST_BIN).toString())
+        wasmTestRunner = resolveWasmRunner(Path(testConfig.globalConfig.targetDir).join(UNITTEST_BIN).toString(),
+            crossCompileTarget)
         if (wasmTestRunner.isNone()) {
             return false
         }
@@ -1490,6 +1530,8 @@ struct PkgDescTest {
     PkgDescTest(
         let fqname: PackageFqName,
         @DeriveExclude let srcDir: CJMPSource,
+        @DeriveExclude let modulePath: String,
+        @DeriveExclude let wasmJsAssets: ArrayList<String>,
         @DeriveExclude let hasTestFiles: Bool,
         @DeriveExclude let hasProdFiles: Bool,
         @DeriveExclude let hasTestsInProdFiles: Bool

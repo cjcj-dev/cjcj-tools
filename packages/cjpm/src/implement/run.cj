@@ -48,6 +48,10 @@ public func doRun(runConfig: RunConfig): Bool {
         return false
     }
     runConfig.filePath = getCanonicalPath(runConfig.filePath)
+    if (isWasmJsTarget(runConfig.target) && !fileExists(wasmJsAdapterPath(runConfig.filePath))) {
+        eprintln("Error: can not find the '${wasmJsAdapterPath(runConfig.filePath)}' file")
+        return false
+    }
 
     return startRun(runConfig)
 }
@@ -128,7 +132,7 @@ func startRun(runConfig: RunConfig): Bool {
     }
 
     if (!runConfig.target.isEmpty()) {
-        let runner = resolveWasmRunner(runConfig.targetPath) ?? return false
+        let runner = resolveWasmRunner(runConfig.targetPath, runConfig.target) ?? return false
         let (tool, wasmArgs) = runner.command(runConfig.filePath, args)
         exeTool = tool
         args = ArrayList<String>(wasmArgs)

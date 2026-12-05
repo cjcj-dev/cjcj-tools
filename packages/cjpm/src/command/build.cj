@@ -13,7 +13,7 @@ import cjpm.implement.*
 import cjpm.config.*
 
 let BUILD_LONG_OPTION: Array<String> = ["verbose", "coverage", "output=", "target=", "enable-features=",
-    "export-compile-commands=", "no-feature-deduce", "incremental", "target-dir=", "jobs=", "lint", "mock", "member=", "skip-script"]
+    "export-compile-commands=", "no-feature-deduce", "incremental", "target-dir=", "jobs=", "lint", "mock", "member=", "skip-script", "wasm-threads"]
 let BUILD_SHORT_OPTION: String = "Vo:gij:lm:"
 let BUILD_USAGE: String = """
 Compile a local module and all of its dependencies.
@@ -33,6 +33,7 @@ Available options:
   --no-feature-deduce           disables auto-enabling of features, deduced from other options, machine properties, etc.
   -m, --member <value>          specify a member module of the workspace
   --target <value>              generate code for the given target platform
+  --wasm-threads                pass the Wasm threads feature to the target compiler
   --target-dir <value>          specify target directory
   -o, --output <value>          specify product name when compiling an executable file
   -l, --lint                    enable cjlint code check
@@ -141,6 +142,7 @@ class BuildCommand <: Handle {
         buildConfig.isDebug = getBoolOption(argMap, "-g")
         buildConfig.isLint = getBoolOption(argMap, "-l", "--lint")
         buildConfig.mockSupported = getBoolOption(argMap, "--mock")
+        buildConfig.wasmThreads = getBoolOption(argMap, "--wasm-threads")
         buildConfig.globalConfig.isSkipScript = getBoolOption(argMap, "--skip-script")
         buildConfig.globalConfig.enabledFeatures = handleEnableFeaturesOption(argMap)
             .inspectErr { errs => for (err in errs) { eprintln("Error: ${err}") } }
