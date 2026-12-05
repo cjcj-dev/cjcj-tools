@@ -83,18 +83,18 @@ extend SemanticDocument {
     public func CompletionImportPath(marker: String, at: Int64): Option<(String, Bool)> {
         for (pkg in compiler.GetSourcePackages()) {
             for (file in pkg.files where file.filePath == snapshot.uri) {
-                var path: Option<(String, Bool)> = None
+                let paths = ArrayList<(String, Bool)>()
                 Walker(file, visitPre: Some({ node: Node =>
                     if (let Some(content) <- (node as ImportContent)) {
                         let id = content.identifier
                         if (id.Val() == marker && id.Begin().fileID != 0 &&
                             compiler.GetSourceManager().GetSource(id.Begin().fileID).PosToOffset(id.Begin()) == at) {
-                            path = Some((content.GetPrefixPath(), content.hasDoubleColon && content.prefixPaths.size == 1))
+                            paths.add((content.GetPrefixPath(), content.hasDoubleColon && content.prefixPaths.size == 1))
                         }
                     }
                     VisitAction.WALK_CHILDREN
                 }), walkExprDesugar: false).Walk()
-                return path
+                if (paths.size == 1) { return Some(paths[0]) }
             }
         }
         return None
