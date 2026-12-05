@@ -15,7 +15,7 @@ public let TEST_LONG_OPTION: Array<String> = ["filter=", "include-tags=", "exclu
     "skip-build", "target=", "target-dir=", "enable-features=", "no-feature-deduce", "coverage", "jobs=", "no-color",
     "random-seed=", "timeout-each=", "parallel=", "member=", "report-format=", "report-path=", "skip-script",
     "no-capture-output", "show-all-output", "module=", "incremental", "dry-run", "no-progress", "progress-brief",
-    "progress-entries-limit=", "show-tags"]
+    "progress-entries-limit=", "show-tags", "wasm-threads"]
 let TEST_SHORT_OPTION: String = "gVj:m:i"
 let TEST_USAGE: String = """
 Build and run unittest for all packages in current module.
@@ -37,6 +37,7 @@ Available options:
   --module <value|"value1 value2">        specify modules to test, default as current module
   -m, --member <value>                    specify a member module of the workspace
   --target <value>                        unittest for the given target platform
+  --wasm-threads                          pass the Wasm threads feature to the target compiler
   --target-dir <value>                    specify target directory
   --dry-run                               print tests without execution
   --enable-features <value>               explicitly specify comma-separated list of features to be enabled
@@ -168,6 +169,7 @@ class TestCommand <: Handle {
         }
 
         testConfig.isCrossCompile = handleCrossTarget(argMap) ?? return None
+        testConfig.wasmThreads = handleWasmThreads(argMap, testConfig.isCrossCompile) ?? return None
         testConfig.memberModule = handleMemberOption(argMap) ?? return None
         if (!testConfig.memberModule.isEmpty() && !testConfig.testModule.isEmpty()) {
             eprintln("Error: -m/--member option option conflicts with module test by '--module'")

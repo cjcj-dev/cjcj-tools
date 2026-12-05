@@ -917,6 +917,7 @@ public class TestConfig <: CommandConfig {
 
     public var noRun: Bool = false
     public var skipBuild: Bool = false
+    public var wasmThreads: Bool = false
     public var isBench: Bool = false
     public var dryRun: Bool = false
     public var filters: ?String = None
@@ -974,6 +975,7 @@ public class RunConfig {
     public var name: String = "main"
     // Canonical Wasm target of `cjpm run --target`, empty for a native run.
     public var target: String = ""
+    public var wasmThreads: Bool = false
     public var buildArgs: String = ""
     public var runArgs: String = ""
     public var enableFeatures: String = ""

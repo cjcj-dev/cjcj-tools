@@ -142,7 +142,6 @@ class BuildCommand <: Handle {
         buildConfig.isDebug = getBoolOption(argMap, "-g")
         buildConfig.isLint = getBoolOption(argMap, "-l", "--lint")
         buildConfig.mockSupported = getBoolOption(argMap, "--mock")
-        buildConfig.wasmThreads = getBoolOption(argMap, "--wasm-threads")
         buildConfig.globalConfig.isSkipScript = getBoolOption(argMap, "--skip-script")
         buildConfig.globalConfig.enabledFeatures = handleEnableFeaturesOption(argMap)
             .inspectErr { errs => for (err in errs) { eprintln("Error: ${err}") } }
@@ -159,6 +158,7 @@ class BuildCommand <: Handle {
         }
 
         buildConfig.isCrossCompile = handleCrossTarget(argMap) ?? return false
+        buildConfig.wasmThreads = handleWasmThreads(argMap, buildConfig.isCrossCompile) ?? return false
 
         if (!handleParallelSize(argMap)) {
             return false

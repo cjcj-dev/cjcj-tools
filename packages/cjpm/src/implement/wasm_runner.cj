@@ -143,11 +143,5 @@ public func resolveWasmRunner(scratchDir: String, target: String): ?WasmRunner {
 
 public func wasmStdModulePath(target: String, module: String): ?String {
     let home = resolveCangjieHome() ?? return None
-    let modules = Path(home).join("modules")
-    let layout = modules.join(wasmSdkLayout(target))
-    // Existing Preview 1 SDKs used the inverse spelling for their target directory.
-    let targetModules = if (isWasmWasiTarget(target) && !directoryExists(layout.toString())) {
-        modules.join("wasi_wasm32_cjnative")
-    } else { layout }
-    Some(targetModules.join("std").join("${module}.cjo").toString())
+    Some(Path(home).join("modules").join(wasmSdkLayout(target)).join("std").join("${module}.cjo").toString())
 }

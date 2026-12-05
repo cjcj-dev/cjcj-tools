@@ -315,6 +315,7 @@ func execPreTestArgs(testConfig: TestConfig): Bool {
     buildConfig.isDebug = testConfig.isDebug
     buildConfig.memberModule = testConfig.memberModule
     buildConfig.isCrossCompile = testConfig.isCrossCompile
+    buildConfig.wasmThreads = testConfig.wasmThreads
     buildConfig.isCov = testConfig.isCov
     buildConfig.isVerbose = testConfig.isVerbose
     buildConfig.customizedOption = testConfig.customizedOption
@@ -360,6 +361,9 @@ func generateBuildCmd(testConfig: TestConfig): String {
     }
     if (testConfig.isCrossCompile) {
         cmdList.add("--target=${crossCompileTarget}")
+    }
+    if (testConfig.wasmThreads) {
+        cmdList.add("--wasm-threads")
     }
     if (testConfig.mock == MockSupport.On) {
         cmdList.add("--mock")
@@ -722,6 +726,9 @@ func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Boo
     if (testConfig.isCrossCompile) {
         cmdList.add("--target=${crossCompileTarget}")
     }
+    if (testConfig.wasmThreads) {
+        cmdList.add("--wasm-threads")
+    }
     if (testConfig.isDebug) {
         cmdList.add("-g")
     }
@@ -892,7 +899,7 @@ func compileAllTests(linkMap: HashMap<PackageFqName, Array<String>>, testPkgsMap
         for ((pkgFqName, pkgDesc) in testPkgsMap) {
             if (testConfig.rebuildList.contains(pkgDesc.fqname.value) || rebuildTestPkgs(testConfig, pkgDesc.fqname) ||
                     rebuildTestSources(testConfig, pkgDesc.srcDir, pkgDesc.fqname) ||
-                    rebuildWasmJsTest(testConfig, pkgDesc) ||
+                    rebuildWasmTest(testConfig, pkgDesc) ||
                     rebuildPureTestDependencies(testConfig, pkgDesc.fqname)) {
                 finalTestPkgsMap.add(pkgDesc.fqname, pkgDesc)
             }
@@ -927,19 +934,33 @@ func rebuildTestPkgs(testConfig: TestConfig, fqname: PackageFqName): Bool {
     }
 }
 
-func rebuildWasmJsTest(testConfig: TestConfig, pkg: PkgDescTest): Bool {
-    if (!testConfig.isCrossCompile || !isWasmJsTarget(crossCompileTarget)) {
+func rebuildWasmTest(testConfig: TestConfig, pkg: PkgDescTest): Bool {
+    if (!testConfig.isCrossCompile || !isWasmCrossCompile()) {
         return false
     }
+    let cache = testConfig.incrementalCache.get(pkg.fqname.value)
+    if (cache?.get("wasmThreads") != Some(testConfig.wasmThreads.toString())) {
+        return true
+    }
+    if (!isWasmJsTarget(crossCompileTarget)) {
+        return false
+    }
+    for (dependency in dependencyMap.get(pkg.fqname.value) ?? HashSet<String>()) {
+        if (testConfig.rebuildList.contains(dependency)) {
+            return true
+        }
+    }
     let hash = wasmJsTestFingerprint(testConfig, pkg) ?? return true
-    testConfig.incrementalCache.get(pkg.fqname.value)?.get("wasmJsFingerprint") != Some(hash)
+    cache?.get("wasmJsFingerprint") != Some(hash)
 }
 
 func wasmJsTestFingerprint(testConfig: TestConfig, pkg: PkgDescTest): ?String {
     let output = getOutput(testConfig.globalConfig.targetDir, pkg.fqname.value, true)
     let product = hashWasmJsTestProduct(output) ?? return None
-    let assets = wasmAssetCacheOptions(pkg.modulePath, pkg.wasmJsAssets) |> unorderedHash
-    Some("${product}:${assets}")
+    let assets = wasmAssetCacheOptions(pkg.modulePath, pkg.wasmJsAssets)
+    let dependencies = dependencyMap.get(pkg.fqname.value) ?? HashSet<String>()
+    assets.add(all: wasmDependencyAssetCacheOptions(dependencies, testConfig.packageDepMap))
+    Some("${product}:${unorderedHash(assets)}")
 }
 
 // Every test compilation consumes its test sources, including mixed packages.
@@ -1019,6 +1040,9 @@ func saveTestIncremental(testConfig: TestConfig, testPkgsMap: HashMap<PackageFqN
         }
         // Record the same test-source input consumed by incremental selection.
         pkgCache.add("testSourceHash", getTestSourceHash(pkgDesc.srcDir))
+        if (testConfig.isCrossCompile && isWasmCrossCompile()) {
+            pkgCache.add("wasmThreads", testConfig.wasmThreads.toString())
+        }
         if (testConfig.isCrossCompile && isWasmJsTarget(crossCompileTarget) &&
             let Some(hash) <- wasmJsTestFingerprint(testConfig, pkgDesc)) {
             pkgCache.add("wasmJsFingerprint", hash)
@@ -1190,6 +1214,9 @@ class DummyTestFile {
 
         if (testConfig.isCrossCompile) {
             cmdList.add("--target=${crossCompileTarget}")
+        }
+        if (testConfig.wasmThreads) {
+            cmdList.add("--wasm-threads")
         }
 
         let envBuilder = EnvironmentBuilder()

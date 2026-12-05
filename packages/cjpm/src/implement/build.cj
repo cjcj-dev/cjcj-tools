@@ -543,9 +543,20 @@ func wasmAssetCacheOptions(modulePath: String, assets: ArrayList<String>): Array
     for (asset in assets) {
         let path = Path(modulePath).join(asset)
         let contentHash = hashWasmFile(path)?.toString() ?? "missing"
-        res.add("cjpm-wasm-js-asset:${asset}:${contentHash}")
+        res.add("cjpm-wasm-js-asset:${modulePath.size}:${modulePath}${asset.size}:${asset}:${contentHash}")
     }
     res
+}
+
+func wasmDependencyAssetCacheOptions(dependencies: Iterable<String>,
+    packages: HashMap<String, ResolveItem>): ArrayList<String> {
+    let options = ArrayList<String>()
+    for (name in dependencies) {
+        if (let Some(pkg) <- packages.get(name) && !pkg.isMacroPackage) {
+            options.add(all: wasmAssetCacheOptions(pkg.modulePath, pkg.wasmJsAssets))
+        }
+    }
+    options
 }
 
 func appendImportPaths(compileTask: CompileTask, buildConfig: BuildConfig): ArrayList<String> {

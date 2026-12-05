@@ -137,6 +137,15 @@ func handleCrossTarget(argMap: HashMap<String, String>): Option<Bool> {
     return Some(crossCompileFlag)
 }
 
+func handleWasmThreads(argMap: HashMap<String, String>, isCrossCompile: Bool): ?Bool {
+    let enabled = getBoolOption(argMap, "--wasm-threads")
+    if (enabled && (!isCrossCompile || !isWasmCrossCompile())) {
+        eprintln("Error: '--wasm-threads' requires a Wasm target (wasm32-wasi or wasm32-js)")
+        return None
+    }
+    Some(enabled)
+}
+
 func crossCompileCheck(target: String): (Bool, Bool) {
     if (target.size == 0) {
         eprintln("Error: the cross-compile target can't be empty")

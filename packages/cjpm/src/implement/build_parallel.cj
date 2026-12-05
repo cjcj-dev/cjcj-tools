@@ -344,7 +344,7 @@ private func registerCompileTasks(
 
     for (compileTask in compileTasksData) {
         registerReadSourceTask(engine, compileTask)
-        registerReadCompilerOptionsTask(engine, compileTask, wasmSdkInputs)
+        registerReadCompilerOptionsTask(engine, compileTask, buildConfig, wasmSdkInputs)
 
         let taskDeps = if (!buildConfig.isCompilePipelineParallel && compileTask.requiresOnlyTypeInfo) {
             let mappedDepTasks = ArrayList<TaskId>()
@@ -470,7 +470,7 @@ private func registerReadSourceTask(engine: IncrementalEngine, compileTask: Comp
 
 // Create task which stores the hash code of compiler options, which are not affecting the stored location of the binary
 private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileTask: CompileTask,
-    wasmSdkInputs: Array<String>): Unit {
+    buildConfig: BuildConfig, wasmSdkInputs: Array<String>): Unit {
     let id = TaskId.ReadCompilerOptions(compileTask.id.toString())
 
     if (engine.taskContext.taskStorage.contains(id)) {
@@ -487,6 +487,11 @@ private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileT
             res.add(compileTask.modulePath)
             res.add(compileTask.packageVersion)
             res.add(all: wasmAssetCacheOptions(compileTask.modulePath, compileTask.wasmJsAssets))
+        }
+        if (isWasmJsTarget(compileTask.target) && (compileTask.outputType == Exe || compileTask.outputType == Dynamic)) {
+            // Assets from linked archives can change while their .cjo files stay identical.
+            let assets = wasmDependencyAssetCacheOptions(getDepSet(compileTask, buildConfig), buildConfig.resolveItemMap)
+            res.add("cjpm-wasm-js-dependency-assets:${unorderedHash(assets)}")
         }
         CompilerOptions.fromArgs(res)
     }
@@ -699,8 +704,12 @@ private enum ArtifactCheckKind <: ToString & Serializable<ArtifactCheckKind> {
 
 func hashWasmFile(path: Path): ?Hash {
     try {
+        let file = FileInfo(canonicalize(path))
+        if (!file.isRegular()) {
+            return None
+        }
         var hasher = DefaultHasher()
-        for (byte in File.readFrom(path)) {
+        for (byte in File.readFrom(file.path)) {
             hasher.write(byte)
         }
         hasher.finish()
@@ -717,39 +726,57 @@ private func getWasmSdkCacheOptions(target: String): Array<String> {
     let layout = wasmSdkLayout(target)
     for (base in ["modules", "lib", "runtime/lib"]) {
         let dir = home.join(base).join(layout)
-        if (directoryExists(dir.toString())) {
-            inputs.add("${dir}:${wasmSdkFileStamps(dir)}")
+        if (let Some(stamp) <- wasmSdkFileStamps(dir)) {
+            inputs.add("${dir}:${stamp}")
         }
     }
     let templates = home.join("templates/wasm")
-    if (isWasmJsTarget(target) && directoryExists(templates.toString())) {
-        inputs.add("${templates}:${hashWasmArtifactTree(templates)}")
+    if (isWasmJsTarget(target) && let Some(hash) <- hashWasmArtifactTree(templates, ignoreUnreadable: true)) {
+        inputs.add("${templates}:${hash}")
     }
     return inputs.toArray()
 }
 
-private func wasmSdkFileStamps(dir: Path): Hash {
-    Directory.readFrom(dir).iterator().map { item =>
-        let entry = FileInfo(canonicalize(item.path))
-        let stamp = if (item.isDirectory() && !item.isSymbolicLink()) {
-            wasmSdkFileStamps(entry.path)
-        } else {
-            "${entry.path}:${entry.size}:${entry.lastModificationTime.hashCode()}".hashCode()
+private func wasmSdkFileStamps(dir: Path): ?Hash {
+    try {
+        let stamps = ArrayList<String>()
+        for (item in Directory.readFrom(dir)) {
+            let stamp = try {
+                if (item.isDirectory() && !item.isSymbolicLink()) {
+                    wasmSdkFileStamps(item.path)?.toString() ?? "unreadable"
+                } else {
+                    let entry = FileInfo(canonicalize(item.path))
+                    "${entry.path}:${entry.size}:${entry.lastModificationTime.hashCode()}"
+                }
+            } catch (_: Exception) {
+                "unreadable"
+            }
+            stamps.add("${item.name.size}:${item.name}:${stamp}")
         }
-        "${item.name}:${stamp}"
-    } |> unorderedHash
+        Some(stamps |> unorderedHash)
+    } catch (_: Exception) {
+        None
+    }
 }
 
-private func hashWasmArtifactTree(path: Path): Hash {
-    let items = Directory.readFrom(path)
-    items.iterator().map { item =>
-        let hash = if (item.isDirectory() && !item.isSymbolicLink()) {
-            hashWasmArtifactTree(item.path)
-        } else {
-            hashWasmFile(item.path).getOrThrow()
+private func hashWasmArtifactTree(path: Path, ignoreUnreadable!: Bool = false): ?Hash {
+    try {
+        let hashes = ArrayList<String>()
+        for (item in Directory.readFrom(path)) {
+            let hash = if (item.isDirectory() && !item.isSymbolicLink()) {
+                hashWasmArtifactTree(item.path, ignoreUnreadable: ignoreUnreadable)
+            } else {
+                hashWasmFile(item.path)
+            }
+            if (hash.isNone() && !ignoreUnreadable) {
+                return None
+            }
+            hashes.add("${item.name.size}:${item.name}:${hash?.toString() ?? "unreadable"}")
         }
-        "${item.name.size}:${item.name}:${hash}"
-    } |> unorderedHash
+        Some(hashes |> unorderedHash)
+    } catch (_: Exception) {
+        None
+    }
 }
 
 func hashWasmJsTestProduct(module: String): ?Hash {
@@ -802,7 +829,7 @@ extend Artifact <: SerializableIncData<Artifact> {
             case CheckContents => hashWasmFile(Path(path))
             case CheckOptionalTree =>
                 try {
-                    if (exists(path)) { hashWasmArtifactTree(Path(path)) } else { 0 }
+                    if (exists(path)) { hashWasmArtifactTree(Path(path)) } else { Some(0) }
                 } catch (_: Exception) {
                     None
                 }

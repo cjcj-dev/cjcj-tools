@@ -12,7 +12,7 @@ import cjpm.config.*
 
 let RUN_SHORT_OPTION: String = "gV"
 let RUN_LONG_OPTION: Array<String> = ["verbose", "skip-build", "name=", "build-args=", "run-args=", "target-dir=", "target=",
-    "skip-script", "enable-features=", "no-feature-deduce"]
+    "skip-script", "enable-features=", "no-feature-deduce", "wasm-threads"]
 
 class RunCommand <: Handle {
     private let RUN_USAGE: String = """
@@ -29,6 +29,7 @@ Available options:
   --run-args <value>          the arguments to pass to the executable product
   --target-dir <value>        specify target directory
   --target <value>            run a wasm32-wasi or wasm32-js product via Node.js
+  --wasm-threads              pass the Wasm threads feature to the target compiler
   --enable-features <value>   explicitly specify comma-separated list of features to be enabled
   --no-feature-deduce         disables auto-enabling of features, deduced from other options, machine properties, etc.
   -g                          enable debug version
@@ -153,16 +154,15 @@ Available options:
             return false
         }
 
-        match (handleCrossTarget(argMap)) {
-            case Some(true) =>
-                if (!isWasmCrossCompile()) {
-                    eprintln("Error: 'cjpm run --target' supports wasm32-wasi and wasm32-js targets, " +
-                        "got '${crossCompileTarget}'")
-                    return false
-                }
-                runConfig.target = crossCompileTarget
-            case Some(false) => ()
-            case None => return false
+        let isCrossCompile = handleCrossTarget(argMap) ?? return false
+        runConfig.wasmThreads = handleWasmThreads(argMap, isCrossCompile) ?? return false
+        if (isCrossCompile) {
+            if (!isWasmCrossCompile()) {
+                eprintln("Error: 'cjpm run --target' supports wasm32-wasi and wasm32-js targets, " +
+                    "got '${crossCompileTarget}'")
+                return false
+            }
+            runConfig.target = crossCompileTarget
         }
 
         if (!execPreRun(runConfig)) {
@@ -202,6 +202,9 @@ func execPreRun(runConfig: RunConfig): Bool {
     }
     if (!runConfig.target.isEmpty()) {
         buildOption.add("--target=${runConfig.target}")
+    }
+    if (runConfig.wasmThreads) {
+        buildOption.add("--wasm-threads")
     }
     if (runConfig.globalConfig.isSkipScript) {
         buildOption.add("--skip-script")
