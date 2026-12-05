@@ -247,21 +247,23 @@ func isCombinedEntryConfigured(dm: DepModel): Bool {
 }
 
 func validateCombinedEntry(dm: DepModel): Bool {
-    var entryValid = true
     if (!COMMON_INFO.inWorkspace) {
-        if (!isValidCombinedEntry(dm, dm.globalConfig.rootName)) {
-            reportInvalidCombinedEntry(dm, dm.globalConfig.rootName)
-            entryValid = false
+        let rootName = dm.globalConfig.rootName
+        if (isValidCombinedEntry(dm, rootName)) {
+            return true
         }
-    } else {
-        for (memberPath in COMMON_INFO.currentMembers) {
-            let canonicalMemberPath = getCanonicalPath(memberPath)
-            for ((moduleName, finalDep) in dm.depAnalysisEngine.finalDepMap) {
-                if (getCanonicalPath(finalDep.tomlInfo.pkg.path) == canonicalMemberPath &&
-                    !isValidCombinedEntry(dm, moduleName)) {
-                    reportInvalidCombinedEntry(dm, moduleName)
-                    entryValid = false
-                }
+        reportInvalidCombinedEntry(dm, rootName)
+        return false
+    }
+
+    var entryValid = true
+    for (memberPath in COMMON_INFO.currentMembers) {
+        let canonicalMemberPath = getCanonicalPath(memberPath)
+        for ((moduleName, finalDep) in dm.depAnalysisEngine.finalDepMap) {
+            if (getCanonicalPath(finalDep.tomlInfo.pkg.path) == canonicalMemberPath &&
+                !isValidCombinedEntry(dm, moduleName)) {
+                reportInvalidCombinedEntry(dm, moduleName)
+                entryValid = false
             }
         }
     }
