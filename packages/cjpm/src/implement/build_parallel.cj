@@ -2011,7 +2011,8 @@ private func callCompiler(compileTask: CompileTask, args: ArrayList<String>, env
 
     try {
         let workDir: ?Path = if (isWasmJsTarget(compileTask.target)) { Some(Path(compileTask.modulePath)) } else { None }
-        if (let Some(returnCode) <- execAndToFile(COMPILE_TOOL, args, outFile, errFile,
+        let (compilerTool, compilerArgs) = cjcCompileCommand(args)
+        if (let Some(returnCode) <- execAndToFile(compilerTool, compilerArgs, outFile, errFile,
             envBuilder: envBuilder, originalEnv: env, workingDirectory: workDir)) {
             execCmdFlag = (returnCode == 0)
             if (execCmdFlag) {

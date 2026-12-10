@@ -610,6 +610,7 @@ public enum OutputType <: Serializable<OutputType> & ToString {
 public class CjpmState {
     private var __cjcInfo: ?CjcInfo = None
     private var __cjcPath: ?String = None
+    private let __cjcPathMutex: Mutex = Mutex()
     private var __isExperimental: ?Bool = None
 
     init() {}
@@ -628,12 +629,14 @@ public class CjpmState {
 
     public prop cjcPath: String {
         get() {
-            match (__cjcPath) {
-                case None =>
-                    let info = initCjcPath()
-                    __cjcPath = info
-                    info
-                case Some(info) => info
+            synchronized(__cjcPathMutex) {
+                match (__cjcPath) {
+                    case None =>
+                        let info = initCjcPath()
+                        __cjcPath = info
+                        info
+                    case Some(info) => info
+                }
             }
         }
     }
@@ -676,8 +679,14 @@ public class CjpmState {
     }
 
     private static func initCjcPath(): String {
-        let (success, output, _) = execWithOutput(WHICH, ArrayList<String>(["cjc"]))
+        let (success, output, _) = execWithOutput(WHICH, ArrayList<String>([COMPILE_TOOL]))
         if (success) {
+            for (line in output.split("\n", removeEmpty: true)) {
+                let candidate = line.trimAscii()
+                if (!candidate.isEmpty()) {
+                    return candidate
+                }
+            }
             return output.trimAscii()
         }
         throw CliFailError(output)

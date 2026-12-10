@@ -485,7 +485,8 @@ func makeScriptExe(scriptConfig: ScriptConfig, buildConfig: BuildConfig): Bool {
     }
 
     let (envs, args) = getCompileArgs(scriptConfig, buildConfig) ?? return false
-    let (flag, outInfo, errInfo) = execWithOutput(COMPILE_TOOL, args, envMap: envs, spawnForScript: true)
+    let (compilerTool, compilerArgs) = cjcCompileCommand(args)
+    let (flag, outInfo, errInfo) = execWithOutput(compilerTool, compilerArgs, envMap: envs, spawnForScript: true)
 
     if (!outInfo.isEmpty()) {
         println(outInfo)

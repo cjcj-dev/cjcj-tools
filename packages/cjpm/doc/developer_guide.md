@@ -129,6 +129,22 @@ The build process is as follows:
 > - When using the `build.py` script, specify the `rpath` path with the `--set-rpath RPATH` parameter.
 > - In `cangjie SDK`, the `runtime` dynamic library directory is located under `$CANGJIE_HOME/runtime/lib`, divided into subdirectories by platform. Use the corresponding platform's library directory for `rpath` configuration.
 
+### Compiler launcher
+
+Set `CANGJIE_COMPILER_LAUNCHER=sccache` to run Cangjie compilations started by
+cjpm through sccache. A non-empty `CJPM_CJC_WRAPPER` takes precedence over
+`CANGJIE_COMPILER_LAUNCHER`. cjpm trims leading and trailing whitespace from
+each setting and uses the next setting when the result is empty.
+
+Use a launcher executable name or path. To pass arguments to the launcher,
+separate the executable and each argument with semicolons, for example
+`/path/to/launcher;--flag;argument with spaces`. Spaces and backslashes inside
+each entry are literal, including in an executable path such as
+`C:\Program Files\sccache\sccache.exe`. cjpm appends the resolved compiler path
+and compiler arguments after the launcher prefix. Version queries and
+dependency scans invoke the compiler directly. The compilation database
+continues to record the compiler path and its arguments.
+
 ### Additional Build Options
 
 The `build` function of `build.py` provides the following additional options:

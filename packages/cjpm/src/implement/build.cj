@@ -431,6 +431,38 @@ func prepareBuild(buildConfig: BuildConfig, curResolveData: ModuleResolve): Unit
     return
 }
 
+func parseLauncherPrefix(raw: String): Array<String> {
+    let parts = ArrayList<String>()
+    for (entry in raw.trimAscii().split(";", removeEmpty: true)) {
+        if (!entry.trimAscii().isEmpty()) {
+            parts.add(entry)
+        }
+    }
+    return parts.toArray()
+}
+
+// Resolve the argv prefix only at compile call sites. Spaces within a list entry
+// are literal, so a Windows executable path can be passed without shell quoting.
+func cjcCompileCommand(args: ArrayList<String>): (String, ArrayList<String>) {
+    let wrapper = parseLauncherPrefix(getVariable("CJPM_CJC_WRAPPER") ?? "")
+    let prefix = if (wrapper.isEmpty()) {
+        parseLauncherPrefix(getVariable("CANGJIE_COMPILER_LAUNCHER") ?? "")
+    } else {
+        wrapper
+    }
+    if (prefix.isEmpty()) {
+        return (COMPILE_TOOL, args)
+    }
+
+    let wrappedArgs = ArrayList<String>()
+    for (i in 1..prefix.size) {
+        wrappedArgs.add(prefix[i])
+    }
+    wrappedArgs.add(state.cjcPath)
+    wrappedArgs.add(all: args)
+    return (prefix[0], wrappedArgs)
+}
+
 // Call cjc to compile.
 func startBuild(buildConfig: BuildConfig, res: ModuleResolve): Bool {
     var flag: Bool = true

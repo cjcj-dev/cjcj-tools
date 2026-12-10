@@ -762,9 +762,10 @@ func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Boo
         }
     }
 
+    let (compilerTool, compilerArgs) = cjcCompileCommand(cmdList)
     let code = execAndToFile(
-        COMPILE_TOOL,
-        cmdList,
+        compilerTool,
+        compilerArgs,
         File(pkgInfo.outLogFile, OpenMode.Append),
         File(pkgInfo.errLogFile, OpenMode.ReadWrite),
         envBuilder: envBuilder,
@@ -1227,9 +1228,10 @@ class DummyTestFile {
             println("Compiling dummy test file: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}")
         }
 
+        let (compilerTool, compilerArgs) = cjcCompileCommand(cmdList)
         return execAndToTerminal(
-            COMPILE_TOOL,
-            cmdList.toArray(),
+            compilerTool,
+            compilerArgs.toArray(),
             envBuilder: envBuilder,
             originalEnv: env,
             workingDirectory: wasmTestCompilerDirectory(pkgDesc.modulePath, testConfig)
@@ -1272,9 +1274,10 @@ main() { testRunnerEntryMain() }"""
             println("Compiling test runner: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}")
         }
 
+        let (compilerTool, compilerArgs) = cjcCompileCommand(cmdList)
         return execAndToTerminal(
-            COMPILE_TOOL,
-            cmdList.toArray(),
+            compilerTool,
+            compilerArgs.toArray(),
             envBuilder: envBuilder,
             originalEnv: env
         )
