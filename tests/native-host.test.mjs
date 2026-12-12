@@ -50,12 +50,13 @@ function fixture(t, platform, arch, success = '') {
     FIXTURE_RECORD:at('capture'), FIXTURE_SUCCESS:success, MINGW_PATH:at('mingw'), CC:at('fixture-cc')};
   delete env.LD_LIBRARY_PATH;
   delete env.DYLD_LIBRARY_PATH;
+  delete env.CMAKE_C_COMPILER_LAUNCHER;
   function tool(name, phase, args, rc) {
     run(process.execPath, ['build.mjs', phase, '--tool', name, '--build-root', at('build'),
       ...(phase === 'install'?['--prefix', at('prefix')]:[]), '--', ...args], {env}, rc);
   }
   const calls = () => fs.readFileSync(at('capture'),'utf8').trim().split('\n').map(line => JSON.parse(line));
-  return {at, write, tool, calls};
+  return {at, write, tool, calls, env};
 }
 
 for (const [platform, arch, hostTriple, tuple, key] of hosts) {
@@ -161,6 +162,31 @@ test('cjprof Linux arm64 passes the host runtime to both compilers', t => {
   assert.deepEqual(records.map(row=>path.basename(row.file)), ['cjc','cjc','fixture-cc']);
   for (const row of records) assert.equal(row.LD_LIBRARY_PATH,[runtime,at('sdk/tools/lib')].join(':'));
   assert.ok(records[2].args.includes('-L'+runtime));
+});
+
+test('cjprof uses the C compiler launcher only to compile the JNI bootstrap', t => {
+  const {at, tool, calls, env} = fixture(t, 'linux', 'arm64', 'cjc,fixture-launcher');
+  env.CMAKE_C_COMPILER_LAUNCHER = at('fixture-launcher');
+  tool('cjprof','build',['--sdk',at('sdk'),'--jni-home',at('jdk'),'--runtime-header',at('Cangjie.h')],73);
+
+  const build = at('build/cjprof');
+  const source = path.join(root,'packages/cjprof/native/jni-bootstrap.c');
+  const object = path.join(build,'jni-bootstrap.o');
+  const records = calls();
+  assert.deepEqual(records.map(row => row.file), [
+    at('sdk/bin/cjc'), at('sdk/bin/cjc'), at('fixture-launcher'), at('fixture-cc'),
+  ]);
+  const [, , compile, link] = records;
+  assert.deepEqual(compile.args, [
+    at('fixture-cc'), '-std=c11', '-D_GNU_SOURCE', '-fPIC', '-Wall', '-Wextra', '-Werror',
+    '-I'+at('jdk/include'), '-I'+at('jdk/include/linux'), '-include', at('Cangjie.h'),
+    '-c', source, '-o', object,
+  ]);
+  assert.deepEqual(link.args, [
+    '-shared', object, '-L'+build, '-Wl,--no-as-needed', '-lcjprof-cangjie',
+    '-L'+at('sdk/runtime/lib/linux_aarch64_cjnative'), '-lcangjie-runtime', '-ldl',
+    '-Wl,-rpath,$ORIGIN', '-o', path.join(build,'libcjprof-jni.so'),
+  ]);
 });
 
 test('cjtrace install consumes the normalized Windows SDK directory', t => {

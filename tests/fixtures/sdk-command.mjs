@@ -10,6 +10,6 @@ if (process.env.FIXTURE_SUCCESS === 'cjpm') {
   const out = path.join(args[args.indexOf('--target-dir')+1], 'release/bin/main');
   fs.mkdirSync(path.dirname(out), {recursive:true});
   fs.writeFileSync(out, 'fixture executable');
-} else if (!(process.env.FIXTURE_SUCCESS === 'cjc' && path.basename(file) === 'cjc')) {
+} else if (!process.env.FIXTURE_SUCCESS.split(',').includes(path.basename(file))) {
   process.exitCode = 73;
 }

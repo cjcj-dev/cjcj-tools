@@ -11,7 +11,7 @@ if (process.argv[1] !== probe) {
   Object.defineProperty(process, 'arch', {value: process.env.FIXTURE_ARCH});
   for (const name of ['spawn', 'spawnSync']) {
     const original = cp[name];
-    cp[name] = (file, args, options) => /^(?:cjc|cjpm|fixture-cc)(?:\.exe)?$/.test(path.basename(file))
+    cp[name] = (file, args, options) => /^(?:cjc|cjpm|fixture-cc|fixture-launcher)(?:\.exe)?$/.test(path.basename(file))
       ? original(process.execPath, [probe, file, ...args], options)
       : original(file, args, options);
   }

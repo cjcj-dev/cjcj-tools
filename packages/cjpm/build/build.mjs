@@ -66,7 +66,7 @@ try {
    }else if(darwin){links.push('-lc++','-ldl','-lpthread');}
    else {links.push('-lstdc++','-lgcc_s','-ldl','-lpthread');extra.push('--link-options=-z noexecstack -z relro -z now -s');}
    const binary=windows?'cjpm.exe':'cjpm';
-   run([cjc,...common,'--import-path',stdx,...links,...extra,'-p',path.join(root,'src'),'--output-dir',out,'-o',binary]);
+   run([cjc,...common,'--import-path',stdx,...links,...extra,'-p',path.join(root,'src'),'-O2','--output-dir',out,'-o',binary]);
    copy(path.join(out,binary),path.join(dist,binary));copy(path.join(root,'config/cangjie-repo.toml'),path.join(dist,'cangjie-repo.toml'));
  }else throw Error('unknown command '+command);
 }catch(error){console.error(error.stack);process.exitCode=1;}
