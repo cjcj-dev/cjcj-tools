@@ -218,6 +218,13 @@ func installedHlePath(relative: String): String {
     return canonicalize(Path(getCommand())).parent.parent.join(relative).toString()
 }
 
+// SDKs install the parser in tools/dtsparser. Standalone builds stage it under share/hle.
+func installedDtsparserPath(relative: String): String {
+    let official = installedHlePath("dtsparser/" + relative)
+    let legacy = installedHlePath("share/hle/dtsparser/" + relative)
+    return if (!exists(official) && exists(legacy)) { legacy } else { official }
+}
+
 func parseCommandLine(pa: ParsedArguments): Unit {
     let currentPath = getHomeDirectory().toString()
 
@@ -226,8 +233,8 @@ func parseCommandLine(pa: ParsedArguments): Unit {
     if (!cla.outDir.endsWith("/")) {
         cla.outDir += "/"
     }
-    cla.jsASTPath = (pa.options.get("j") ?? installedHlePath("share/hle/dtsparser/analysis.js")) //  ArkTS文件分析器路径
-    cla.bindingsPath = (pa.options.get("b") ?? installedHlePath("share/hle/dtsparser/node_modules/.bin/" + if (OS == OS_WINDOWS) { "cjbind.exe" } else { "cjbind" }))
+    cla.jsASTPath = (pa.options.get("j") ?? installedDtsparserPath("analysis.js")) //  ArkTS文件分析器路径
+    cla.bindingsPath = (pa.options.get("b") ?? installedDtsparserPath("node_modules/.bin/" + if (OS == OS_WINDOWS) { "cjbind.exe" } else { "cjbind" }))
     cla.cjModuleName = (pa.options.get("module-name") ?? "")
     cla.is3rd = pa.options.contains("lib")
     cla.autoDect = pa.options.contains("no-detect-include-path")
@@ -235,10 +242,10 @@ func parseCommandLine(pa: ParsedArguments): Unit {
     cla.clangArgs = (pa.options.get("clang-args") ?? "")
 
     @When[cjc_version < "0.59.4"]
-    let pathName = pa.options.get("r") ?? installedHlePath("share/hle/dtsparser/node_modules/typescript")
+    let pathName = pa.options.get("r") ?? installedDtsparserPath("node_modules/typescript")
 
     @When[cjc_version >= "0.59.4"]
-    let pathName = Path(pa.options.get("r") ?? installedHlePath("share/hle/dtsparser/node_modules/typescript")).normalize().toString()
+    let pathName = Path(pa.options.get("r") ?? installedDtsparserPath("node_modules/typescript")).normalize().toString()
 
     cla.tsPath = pathName
 

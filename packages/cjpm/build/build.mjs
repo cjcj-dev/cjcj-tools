@@ -50,7 +50,7 @@ try {
    fs.mkdirSync(out,{recursive:true});fs.mkdirSync(dist,{recursive:true});
    const cjc=path.join(sdk,'bin',process.platform==='win32'?'cjc.exe':'cjc');
    const common=['-j'+jobs,'--trimpath='+build,'--import-path',path.join(build,'bin')];
-   if(o['build-type']==='debug')common.push('-g');
+   common.push(o['build-type']==='debug'?'-g':'-O2');
    if(target==='windows-x86_64')common.push('--target=x86_64-windows-gnu');
    if(ohos){const arch=target.slice(5);common.push('--target='+arch+'-linux-ohos','--toolchain='+path.join(sdk,'lib','linux_ohos_'+arch+'_cjnative'));}
    const packages=['toml','util','config','watcher','implement','command'];
@@ -66,7 +66,7 @@ try {
    }else if(darwin){links.push('-lc++','-ldl','-lpthread');}
    else {links.push('-lstdc++','-lgcc_s','-ldl','-lpthread');extra.push('--link-options=-z noexecstack -z relro -z now -s');}
    const binary=windows?'cjpm.exe':'cjpm';
-   run([cjc,...common,'--import-path',stdx,...links,...extra,'-p',path.join(root,'src'),'-O2','--output-dir',out,'-o',binary]);
+   run([cjc,...common,'--import-path',stdx,...links,...extra,'-p',path.join(root,'src'),'--output-dir',out,'-o',binary]);
    copy(path.join(out,binary),path.join(dist,binary));copy(path.join(root,'config/cangjie-repo.toml'),path.join(dist,'cangjie-repo.toml'));
  }else throw Error('unknown command '+command);
 }catch(error){console.error(error.stack);process.exitCode=1;}

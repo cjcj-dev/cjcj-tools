@@ -41,7 +41,9 @@ export function frontendCxxLibraries(platform = process.platform, mingw = proces
   if (platform === 'darwin') return ['-lc++'];
   if (platform !== 'win32') return ['-lstdc++'];
   if (!mingw) throw Error('MINGW_PATH is required for the selected Windows C++ runtime');
-  return ['-L'+path.join(mingw,'x86_64-w64-mingw32/lib'),'-lc++','-lunwind'];
+  // The SDK's static archives precede user -L paths. Match LLVM's DLL runtime explicitly.
+  const lib = path.join(mingw, 'x86_64-w64-mingw32/lib');
+  return ['-L'+lib, path.join(lib, 'libc++.dll.a'), path.join(lib, 'libunwind.dll.a')];
 }
 
 // CJPM passes compile-option tokens as cjc argv. Keep the response reference

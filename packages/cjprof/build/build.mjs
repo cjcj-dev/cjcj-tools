@@ -42,7 +42,19 @@ if (action==='build') {
     path.join(root,'native','jni-bootstrap.c'),'-L'+build,'-Wl,--no-as-needed','-lcjprof-cangjie',
     '-L'+path.join(sdk,'runtime','lib',tuple),'-lcangjie-runtime','-ldl',
     '-Wl,-rpath,$ORIGIN','-o',path.join(build,'libcjprof-jni.so')];
-  run(bootstrap);
+  const launcher = process.env.CMAKE_C_COMPILER_LAUNCHER;
+  if (launcher) {
+    // Both platform commands put the linker inputs after the C source.
+    const source = path.join(root, 'native', 'jni-bootstrap.c');
+    const sourceIndex = bootstrap.indexOf(source);
+    if (sourceIndex < 1) throw Error('missing cjprof JNI bootstrap source');
+    const [cc, ...compileFlags] = bootstrap.slice(0, sourceIndex);
+    const object = path.join(build, 'jni-bootstrap.o');
+    run([launcher, cc, ...compileFlags.filter(flag => flag !== '-shared'), '-c', source, '-o', object]);
+    run([cc, '-shared', object, ...bootstrap.slice(sourceIndex + 1)]);
+  } else {
+    run(bootstrap);
+  }
   const lombok=option('--lombok-jar',process.env.CJPROF_LOMBOK_JAR);
   if (!lombok || !fs.existsSync(lombok)) throw Error('Java API build requires --lombok-jar selected-lombok.jar');
   const javaSources=[];

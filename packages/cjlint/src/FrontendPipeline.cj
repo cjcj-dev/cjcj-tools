@@ -64,6 +64,16 @@ private func compileMacroPackages(compiler: CompilerInstance, applicationRoot: S
     }
 }
 
+private func resolveAnalysisRoot(options: Options): String {
+    if (!options.modules.isEmpty()) { return options.modules }
+    if (let Some(home) <- getVariable("CANGJIE_HOME")) {
+        if (!home.isEmpty() && exists(FileUtil.JoinPath(home, "modules"))) { return home }
+    }
+    // Standalone installs contain modules directly. SDKs place cjlint under tools/bin.
+    if (exists(FileUtil.JoinPath(options.applicationRoot, "modules"))) { return options.applicationRoot }
+    return FileUtil.GetDirPath(options.applicationRoot)
+}
+
 func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: ArrayList<String>,
     findings: ArrayList<Finding>, controls: DiagnosticControls): Bool {
     let invocation = CompilerInvocation()
@@ -74,10 +84,14 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
     for (path in paths) { arguments.add(path) }
     if (!invocation.ParseArgs(arguments)) { fail("Frontend rejected compiler arguments") }
     let configuration = invocation.globalOptions
-    configuration.executablePath = executable
     // Keep the frontend's standard and third-party modules on the same SDK.
-    let analysisRoot = if (options.modules.isEmpty()) { options.applicationRoot } else { options.modules }
+    let analysisRoot = resolveAnalysisRoot(options)
     configuration.cangjieHome = analysisRoot
+    @When[os == "Windows"]
+    let sdkCompiler = FileUtil.JoinPath(FileUtil.JoinPath(analysisRoot, "bin"), "cjc.exe")
+    @When[os != "Windows"]
+    let sdkCompiler = FileUtil.JoinPath(FileUtil.JoinPath(analysisRoot, "bin"), "cjc")
+    configuration.executablePath = if (exists(sdkCompiler)) { sdkCompiler } else { executable }
     configuration.compilePackage = true
     configuration.moduleSrcPath = options.source
     configuration.implicitPrelude = true

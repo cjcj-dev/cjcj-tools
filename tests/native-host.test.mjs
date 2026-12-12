@@ -94,7 +94,9 @@ for (const [platform, arch, hostTriple, tuple, key] of hosts) {
 
 for (const [platform, arch, , tuple, key] of hosts.filter(h => h[1]==='x64')) {
   const cxx = mingw => platform==='darwin'?['-lc++']:platform==='linux'?['-lstdc++']:
-    ['-L'+path.join(mingw,'x86_64-w64-mingw32/lib'),'-lc++','-lunwind'];
+    ['-L'+path.join(mingw,'x86_64-w64-mingw32/lib'),
+      path.join(mingw,'x86_64-w64-mingw32/lib/libc++.dll.a'),
+      path.join(mingw,'x86_64-w64-mingw32/lib/libunwind.dll.a')];
   test('frontend C++ runtime '+platform, () => {
     assert.deepEqual(frontendCxxLibraries(platform,'selected mingw'), cxx('selected mingw'));
     if (platform==='win32') assert.throws(()=>frontendCxxLibraries(platform,''),/MINGW_PATH/);
