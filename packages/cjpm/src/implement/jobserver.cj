@@ -192,7 +192,7 @@ class Jobserver {
 
 @When[os == "Linux" || os == "macOS" || os == "iOS"]
 func createJobserver(maxJobs: Int64): ?Jobserver {
-    if ((getVariable("CJPM_JOBSERVER") ?? "") != "1") {
+    if ((getVariable("CJPM_JOBSERVER") ?? "") == "0") {
         return None
     }
     let tokenCount = if (maxJobs > 1) { maxJobs - 1 } else { 0 }
