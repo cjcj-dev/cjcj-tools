@@ -51,6 +51,10 @@ try{
  check('real-build-exit',()=>{assert.equal(p.status,0);assert.equal(p.signal,null);assert.equal(p.error,undefined);});
  const facts=traceFacts(fs.readFileSync(trace,'utf8'));fs.writeFileSync(work+'/publication.json',JSON.stringify(facts,null,2));
  check('real-compiler-executed',()=>assert(facts.compilers.length>0));
+ check('stable-compiler-arguments',()=>{
+  assert(facts.compilers.some(c=>c.call.includes('"--output-type=obj"')));
+  assert(facts.compilers.every(c=>!c.call.includes('"--experimental"')));
+ });
  const logs=fs.readFileSync(work+'/build.stdout','utf8')+fs.readFileSync(work+'/build.stderr','utf8');
  if(mode==='normal'){
   check('real-monitor-registered',()=>assert.match(logs,/id=monitor~monitorcase\.leaf\|/));

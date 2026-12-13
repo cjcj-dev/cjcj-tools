@@ -6,11 +6,17 @@
 
 package cjpm.implement
 
+import std.collection.ArrayList
 import std.unittest.*
 import std.unittest.testmacro.*
 import stdx.serialization.serialization.DataModel
 import cjpm.config.*
 import cjpm.toml.*
+
+@When[os == "Linux"]
+private const PIPELINE_DEFAULT = true
+@When[os != "Linux"]
+private const PIPELINE_DEFAULT = false
 
 private func buildProfileToml(text: String): TomlInfo {
     TomlInfo.deserialize(DataModel.fromToml(Decoder(text.toArray()).decode()))
@@ -19,13 +25,24 @@ private func buildProfileToml(text: String): TomlInfo {
 @Test
 func pipelineDefaultsOnWithoutExperimentalProfile(): Unit {
     let config = BuildConfig()
-    @Assert(config.isCompilePipelineParallel)
-    @Assert(Profile().build.compilePipelineParallel)
+    @Assert(config.isCompilePipelineParallel, PIPELINE_DEFAULT)
+    @Assert(Profile().build.compilePipelineParallel, PIPELINE_DEFAULT)
     let toml = buildProfileToml("[package]\nname = \"demo\"\n")
     @Assert(!toml.profile.isExperimental)
-    @Assert(toml.profile.build.compilePipelineParallel)
+    @Assert(toml.profile.build.compilePipelineParallel, PIPELINE_DEFAULT)
     configureCompilePipelineParallel(config, toml)
-    @Assert(config.isCompilePipelineParallel, supportCompilePipelineParallel())
+    @Assert(config.isCompilePipelineParallel, PIPELINE_DEFAULT && supportCompilePipelineParallel(targetConfigName))
+}
+
+@Test
+func pipelineRequiresBooleanOptIn(): Unit {
+    let config = BuildConfig()
+    let enabled = buildProfileToml("[profile.build]\ncompile-pipeline-parallel = true\n")
+    @Assert(enabled.profile.build.compilePipelineParallel)
+    configureCompilePipelineParallel(config, enabled)
+    @Assert(config.isCompilePipelineParallel, supportCompilePipelineParallel(targetConfigName))
+    let invalid = buildProfileToml("[profile.build]\ncompile-pipeline-parallel = \"false\"\n")
+    @Assert(!invalid.profile.build.compilePipelineParallel)
 }
 
 @Test
@@ -56,18 +73,34 @@ func ltoDisablesPipeline(): Unit {
 }
 
 @Test
-func wasmBuildsUseRegularCompilation(): Unit {
+func unsupportedTargetsUseRegularCompilationEvenWithOptIn(): Unit {
     let before = crossCompileTarget
     try {
         let config = BuildConfig()
         config.isCrossCompile = true
-        for (target in [WASM_WASI_TARGET, WASM_JS_TARGET]) {
+        let toml = buildProfileToml("[profile.build]\ncompile-pipeline-parallel = true\n")
+        for (target in [WASM_WASI_TARGET, WASM_JS_TARGET, "aarch64-apple-ios17.0", "aarch64-linux-ohos",
+            "aarch64-linux-android29"]) {
             crossCompileTarget = target
-            configureCompilePipelineParallel(config, TomlInfo())
+            configureCompilePipelineParallel(config, toml)
             @Assert(!config.isCompilePipelineParallel)
         }
     } finally {
         crossCompileTarget = before
+    }
+}
+
+@Test
+func onlyCjcJobOptionsOverrideProfileJobs(): Unit {
+    for (option in ["-j", "-j12", "-j=12", "--jobs", "--jobs=12"]) {
+        let args = ArrayList<String>([option])
+        specifyCjcJobs(args, Specific(3))
+        @Assert(args.toArray(), [option])
+    }
+    for (option in ["-json", "-jfoo", "-j=", "-j1x", "--jobs=", "--jobs=x"]) {
+        let args = ArrayList<String>([option])
+        specifyCjcJobs(args, Specific(3))
+        @Assert(args.toArray(), ["-j3", option])
     }
 }
 

@@ -266,9 +266,9 @@ func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptD
 }
 
 func configureCompilePipelineParallel(buildConfig: BuildConfig, tomlInfo: TomlInfo): Unit {
+    let target = if (buildConfig.isCrossCompile) { crossCompileTarget } else { targetConfigName }
     buildConfig.isCompilePipelineParallel = tomlInfo.profile.build.compilePipelineParallel &&
-        supportCompilePipelineParallel() && !resolveLtoCombineBuildMode(buildConfig).usesLto &&
-        !(buildConfig.isCrossCompile && isWasmCrossCompile())
+        supportCompilePipelineParallel(target) && !resolveLtoCombineBuildMode(buildConfig).usesLto
 }
 
 func getResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: Bool,
@@ -611,8 +611,7 @@ func appendImportPaths(compileTask: CompileTask, buildConfig: BuildConfig): Arra
 
 func appendCommandOptions(compileTask: CompileTask): ArrayList<String> {
     let res = ArrayList<String>()
-    // CJC requires --experimental for both producing and linking split object files.
-    if (state.isExperimental || compileTask.outputType == Obj || compileTask.prevStageObj.isSome()) {
+    if (state.isExperimental) {
         res.add("--experimental")
     }
     if (compileTask.isCrossCompile) {
@@ -682,7 +681,7 @@ func getOutput(compileTask: CompileTask): Option<String> {
 
 func getTypeCommand(compileTask: CompileTask): ArrayList<String> {
     let res = ArrayList<String>()
-    if (compileTask.isAnalysisCompilePerformance) {
+    if (compileTask.shouldProfileCompilation) {
         res.add("--profile-compile-time")
         res.add("--profile-compile-memory")
     }
@@ -1120,7 +1119,10 @@ func topoSort(stdDeps: StdDeps): ArrayList<String> {
 }
 
 @When[(os != "iOS") && (env != "ohos") && (env != "android")]
-func supportCompilePipelineParallel(): Bool { true }
+func supportCompilePipelineParallel(target: String): Bool {
+    !target.startsWith("wasm") && !target.contains("-ios") &&
+        !target.contains("-ohos") && !target.contains("-android")
+}
 
 @When[(os == "iOS") || (env == "ohos") || (env == "android")]
-func supportCompilePipelineParallel(): Bool { false }
+func supportCompilePipelineParallel(_: String): Bool { false }

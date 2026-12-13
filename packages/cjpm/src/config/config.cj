@@ -876,7 +876,7 @@ public class BuildConfig <: CommandConfig {
     public let compileCommandsMutex = Mutex()
     public var globalConfig: GlobalConfig = GlobalConfig()
 
-    public var isCompilePipelineParallel: Bool = true
+    public var isCompilePipelineParallel: Bool = DEFAULT_COMPILE_PIPELINE_PARALLEL
     public var isIncremental: Bool = false
     public var isRebuild: Bool = false
     public var isLint: Bool = false

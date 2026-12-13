@@ -13,6 +13,7 @@ import std.deriving.Derive
 import std.env.getVariable
 import std.env.getVariables
 import std.fs.*
+import std.regex.Regex
 import std.sync.*
 import std.time.*
 
@@ -120,6 +121,10 @@ public struct CompileTask {
         public let modulePath!: String = "",
         public let packageVersion!: String = ""
     ) { }
+
+    prop shouldProfileCompilation: Bool {
+        get() { isAnalysisCompilePerformance && prevStageObj.isNone() }
+    }
 
     public func copy(
         id!: ?TaskId = None,
@@ -288,13 +293,13 @@ private func createCompileTasksFromResolves(
 ): (ArrayList<CompileTask>, HashSet<TaskId>) {
     // The `--output-type` for `exe` files is set to `staticlib` when compiling it via `cjpm test`
     // So the output type has to be a part of task identifier
-    let productOutputTypes = HashMap<String, HashMap<String, OutputType>>()
+    let productTasks = HashMap<String, HashMap<String, TaskId>>()
     module.resolves.iterator().fold((ArrayList<CompileTask>(), HashSet<TaskId>())) { acc, r: ResolveItem =>
         if (!r.hasProdFiles) {
             return acc
         }
         let (compileTasksData, typeInfoOnlyDeps) = acc
-        let compileTasks = createPackageCompileTasks(r, buildConfig, productOutputTypes)
+        let compileTasks = createPackageCompileTasks(r, buildConfig, productTasks)
         for (compileTask in compileTasks) {
             for (depTaskId in compileTask.requireTasks
                 where compileTask.requiresOnlyTypeInfo && depTaskId.hasTypeInfo 
@@ -1259,7 +1264,7 @@ private class IncrementalEngine {
 
 // Returns an array of compiler calls, which are required to compile a package
 func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
-    productOutputTypes: HashMap<String, HashMap<String, OutputType>>): ArrayList<CompileTask> {
+    productTasks: HashMap<String, HashMap<String, TaskId>>): ArrayList<CompileTask> {
     // Common to all tasks, but needs to be embedded in CompileTask struct
     let isDebug = buildConfig.isDebug
     let isCov = buildConfig.isCov
@@ -1296,9 +1301,9 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
         } else { targetConfigName }
         let isWasm = isWasmTarget(target)
         let pipelineParallel = buildConfig.isCompilePipelineParallel && !isWasm
-        let targetProducts = productOutputTypes.get(target) ?? HashMap<String, OutputType>()
-        productOutputTypes.add(target, targetProducts)
-        let hostProducts = productOutputTypes.get(targetConfigName) ?? HashMap<String, OutputType>()
+        let targetProducts = productTasks.get(target) ?? HashMap<String, TaskId>()
+        productTasks.add(target, targetProducts)
+        let hostProducts = productTasks.get(targetConfigName) ?? HashMap<String, TaskId>()
 
         let compileOption = if (isNativeForCross) {
             r.nativeCompileOption
@@ -1369,43 +1374,22 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
                     result
                 } |> collectArray
 
-            // Requires is not only the compilation tasks. It's the names of all dependencies
-            // We need to leave only packages we're creating compilation tasks for
-
-            var requireTasks = HashSet<TaskId>()
+            // Use the producer registered for this target after output coercion and splitting.
+            let requireTasks = HashSet<TaskId>()
+            let linkRequireTasks = HashSet<TaskId>()
             for (name in requireTasksIterable) {
                 let isMacroName = buildConfig.packageList.isMacro(name)
-                let waitTarget = if (isMacroName) { 
-                    targetConfigName
-                } else { target }
                 let depProducts = if (isMacroName) { hostProducts } else { targetProducts }
-                let depOutputType = depProducts.get(name) ?? continue
-                let depSourceSetDir = productSuffixes.get(name) ?? ""
-                
-                let isSplittableDep = !isMultiplatform &&
-                    !combineFlags.isLto &&
-                    pipelineParallel &&
-                    !isMacroName &&
-                    (buildConfig.packageList.isDyLib(name) || buildConfig.packageList.isExe(name))
-
-                let depTask = if (requiresOnlyTypeInfo) {
-                    if (pipelineParallel && !isMacroName) {
-                        TaskId.Monitor(name, waitTarget, isDebug, mockSupported, depSourceSetDir)
-                    } else {
-                        if (isSplittableDep) {
-                            TaskId.Compile(name, waitTarget, isDebug, mockSupported, OutputType.Obj, depSourceSetDir)
-                        } else {
-                            TaskId.Compile(name, waitTarget, isDebug, mockSupported, depOutputType, depSourceSetDir)
-                        }
-                    }
+                let producer = depProducts.get(name) ?? continue
+                if (requiresOnlyTypeInfo && pipelineParallel && !isMacroName) {
+                    let suffix = productSuffixes.get(name) ?? ""
+                    requireTasks.add(TaskId.Monitor(name, target, isDebug, mockSupported, suffix))
                 } else {
-                    if (isSplittableDep) {
-                        TaskId.Link(name, target, isDebug, mockSupported, depOutputType, depSourceSetDir)
-                    } else {
-                        TaskId.Compile(name, waitTarget, isDebug, mockSupported, depOutputType, depSourceSetDir)
-                    }
+                    requireTasks.add(producer)
                 }
-                requireTasks.add(depTask)
+                if (isSplittable && !isMacroName && !buildConfig.packageList.isTest(name)) {
+                    linkRequireTasks.add(producer)
+                }
             }
             requireTasks.add(TaskId.ReadPackageSource(fullName, sourceSetDir))
 
@@ -1471,32 +1455,13 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
             if (isSplittable) {
                 let taskId = TaskId.Link(fullName, target, isDebug, mockSupported, outputType, sourceSetDir)
                 let prevStageObj = Path(task.targetPath).join(getOutput(task).getOrThrow()).toString()
-                var linkRequireTasks = HashSet<TaskId>()
-                for (name in requireTasksIterable where targetProducts.contains(name)) {
-                    let isMacroName = buildConfig.packageList.isMacro(name)
-                    let depOutputType = targetProducts[name]
-                    let depSourceSetDir = productSuffixes.get(name) ?? ""
-                    let isSplittableDep = !isMultiplatform &&
-                        !combineFlags.isLto &&
-                        pipelineParallel &&
-                        !isMacroName &&
-                        (buildConfig.packageList.isDyLib(name) || buildConfig.packageList.isExe(name))
-
-                    if (!isMacroName && !buildConfig.packageList.isTest(name)) {
-                        let depTask = if (isSplittableDep) {
-                            TaskId.Link(name, target, isDebug, mockSupported, depOutputType, depSourceSetDir)
-                        } else {
-                            TaskId.Compile(name, target, isDebug, mockSupported, depOutputType, depSourceSetDir)
-                        }
-                        linkRequireTasks.add(depTask)
-                    }
-                }
                 linkRequireTasks.add(task.id)
                 let (outLogFile, errLogFile) = getLogFile(logPath, taskId)
                 let linkTask = task.copy(
                     id: taskId,
                     outputType: outputType,
                     requireTasks: linkRequireTasks,
+                    requiresOnlyTypeInfo: false,
                     outLogFile: outLogFile,
                     errLogFile: errLogFile,
                     prevStageObj: prevStageObj,
@@ -1506,7 +1471,7 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
             }
 
             if (product) {
-                targetProducts.add(fullName, outputType)
+                targetProducts.add(fullName, compileTasks[compileTasks.size - 1].id)
             }
 
             compileTasks
@@ -1657,9 +1622,9 @@ private class Rebuilder {
     }
 
     private func runTask(task: ErasedTask, id: TaskId): TaskResult {
-        barrier.wait()
-
+        var notified = false
         try {
+            barrier.wait()
             deleteLog(task.logFiles)
             let depsResult = waitForDependencies(id)
 
@@ -1674,6 +1639,7 @@ private class Rebuilder {
                     case Rebuild | Cached => MonitorNotification.FoundCjoFile
                 }
                 channel.add((notification, "completion"))
+                notified = true
             }
 
             logger.log(task.logFiles)
@@ -1681,6 +1647,9 @@ private class Rebuilder {
 
             result
         } finally {
+            if (!notified && let Some(channel) <- monitorChannels.get(id)) {
+                channel.add((MonitorNotification.Failed, "completion"))
+            }
             logger.release()
         }
     }
@@ -1988,7 +1957,7 @@ private func callCompiler(compileTask: CompileTask, args: ArrayList<String>, env
         writeFile(compileTask.outLogFile, verbose, Append)
     }
 
-    if (compileTask.isAnalysisCompilePerformance) {
+    if (compileTask.shouldProfileCompilation) {
         addStartTime(compileTask.fullName, commandStr)
     }
 
@@ -2009,7 +1978,7 @@ private func callCompiler(compileTask: CompileTask, args: ArrayList<String>, env
             envBuilder: envBuilder, originalEnv: env, workingDirectory: workDir)) {
             execCmdFlag = (returnCode == 0)
             if (execCmdFlag) {
-                if (buildConfig.globalConfig.isAnalysisCompilePerformance) {
+                if (compileTask.shouldProfileCompilation) {
                     moveCjcProfToCjpmDir(compileTask, buildConfig.globalConfig.compilePerformanceTargetDir)
                 }
             } else {
@@ -2026,7 +1995,7 @@ private func callCompiler(compileTask: CompileTask, args: ArrayList<String>, env
     outFile.close()
     errFile.close()
 
-    if (buildConfig.globalConfig.isAnalysisCompilePerformance) {
+    if (compileTask.shouldProfileCompilation) {
         addEndTime(compileTask.fullName)
     }
     return execCmdFlag
@@ -2142,10 +2111,12 @@ private func addEndTime(fullName: String): Unit {
 }
 
 // COMPILER PARALLELIZATION
-private func specifyCjcJobs(args: ArrayList<String>, cjcParallelConfig: CjcParallelConfig): Unit {
+private let cjcJobsOption = Regex("^(-j(=?[0-9]+)?|--jobs(=[0-9]+)?)$")
+
+func specifyCjcJobs(args: ArrayList<String>, cjcParallelConfig: CjcParallelConfig): Unit {
     if (let Specific(jobs) <- cjcParallelConfig) {
         for (arg in args) {
-            if (arg.startsWith("-j") || arg == "--jobs" || arg.startsWith("--jobs=")) {
+            if (cjcJobsOption.matches(arg)) {
                 return
             }
         }

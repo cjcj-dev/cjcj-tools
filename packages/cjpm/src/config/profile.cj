@@ -25,6 +25,12 @@ const K_BYTE: Float64 = 1024.0
 let PAGE_SIZE: Float64 = getOSPageSize() // unit: Byte
 public const COMPILE_PERFORMANCE_DIR = "performance_analysis"
 
+// Linux retains short-lived CJO publications in the inotify queue.
+@When[os == "Linux"]
+const DEFAULT_COMPILE_PIPELINE_PARALLEL = true
+@When[os != "Linux"]
+const DEFAULT_COMPILE_PIPELINE_PARALLEL = false
+
 public class Profile <: Serializable<Profile> {
     public var build: BuildProfile = BuildProfile()
     public var test: TestProfile = TestProfile(JsonObject())
@@ -65,7 +71,7 @@ public class BuildProfile <: Serializable<BuildProfile> {
     public var analysisCompilePerformance: Bool = false
     public var combined: HashMap<String, OutputType> = HashMap<String, OutputType>()
     public var cjcJobs: ?Int64 = None
-    public var compilePipelineParallel: Bool = true
+    public var compilePipelineParallel: Bool = DEFAULT_COMPILE_PIPELINE_PARALLEL
 
     // Serialize of toml is useless.
     public func serialize(): DataModel {
@@ -86,8 +92,10 @@ public class BuildProfile <: Serializable<BuildProfile> {
             DataModelBool(false))
         result.combined = HashMap<String, OutputType>.deserialize((dms.get("combined") as DataModelStruct) ??
             DataModelStruct())
-        if (let Some(value) <- (dms.get("compile-pipeline-parallel") as DataModelBool)) {
-            result.compilePipelineParallel = value.getValue()
+        result.compilePipelineParallel = match (dms.get("compile-pipeline-parallel")) {
+            case _: DataModelNull => DEFAULT_COMPILE_PIPELINE_PARALLEL
+            case value: DataModelBool => value.getValue()
+            case _ => false
         }
         return result
     }
@@ -651,9 +659,6 @@ public func getCoreCompilerMemInfo(): Float64 {
     try {
         let entries = Directory.readFrom(Path("/proc"))
         for (entry in entries) {
-            if (!entry.isDirectory()) {
-                continue
-            }
             let dirName = entry.path.fileName
             // Only check numeric directories (PID directories)
             if (Int64.tryParse(dirName) == None) {
@@ -678,6 +683,8 @@ public func getCoreCompilerMemInfo(): Float64 {
                     }
                 }
             } catch (e: Exception) {
+                // A short-lived compiler or linker may exit between enumeration and sampling.
+                if (!exists(entry.path)) { continue }
                 eprintln("Warning: failed to read /proc/${dirName}: ${e}")
                 continue
             }
