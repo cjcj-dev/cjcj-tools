@@ -7,13 +7,16 @@
 package cjpm.implement
 
 import std.collection.HashMap
-import std.env.{getTempDirectory, getVariables, removeVariable, setVariable}
-import std.fs.{Directory, remove}
+import std.env.{getVariables, removeVariable, setVariable}
 import std.unittest.*
 import std.unittest.testmacro.*
 import cjpm.config.EnvironmentBuilder
 
-@When[(os == "Linux" || os == "macOS" || os == "iOS") && env != "ohos" && env != "android"]
+@When[os == "Windows"]
+private let jobserverAuthPrefix = "cjpm_jobserver_"
+@When[os != "Windows"]
+private let jobserverAuthPrefix = "fifo:"
+
 private func withJobserverEnvironment(run: () -> Unit): Unit {
     let names = ["CJPM_JOBSERVER", "CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"]
     let previous = HashMap<String, String>(getVariables())
@@ -31,7 +34,6 @@ private func withJobserverEnvironment(run: () -> Unit): Unit {
     }
 }
 
-@When[(os == "Linux" || os == "macOS" || os == "iOS") && env != "ohos" && env != "android"]
 @Test
 func jobserverDefaultsOnUnlessDisabled(): Unit {
     withJobserverEnvironment { =>
@@ -39,17 +41,21 @@ func jobserverDefaultsOnUnlessDisabled(): Unit {
             let server = createJobserver(jobs).getOrThrow()
             try {
                 let permit = server.acquire()
-                if (jobs == 2) {
-                    // Keep the implicit slot held while borrowing and returning the FIFO byte.
-                    server.acquire().release()
-                    server.acquire().release()
-                }
+                let extra = server.tryAcquire()
+                @Expect(extra.isSome(), jobs == 2)
+                @Expect(server.tryAcquire().isNone())
+                extra?.release()
+                extra?.release()
+                let again = server.tryAcquire()
+                @Expect(again.isSome(), jobs == 2)
+                @Expect(server.tryAcquire().isNone())
+                again?.release()
                 permit.release()
                 let builder = EnvironmentBuilder()
                 configureJobserverEnvironment(builder)
                 let env = builder.finish(getVariables())
                 let flags = server.authFlags()
-                @Expect(flags.startsWith("--jobserver-auth=fifo:"))
+                @Expect(flags.startsWith("--jobserver-auth=" + jobserverAuthPrefix))
                 @Expect(flags.endsWith(" -j${jobs}"))
                 @Expect(env["CJPM_JOBSERVER"], "1")
                 for (name in ["CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"]) {
@@ -66,35 +72,82 @@ func jobserverDefaultsOnUnlessDisabled(): Unit {
     }
 }
 
-@When[(os == "Linux" || os == "macOS" || os == "iOS") && env != "ohos" && env != "android"]
+@Test
+func windowsJobserverAuth(): Unit {
+    for (name in ["gmake_semaphore_123", "Local\\cargo-42", "Global\\make,worker", "123"]) {
+        @Expect(isWindowsSemaphoreAuth(name))
+    }
+    for (auth in ["", "-2,-2", "-name", "3,-1", "3,4", "0,0", "fifo:", "fifo:/tmp/jobs", "a b", "a\0b"]) {
+        @Expect(!isWindowsSemaphoreAuth(auth))
+    }
+    @Expect(findJobserverAuth("-j8").isNone())
+    @Expect(findJobserverAuth("--jobserver-auth=make --jobserver-fds=-2,-2").getOrThrow(), "-2,-2")
+    @Expect(findJobserverAuth("--jobserver-fds=3,4\t--jobserver-auth=make").getOrThrow(), "make")
+    @Expect(findJobserverAuth("--jobserver-auth=make --jobserver-auth=").getOrThrow(), "")
+}
+
 @Test
 func jobserverPreservesOuterFlags(): Unit {
     withJobserverEnvironment { =>
-        let dir = Directory.createTemp(getTempDirectory())
-        try {
-            let fifo = dir.join("outer.fifo").toString()
-            try (path = unsafe { LibC.mallocCString(fifo) }.asResource()) {
-                let status = unsafe { mkfifo(path.value, 0x180u32) }
-                @Assert(status, 0)
-            }
-            let flags = "s -j --jobserver-fds=-2,-2\t--jobserver-auth=fifo:${fifo}"
-            for (name in ["CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"]) {
-                setVariable(name, flags)
-                let nested = createJobserver(2)
-                if (let Some(server) <- nested) { finishJobserver(server) }
-                @Assert(nested.isNone())
-                let builder = EnvironmentBuilder()
-                configureJobserverEnvironment(builder)
-                let env = builder.finish(getVariables())
-                @Expect(env[name], flags)
-                @Expect(!env.contains("CJPM_JOBSERVER"))
-                removeVariable(name)
-            }
-            setVariable("MAKEFLAGS", flags + " --jobserver-auth=-2,-2")
+        let auth = jobserverAuthPrefix + "outer"
+        let flags = "s -j --jobserver-fds=-2,-2\t--jobserver-auth=${auth}"
+        for (name in ["CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"]) {
+            setVariable(name, flags)
+            let nested = createJobserver(2)
+            if (let Some(server) <- nested) { finishJobserver(server) }
+            @Assert(nested.isNone())
+            let builder = EnvironmentBuilder()
+            configureJobserverEnvironment(builder)
+            let env = builder.finish(getVariables())
+            @Expect(env[name], flags)
+            @Expect(!env.contains("CJPM_JOBSERVER"))
+            removeVariable(name)
+        }
+        setVariable("MAKEFLAGS", flags)
+        setVariable("CARGO_MAKEFLAGS", "-j8")
+        @Expect(createJobserver(2).isNone())
+        for (overrideFlag in ["--jobserver-auth=-2,-2", "--jobserver-fds=-2,-2", "--jobserver-auth="]) {
+            setVariable("CARGO_MAKEFLAGS", flags + " " + overrideFlag)
             let local = createJobserver(2).getOrThrow()
             finishJobserver(local)
-        } finally {
-            remove(dir, recursive: true)
+        }
+    }
+}
+
+@Test
+func outerDescriptorPairIsPosixOnly(): Unit {
+    withJobserverEnvironment { =>
+        setVariable("MAKEFLAGS", "--jobserver-fds=3,4")
+        let local = createJobserver(2)
+        if (let Some(server) <- local) { finishJobserver(server) }
+        @Expect(local.isNone(), jobserverAuthPrefix == "fifo:")
+    }
+}
+
+@When[os == "Windows"]
+@Test
+func jobserverRetriesSemaphoreCollision(): Unit {
+    withJobserverEnvironment { =>
+        let pid = unsafe { GetCurrentProcessId() }
+        let name = "cjpm_jobserver_${pid}_${jobserverSequence.load()}"
+        try (cName = unsafe { LibC.mallocCString(name) }.asResource()) {
+            let existing = unsafe { CreateSemaphoreA(CPointer<Unit>(), 0, 1, cName.value) }
+            @Assert(!existing.isNull())
+            try {
+                let server = createJobserver(2).getOrThrow()
+                try {
+                    @Expect(findJobserverAuth(server.authFlags()).getOrThrow() != name)
+                    let first = server.acquire()
+                    let extra = server.tryAcquire()
+                    @Expect(extra.isSome())
+                    extra?.release()
+                    first.release()
+                } finally {
+                    finishJobserver(server)
+                }
+            } finally {
+                let _ = unsafe { CloseHandle(existing) }
+            }
         }
     }
 }
