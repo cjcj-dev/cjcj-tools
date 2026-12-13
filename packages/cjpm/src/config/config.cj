@@ -41,7 +41,6 @@ public const INCREMENTAL_CACHE: String = "incremental-cache.json"
 public const WORKSPACE_NAME: String = "cjpm-workspace"
 public const DEP_INCREMENTAL_CACHE: String = ".dep-cache"
 public var maxParallelSize: Int64 = getCpus()
-public let CUR_PARALLEL_SIZE: AtomicInt64 = AtomicInt64(0)
 public var crossCompileTarget: String = ""
 public var targetConfigName: String = ""
 
@@ -867,7 +866,6 @@ public struct PackageList {
 
 public enum CjcParallelConfig {
     | Default
-    | Heuristic
     | Specific(Int64)
 }
 

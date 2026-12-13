@@ -108,20 +108,12 @@ public func doBuild(tomlInfo: TomlInfo, buildConfig: BuildConfig, isScriptDep!: 
 func checkBuildConfiguration(tomlInfo: TomlInfo, buildConfig: BuildConfig): Bool {
     // check cjc-jobs
     if (let Some(cjcJobs) <- tomlInfo.profile.build.cjcJobs) {
-        if (tomlInfo.profile.build.heuristic) {
-            eprintln("Error: cannot configure both 'profile.build.cjc-jobs' and " +
-                "'profile.build.enable-heuristic-parallelism' at the same time " +
-                "in '${Path(buildConfig.globalConfig.modulePath).join(CONFIG_FILE_NAME).toString()}'")
-            return false
-        }
         if ((cjcJobs <= 0) || (cjcJobs > MAX_CJC_JOBS)) {
             eprintln("Error: field 'profile.build.cjc-jobs' requires a positive integer argument in (0, ${MAX_CJC_JOBS}] " +
                 "in '${Path(buildConfig.globalConfig.modulePath).join(CONFIG_FILE_NAME).toString()}'")
             return false
         }
         buildConfig.cjcJobs = CjcParallelConfig.Specific(cjcJobs)
-    } else if (tomlInfo.profile.build.heuristic) {
-        buildConfig.cjcJobs = CjcParallelConfig.Heuristic
     }
 
     return true

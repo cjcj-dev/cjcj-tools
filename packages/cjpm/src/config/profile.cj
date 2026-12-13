@@ -65,7 +65,6 @@ public class BuildProfile <: Serializable<BuildProfile> {
     public var analysisCompilePerformance: Bool = false
     public var combined: HashMap<String, OutputType> = HashMap<String, OutputType>()
     public var cjcJobs: ?Int64 = None
-    public var heuristic: Bool = false
     public var compilePipelineParallel: Bool = true
 
     // Serialize of toml is useless.
@@ -80,7 +79,6 @@ public class BuildProfile <: Serializable<BuildProfile> {
         }
         var result = BuildProfile()
         result.cjcJobs = Option<Int64>.deserialize(dms.get("cjc-jobs"))
-        result.heuristic = Bool.deserialize((dms.get("enable-heuristic-parallelism") as DataModelBool) ?? DataModelBool(false))
         result.ltoValue = String.deserialize((dms.get("lto") as DataModelString) ?? DataModelString(""))
         result.lto = LTOBuildProfile.deserialize((dms.get("lto") as DataModelStruct) ?? DataModelStruct())
         result.incremental = Bool.deserialize((dms.get("incremental") as DataModelBool) ?? DataModelBool(false))

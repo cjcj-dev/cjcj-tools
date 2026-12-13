@@ -70,3 +70,17 @@ func wasmBuildsUseRegularCompilation(): Unit {
         crossCompileTarget = before
     }
 }
+
+@Test
+func retiredHeuristicOptionDoesNotOverrideCjcJobs(): Unit {
+    let legacy = "[profile.build]\nenable-heuristic-parallelism = true\n"
+    for ((options, expected) in [("", 0), ("cjc-jobs = 3\n", 3)]) {
+        let config = BuildConfig()
+        @Assert(checkBuildConfiguration(buildProfileToml(legacy + options), config))
+        let jobs = match (config.cjcJobs) {
+            case Default => 0
+            case Specific(value) => value
+        }
+        @Assert(jobs, expected)
+    }
+}

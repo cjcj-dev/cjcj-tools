@@ -13,7 +13,6 @@ import std.deriving.Derive
 import std.env.getVariable
 import std.env.getVariables
 import std.fs.*
-import std.regex.*
 import std.sync.*
 import std.time.*
 
@@ -2024,7 +2023,6 @@ private func callCompiler(compileTask: CompileTask, args: ArrayList<String>, env
         eprintln("Error: failed to write error log into ${errFilePath}: ${e.message}")
         execCmdFlag = false
     }
-    CUR_PARALLEL_SIZE.fetchSub(1)
     outFile.close()
     errFile.close()
 
@@ -2145,39 +2143,14 @@ private func addEndTime(fullName: String): Unit {
 
 // COMPILER PARALLELIZATION
 private func specifyCjcJobs(args: ArrayList<String>, cjcParallelConfig: CjcParallelConfig): Unit {
-    CUR_PARALLEL_SIZE.fetchAdd(1)
-    if (futJudge(args)) {
-        return
+    if (let Specific(jobs) <- cjcParallelConfig) {
+        for (arg in args) {
+            if (arg.startsWith("-j") || arg == "--jobs" || arg.startsWith("--jobs=")) {
+                return
+            }
+        }
+        args.add("-j${jobs}", at: 0)
     }
-
-    match (cjcParallelConfig) {
-        case CjcParallelConfig.Default => ()
-        case CjcParallelConfig.Heuristic =>
-            let jobs = calculateParallel(CUR_PARALLEL_SIZE.load())
-            args.add("-j${jobs}", at: 0)
-        case CjcParallelConfig.Specific(v) =>
-            args.add("-j${v}", at: 0)
-    }
-}
-
-private func calculateParallel(currentParalla: Int64): Int64 {
-    return if (currentParalla <= 2) {
-        maxParallelSize
-    } else {
-        2 * maxParallelSize / currentParalla
-    }
-}
-
-private func futJudge(args: ArrayList<String>): Bool {
-    let tmp = args.toString()
-    let fut1: Future<Bool> = spawn {
-        let regexParallel = Regex("-j[[:space:]]*(?:[[:digit:]]|=[[:digit:]])")
-        regexParallel.matches(tmp)
-    }
-    let fut2: Future<Bool> = spawn {
-        tmp.contains("--jobs") || args.contains("-j")
-    }
-    return (fut1.get() || fut2.get())
 }
 
 // EXCEPTIONS
