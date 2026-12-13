@@ -88,7 +88,7 @@ func flowLiteral(body: ChirBodyReader, value: ValId): Option<String> {
 }
 
 func flowEmit(findings: ArrayList<Finding>, location: DebugLocation, kind: String, args: Array<String>): Unit {
-    if (!location.IsValid() || location.GetAbsPath().isEmpty()) { return }
+    if (location.IsInvalidPos() || location.GetAbsPath().isEmpty()) { return }
     let begin = location.GetBeginPos()
     let end = location.GetEndPos()
     findings.add(Finding(location.GetAbsPath(), SourcePosition(UInt64(location.GetFileID()), Int64(begin.line), Int64(begin.column)),

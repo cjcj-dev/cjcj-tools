@@ -33,7 +33,7 @@ class FlowSourceInfo {
             }
         }
         let location = setter.GetPropLocation()
-        return if (location.IsValid()) { location } else { setter.GetDebugLocation() }
+        return if (location.IsInvalidPos()) { setter.GetDebugLocation() } else { location }
     }
     func inUnsafe(location: DebugLocation): Bool {
         let pos = location.GetBeginPos()
@@ -169,7 +169,7 @@ class ImmutableCheck {
                 flowAttr(body.ValueAttributes(result), Attribute.READONLY) ||
                 flowAttr(body.ValueAttributes(value), Attribute.READONLY)) { return }
             let location = flowLocation(body, expr)
-            if (!location.IsValid() || location.GetAbsPath().isEmpty() || source.inUnsafe(location)) { return }
+            if (location.IsInvalidPos() || location.GetAbsPath().isEmpty() || source.inUnsafe(location)) { return }
             let address = addresses.resolve(body, value, [])
             let root = FlowAddress(address.root, [])
             locals[root.key()] = (location, flowDebugName(body, expr))
@@ -214,7 +214,7 @@ class ImmutableCheck {
             let members = definition.GetAllInstanceVars()
             for (index in (members.size - definition.GetDirectInstanceVars().size)..members.size) {
                 let member = members[index]
-                if (!member.loc.IsValid() || member.loc.GetAbsPath().isEmpty() || member.TestAttr(Attribute.READONLY)) { continue }
+                if (member.loc.IsInvalidPos() || member.loc.GetAbsPath().isEmpty() || member.TestAttr(Attribute.READONLY)) { continue }
                 if ((memberWrites.get("${id}/${index}")?.size ?? 0) <= 1 && !source.derivedMacro(member.loc)) {
                     flowEmit(findings, member.loc, "G_VAR_01_prefer_immutable_member", [member.name])
                 }

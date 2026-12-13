@@ -10,9 +10,11 @@ const source=path.resolve(import.meta.dirname,'..');
 const work=fs.mkdtempSync(path.join(process.env.TMPDIR??os.tmpdir(),'bootstrap-cjpm-'));
 const write=(p,s,mode)=>{fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,s,{mode});};
 const target=path.join(work,'target-sdk'),host=path.join(work,'host-sdk'),frontend=path.join(work,'frontend');
+const diagnostics=Array.from({length:81},(_,i)=>'compiler diagnostic '+i);
 for(const sdk of [target,host])write(sdk+'/tools/bin/cjpm',`#!/usr/bin/env node
 import fs from 'node:fs';
 fs.writeFileSync(process.env.CJPM_TEST_RECORD,JSON.stringify({argv:process.argv,home:process.env.CANGJIE_HOME,path:process.env.PATH,loader:process.platform==='darwin'?process.env.DYLD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH,selected:${JSON.stringify(sdk)}}));
+fs.writeSync(2,${JSON.stringify(diagnostics.join('\r\n')+'\r\n')});
 process.exit(73);
 `,0o755);
 for(const name of ['parse','option','ast','lex','utils','basic']){
@@ -37,7 +39,12 @@ for(const tool of ['cjfmt','cjlint']){
   assert.equal(row.path.split(path.delimiter)[0],target+'/bin');
   assert(row.loader.split(path.delimiter).every(p=>p.startsWith(selected+'/')));
   assert.equal(row.argv[2],'build');
-  if(tool==='cjlint')assert.equal(JSON.parse(fs.readFileSync(root+'/out-'+label+'/commands.json'))[0].rc,73);
+  if(tool==='cjlint'){
+   const out=root+'/out-'+label;
+   assert.equal(JSON.parse(fs.readFileSync(out+'/commands.json'))[0].rc,73);
+   assert.equal(fs.readFileSync(out+'/0-cangjie-build.stderr','utf8'),diagnostics.join('\r\n')+'\r\n');
+   assert.deepEqual(p.stderr.split('\n').filter(line=>line.startsWith('compiler diagnostic ')),diagnostics.slice(-80));
+  }
  }
 }
 console.log('BOOTSTRAP_CJPM_ENTRY_CONTRACT '+work);

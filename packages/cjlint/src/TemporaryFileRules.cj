@@ -23,7 +23,7 @@ func fileOperation(body: ChirBodyReader, expr: ExprId): Option<(String, Bool, De
     let lower = path.toAsciiLower()
     if (!lower.contains("tmp") && !lower.contains("temp")) { return None }
     let location = flowValueLocation(body, value)
-    return (path, create, if (location.IsValid()) { location } else { flowLocation(body, expr) })
+    return (path, create, if (location.IsInvalidPos()) { flowLocation(body, expr) } else { location })
 }
 
 func temporaryFilesAtExit(body: ChirBodyReader, initial: HashSet<String>,
@@ -56,7 +56,7 @@ func checkTemporaryFiles(findings: ArrayList<Finding>, pkg: ChirArenaPackage, de
     for (function in declarations.GetGlobalFunctionsRef()) {
         let id = pkg.FindFunctionId(function) ?? continue
         let location = function.GetDebugLocation()
-        if (location.IsValid() && !location.GetEndPos().IsZero()) { ends[id] = location }
+        if (!location.IsInvalidPos()) { ends[id] = location }
     }
     let helperKind = UInt8(FuncKindIndex(FuncKind.DEFAULT_PARAMETER_FUNC))
     for (function in declarations.GetGlobalFunctionsRef()) {

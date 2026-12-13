@@ -23,7 +23,15 @@ function run(name,argv,options={}) {
   commands.push({name,argv,cwd:options.cwd??build,start:begin,end:new Date().toISOString(),rc:r.status,signal:r.signal,error:r.error?.message??null});
   fs.writeFileSync(evidence,JSON.stringify(commands,null,2)+'\n');
   console.log(`${name} rc=${r.status} signal=${r.signal}`);
-  if(r.status!==0)throw Error(`${name} failed; see ${log}.stderr`);
+  if(r.status!==0) {
+    const stderr=fs.readFileSync(log+'.stderr','utf8');
+    if(stderr) {
+      const lines=stderr.split(/\r?\n/);
+      if(lines.at(-1)==='')lines.pop();
+      process.stderr.write(lines.slice(-80).join('\n')+'\n');
+    }
+    throw Error(`${name} failed; see ${log}.stderr`);
+  }
 }
 const hash=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 try {
