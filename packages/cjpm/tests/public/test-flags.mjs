@@ -15,7 +15,7 @@ assert(!fs.existsSync(project),'use a fresh fixture directory; never clear an ex
 write(project+'/cjpm.toml',`[package]\nname = "flagcase"\nversion = "1.0.0"\ncjc-version = "1.0.0"\noutput-type = "static"\nlink-option = "-z noexecstack"\n`);
 write(project+'/src/lib.cj',`package flagcase\npublic func productionValue(): Int64 { 41 }\n@When[test]\npublic func testModeMarker(): Int64 { 99 }\n`);
 write(project+'/src/lib_test.cj',`package flagcase\nimport std.unittest.*\nimport std.unittest.testmacro.*\n@Test\nfunc cacheFlagsRoundTrip(): Unit {\n    @Expect(testModeMarker(), 99)\n    @Expect(productionValue(), 41)\n    println("TESTFLAGS_CASE_EXECUTED")\n}\n`);
-if(mode==='pipeline'){fs.appendFileSync(project+'/cjpm.toml','\n[profile]\nexperimental = true\n[profile.build]\nincremental = true\ncompile-pipeline-parallel = true\n');fs.writeFileSync(project+'/cjpm.toml',fs.readFileSync(project+'/cjpm.toml','utf8').replace('output-type = \"static\"','output-type = \"dynamic\"'));}
+if(mode==='pipeline'){fs.appendFileSync(project+'/cjpm.toml','\n[profile.build]\nincremental = true\n');fs.writeFileSync(project+'/cjpm.toml',fs.readFileSync(project+'/cjpm.toml','utf8').replace('output-type = \"static\"','output-type = \"dynamic\"'));}
 if(mode==='profile')fs.appendFileSync(project+'/cjpm.toml','\n[profile.build]\nincremental = true\n');
 const explicit=mode==='incremental';
 const build=[cjpm,'build','-V','-j','2',...(explicit?['-i']:[])];

@@ -14,9 +14,13 @@ class CjoPublicationEvents {
     func take(): Array<String> {
         let result = ArrayList<String>()
         for (path in paths) {
-            if (exists(path)) {
+            if (!exists(path)) { continue }
+            try {
                 if (!FileInfo(path).isRegular()) { throw IllegalStateException("Publication flag is not a file: "+path) }
                 result.add(path)
+            } catch (error: FSException) {
+                // CJC can unlink the flag between polls. Compiler completion also wakes the monitor.
+                if (exists(path)) { throw error }
             }
         }
         result.toArray()

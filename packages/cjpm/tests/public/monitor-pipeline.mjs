@@ -16,25 +16,34 @@ function run(name,argv,cwd=project){const started=new Date().toISOString(),o=fs.
 function write(p,t){fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,t);}
 function walk(p){return fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(p,e.name)):[path.join(p,e.name)]);}
 function traceFacts(raw){
- const roles=new Map(),pending=new Map(),events=[],compilers=[],calls=[];
+ const roles=new Map(),threadParents=new Map(),pending=new Map(),events=[],compilers=[],calls=[];
  for(const line of raw.split('\n')){
   const m=/^\s*(\d+)\s+([\d.]+)\s+(.*)$/.exec(line);if(!m)continue;
   const pid=Number(m[1]),at=Number(m[2]);let call=m[3];
   if(call.endsWith('<unfinished ...>')){pending.set(pid,call.slice(0,-'<unfinished ...>'.length));continue;}
   if(call.startsWith('<... ')){const r=/^<\.\.\. \w+ resumed>(.*)$/.exec(call);if(!r)continue;assert(pending.has(pid),'matching resumed syscall');call=pending.get(pid)+r[1];pending.delete(pid);}
-  const child=/^(?:clone3?|fork|vfork)\(.*\)\s+= (\d+)\s*$/.exec(call);if(child&&!roles.has(Number(child[1])))roles.set(Number(child[1]),roles.get(pid));
+  const child=/^clone3?\(.*\bCLONE_THREAD\b.*\)\s+= (\d+)\s*$/.exec(call);
+  if(child)threadParents.set(Number(child[1]),pid);
   const exec=/^execve\("([^"]+)".*\)\s+= 0$/.exec(call);
   if(exec){if(path.resolve(exec[1])===exe)roles.set(pid,'cjpm');else if(path.basename(exec[1])==='cjc'){roles.set(pid,'cjc');compilers.push({pid,at,call});}}
-  calls.push({pid,at,role:roles.get(pid)??'unknown',call});
+  calls.push({pid,at,call});
   const file=/"([^"\n]+\.cjo\.flag)"/.exec(call);if(!file)continue;
   const result=/=\s+(\d+)\s*$/.exec(call);if(!result)continue;
   const kind= /^open(?:at)?\(/.test(call)&&call.includes('O_CREAT')?'create':/^unlink(?:at)?\(/.test(call)?'remove':/^(?:access|faccessat2?|newfstatat|stat|statx|lstat)\(/.test(call)?'observe':null;
-  if(kind)events.push({pid,at,role:roles.get(pid)??'unknown',file:file[1],kind,result:Number(result[1]),call});
+  if(kind)events.push({pid,at,file:file[1],kind,result:Number(result[1]),call});
+ }
+ // CJC can publish and exit_group on different threads. Resolve after parsing
+ // because a worker can run before strace reports its parent's clone result.
+ for(const entry of [...events,...calls]){
+  let leader=entry.pid;
+  while(threadParents.has(leader))leader=threadParents.get(leader);
+  entry.processId=leader;
+  entry.role=roles.get(leader)??'unknown';
  }
  return {events,compilers,calls:calls.filter(e=>e.role==='cjpm'&&(/^(?:inotify_|read\(|write\()/.test(e.call))||e.role==='cjc'&&e.call.startsWith('exit_group('))};
 }
 try{
- write(project+'/cjpm.toml','[package]\nname = "monitorcase"\nversion = "1.0.0"\ncjc-version = "1.0.0"\noutput-type = "executable"\n'+(mode==='normal'?'[package.package-configuration."monitorcase.leaf"]\noutput-type = "static"\n':'')+'[profile]\nexperimental = true\n[profile.build]\nincremental = true\ncompile-pipeline-parallel = true\n');
+ write(project+'/cjpm.toml','[package]\nname = "monitorcase"\nversion = "1.0.0"\ncjc-version = "1.0.0"\noutput-type = "executable"\n'+(mode==='normal'?'[package.package-configuration."monitorcase.leaf"]\noutput-type = "static"\n':'')+'[profile.build]\nincremental = true\n');
  write(project+'/src/main.cj','package monitorcase\n'+(mode==='normal'?'import monitorcase.leaf.*\n':'')+'main(): Int64 { let value = '+(mode==='normal'?'answer()':'42')+'; println("MONITOR_PROGRAM_TARGET ${value}"); return if (value == 42) { 0 } else { 41 } }\n');
  if(mode==='normal')write(project+'/src/leaf/value.cj','package monitorcase.leaf\npublic func answer(): Int64 { 42 }\n');
  const trace=work+'/build.execve-files';
@@ -45,6 +54,12 @@ try{
  const logs=fs.readFileSync(work+'/build.stdout','utf8')+fs.readFileSync(work+'/build.stderr','utf8');
  if(mode==='normal'){
   check('real-monitor-registered',()=>assert.match(logs,/id=monitor~monitorcase\.leaf\|/));
+  check('split-compile-waits-for-publication',()=>{
+   const deps=/id=compile~monitorcase\|[^\n]*?deps=\[([^\]]*)\]/.exec(logs);
+   assert(deps);
+   assert.match(deps[1],/monitor~monitorcase\.leaf\|/);
+   assert.doesNotMatch(deps[1],/(?:^|,)compile~monitorcase\.leaf\|/);
+  });
   check('real-monitor-notified',()=>assert.match(logs,/\[Monitor\] received 'FoundCjoFile' notification for .*monitorcase\.leaf\.cjo/));
   const publications=facts.events.filter(e=>e.role==='cjc'&&e.kind==='create'&&e.file.endsWith('/monitorcase.leaf.cjo.flag'));
   check('real-compiler-flag-publication',()=>assert(publications.length>0));
@@ -53,7 +68,7 @@ try{
   check('WATCHER_DELIVERED_REAL_CJC_FLAG',()=>{
    assert.match(logs,/\[CJPM_MONITOR\] source=watcher path=.*monitorcase\.leaf\.cjo/,'Monitor must consume the watcher notification, not the completion fallback');
    assert(publications.some(c=>{
-    const end=facts.calls.find(x=>x.role==='cjc'&&x.pid===c.pid&&x.call.startsWith('exit_group('));
+    const end=facts.calls.find(x=>x.role==='cjc'&&x.processId===c.processId&&x.call.startsWith('exit_group('));
     const registrations=facts.calls.filter(x=>x.role==='cjpm'&&x.call.startsWith('inotify_add_watch(')&&x.call.includes(path.dirname(c.file))&&x.at<c.at&&/= [0-9]+$/.test(x.call));
     return end&&registrations.some(reg=>{
      const fd=/^inotify_add_watch\((\d+),/.exec(reg.call)[1];

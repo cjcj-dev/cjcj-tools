@@ -64,6 +64,7 @@ main(args: Array<String>): Int64 {
         try { errorWorker.get() } catch (_: Exception) { rejected=true }
         errors.stop(); errors.clean()
         check(rejected&&observed.failed,"worker-error-propagates")
+        check(!exists(broken),"worker-error-cleanup")
         var bad=false
         try { CjoPublicationWatcher([root+"/invalid"],{ _ => },{ => }) } catch (_: Exception) { bad=true }
         check(bad,"invalid-publication-path-refused")

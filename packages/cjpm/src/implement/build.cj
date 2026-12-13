@@ -273,21 +273,10 @@ func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptD
     return getResolveData(buildConfig, tomlInfo, isScriptDep, rootTomlDocument: rootTomlDocument)
 }
 
-func handleCompilePipelineParallel(buildConfig: BuildConfig, tomlInfo: TomlInfo): Bool {
-    if (tomlInfo.profile.build.compilePipelineParallel) {
-        if (!supportCompilePipelineParallel()) {
-            eprintln("Error: field 'compile-pipeline-parallel' is only supported on Linux/macOS/Windows")
-            return false
-        }
-        if (resolveLtoCombineBuildMode(buildConfig).usesLto) {
-            warnLtoDisablesCompilePipelineParallel()
-        } else if (!state.isExperimental) {
-            eprintln("Warning: cjpm won't apply pipeline optimization to the build process when field 'profile.experimental' is not true")
-        } else {
-            buildConfig.isCompilePipelineParallel = true
-        }
-    }
-    true
+func configureCompilePipelineParallel(buildConfig: BuildConfig, tomlInfo: TomlInfo): Unit {
+    buildConfig.isCompilePipelineParallel = tomlInfo.profile.build.compilePipelineParallel &&
+        supportCompilePipelineParallel() && !resolveLtoCombineBuildMode(buildConfig).usesLto &&
+        !(buildConfig.isCrossCompile && isWasmCrossCompile())
 }
 
 func getResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: Bool,
@@ -316,9 +305,7 @@ func getResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: B
         buildConfig.isIncremental = true
     }
 
-    if (!handleCompilePipelineParallel(buildConfig, tomlInfo)) {
-        return Option<ModuleResolve>.None
-    }
+    configureCompilePipelineParallel(buildConfig, tomlInfo)
 
     let ltoCombineMode = resolveLtoCombineBuildMode(buildConfig)
     let resolves = ArrayList<ResolveItem>()
@@ -632,7 +619,8 @@ func appendImportPaths(compileTask: CompileTask, buildConfig: BuildConfig): Arra
 
 func appendCommandOptions(compileTask: CompileTask): ArrayList<String> {
     let res = ArrayList<String>()
-    if (state.isExperimental) {
+    // CJC requires --experimental for both producing and linking split object files.
+    if (state.isExperimental || compileTask.outputType == Obj || compileTask.prevStageObj.isSome()) {
         res.add("--experimental")
     }
     if (compileTask.isCrossCompile) {

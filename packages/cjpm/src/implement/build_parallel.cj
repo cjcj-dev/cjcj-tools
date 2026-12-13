@@ -26,10 +26,6 @@ import cjpm.watcher.CjoPublicationWatcher
 
 private type MonitorChannel = LinkedBlockingQueue<(MonitorNotification, String)>
 
-private let monitorChannels = ConcurrentHashMap<TaskId, MonitorChannel>()
-
-let cjoFileToTaskId: HashMap<String, TaskId> = HashMap<String, TaskId>()
-
 enum MonitorNotification {
     | Failed
     | FoundCjoFile
@@ -231,7 +227,7 @@ func parallelBuild(module: ModuleResolve, buildConfig: BuildConfig): Bool {
     
     engine.askAll()
 
-    let result = executeWithFileWatcher(buildConfig) { =>
+    let result = executeWithFileWatcher(engine.publicationChannels) { =>
         engine.execute()
     }
 
@@ -257,18 +253,12 @@ func parallelBuild(module: ModuleResolve, buildConfig: BuildConfig): Bool {
     }
 }
 
-private func executeWithFileWatcher<T>(buildConfig: BuildConfig, body: () -> T): T {
-    if (!buildConfig.isCompilePipelineParallel) {
-        return body()
-    }
-
-    if (cjoFileToTaskId.isEmpty()) { return body() }
-    let watcher = CjoPublicationWatcher(cjoFileToTaskId.keys().toArray(), { path =>
-        if (let Some(taskId) <- cjoFileToTaskId.get(path)) {
-            notifyMonitor(taskId, MonitorNotification.FoundCjoFile, source: "watcher")
-        }
+private func executeWithFileWatcher<T>(channels: HashMap<String, MonitorChannel>, body: () -> T): T {
+    if (channels.isEmpty()) { return body() }
+    let watcher = CjoPublicationWatcher(channels.keys().toArray(), { path =>
+        channels[path].add((MonitorNotification.FoundCjoFile, "watcher"))
     }, { =>
-        for (taskId in cjoFileToTaskId.values()) { notifyMonitor(taskId, MonitorNotification.Failed, source: "watcher") }
+        for (channel in channels.values()) { channel.add((MonitorNotification.Failed, "watcher")) }
     })
     let cjoWatcherFuture = spawn { => watcher.run() }
     let result = try {
@@ -372,10 +362,9 @@ private func registerCompileTasks(
             compileTask.sourceSetDir
         )
 
-        if (typeInfoOnlyDeps.contains(monitorId)) {
-            let channel = MonitorChannel()
-            monitorChannels.add(compileTask.id, channel)
-            registerMonitorTask(engine, compileTask, monitorId, channel)
+        // Only the compile stage publishes a CJO. A split link shares its package name.
+        if (compileTask.id.hasTypeInfo && typeInfoOnlyDeps.contains(monitorId)) {
+            registerMonitorTask(engine, compileTask, monitorId)
         }
 
         if (!buildConfig.isCompilePipelineParallel && typeInfoOnlyDeps.contains(compileTask.id)) {
@@ -533,12 +522,13 @@ private func registerCompilerCallTaskWithDeps(engine: IncrementalEngine, compile
 }
 
 // Create monitor task that receives notification from compile task
-private func registerMonitorTask(engine: IncrementalEngine, compileTask: CompileTask, monitorId: TaskId, channel: MonitorChannel) {
+private func registerMonitorTask(engine: IncrementalEngine, compileTask: CompileTask, monitorId: TaskId) {
     let upstreamId = compileTask.id
 
     let cjoPath = Path(compileTask.targetPath).join("${swapOrgName(compileTask.fullName)}.cjo").toString()
-    let cjoFilePath = "${cjoPath}.flag"
-    cjoFileToTaskId.add(cjoFilePath, compileTask.id)
+    let channel = MonitorChannel()
+    engine.monitorChannels.add(upstreamId, channel)
+    engine.publicationChannels.add("${cjoPath}.flag", channel)
     
     let (outLogFile, errLogFile) = getLogFile(compileTask.logPath, monitorId)
     
@@ -1153,6 +1143,9 @@ class EngineConfig {
 }
 
 private class IncrementalEngine {
+    // Both indexes belong to this build and are complete before any workers start.
+    let monitorChannels = HashMap<TaskId, MonitorChannel>()
+    let publicationChannels = HashMap<String, MonitorChannel>()
     let dirtyTasks = HashSet<TaskId>()
     let rebuiltTasks = HashSet<TaskId>()
     let cache: IncrementalCache
@@ -1233,6 +1226,7 @@ private class IncrementalEngine {
         let rebuilder = Rebuilder(
             jobs: config.jobs,
             verbose: config.verbose,
+            monitorChannels: monitorChannels,
             taskStorage: taskContext.taskStorage,
             dirtyGraph: dirtyGraph,
             taskGraph: graph,
@@ -1581,12 +1575,6 @@ extend Array<TaskResult> {
     }
 }
 
-private func notifyMonitor(taskId: TaskId, notification: MonitorNotification, source!: String = "completion"): Unit {
-    if (let Some(queue) <- monitorChannels.get(taskId)) {
-        queue.add((notification, source))
-    }
-}
-
 private class Rebuilder {
     private let futureMap: HashMap<TaskId, Future<TaskResult>>
     private let logger: BoundedFileLogger
@@ -1599,6 +1587,7 @@ private class Rebuilder {
     Rebuilder(
         jobs!: ?Int64,
         verbose!: Bool,
+        private let monitorChannels!: ReadOnlyMap<TaskId, MonitorChannel>,
         private let taskStorage!: ReadOnlyMap<TaskId, ErasedTask>,
         private let dirtyGraph!: DAG<TaskId, Unit>,
         private let taskGraph!: DAG<TaskId, Unit>,
@@ -1680,10 +1669,12 @@ private class Rebuilder {
                 executeTask(task, depsResult)
             }
 
-            match (result) {
-                case Fatal => notifyMonitor(id, MonitorNotification.Failed)
-                case Rebuild => notifyMonitor(id, MonitorNotification.FoundCjoFile)
-                case Cached => notifyMonitor(id, MonitorNotification.FoundCjoFile)
+            if (let Some(channel) <- monitorChannels.get(id)) {
+                let notification = match (result) {
+                    case Fatal => MonitorNotification.Failed
+                    case Rebuild | Cached => MonitorNotification.FoundCjoFile
+                }
+                channel.add((notification, "completion"))
             }
 
             logger.log(task.logFiles)
@@ -1715,7 +1706,10 @@ private class Rebuilder {
     private func linkConsumesTransitiveArchives(id: TaskId): Bool {
         match (id) {
             case Link(_, _, _, _, _, _) => true
-            case Compile(_, _, _, _, outputType, _) => outputType == Exe || outputType == Dynamic
+            // Split compilation keeps the final output type in its ID, but only Link needs archives.
+            case Compile(name, target, debug, mock, outputType, suffix) =>
+                (outputType == Exe || outputType == Dynamic) &&
+                    !taskStorage.contains(TaskId.Link(name, target, debug, mock, outputType, suffix))
             case _ => false
         }
     }

@@ -50,10 +50,6 @@ func resolveLtoLevelFromToml(tomlInfo: TomlInfo): String {
     }
 }
 
-func warnLtoDisablesCompilePipelineParallel(): Unit {
-    println("Warning: cjpm won't apply pipeline optimization to the build process when field 'profile.build.lto' is 'full' or 'thin'")
-}
-
 // Dep-resolve phase: validate and set isProjectCombine on globalConfig.
 func checkProjectCombineAtDepResolve(globalConfig: GlobalConfig, tomlInfo: TomlInfo): Bool {
     if (!tomlInfo.pkg.packageConfiguration.contains(globalConfig.rootName) ||
