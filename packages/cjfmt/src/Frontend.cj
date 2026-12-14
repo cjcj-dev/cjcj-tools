@@ -1,10 +1,24 @@
 package cjfmt
 
 import cjcj::basic.{Source, Position, DiagnosticEngine}
-import cjcj::lex.{LexerImpl, LexerConfig, Token, TokenKind}
+import cjcj::lex.{Lexer, Token, TokenKind}
 import cjcj::ast.*
 import std.collection.*
 import std.sort.*
+
+func rebasePosition(position: Position, base: Position): Position {
+    let line = base.line + position.line - 1
+    let column = if (position.line == 1) { base.column + position.column - 1 } else { position.column }
+    return Position(base.fileID, line, column)
+}
+
+func rebaseToken(token: Token, base: Position): Token {
+    var rebased = Token(token.kind, token.Value(), rebasePosition(token.Begin(), base),
+        rebasePosition(token.End(), base), cmtForMacDebug: token.commentForMacroDebug)
+    rebased.delimiterNum = token.delimiterNum
+    rebased.isSingleQuote = token.isSingleQuote
+    return rebased
+}
 
 func sourceOffset(source: Source, position: Position): Int64 {
     if (position.line < 1 || position.column < 1) { return 0 }
@@ -82,18 +96,16 @@ class Syntax {
         let diag = DiagnosticEngine()
         let sm = input.sourceManager
         diag.SetSourceManager(sm)
-        let id = input.fileID
-        let lexer = LexerImpl(value, diag, sm,
-            LexerConfig(fileID: id, posBase: base, splitAmbiguousToken: false))
+        let lexer = Lexer(value, diag, sm, splitAmbi: false)
         let stream = ArrayList<Lexeme>()
         while (true) {
             let token = lexer.Next()
             if (token.kind == TokenKind.END) { break }
             if (token.kind != TokenKind.NL && token.kind != TokenKind.COMMENT) {
-                stream.add(Lexeme(token, source))
+                stream.add(Lexeme(rebaseToken(token, base), source))
             }
         }
-        for (comment in lexer.GetComments()) { stream.add(Lexeme(comment, source)) }
+        for (comment in lexer.GetComments()) { stream.add(Lexeme(rebaseToken(comment, base), source)) }
         let ordered = stream.toArray()
         sort(ordered, by: { left: Lexeme, right: Lexeme => left.first.compare(right.first) })
         valid = valid && diag.GetErrorCount() == 0
