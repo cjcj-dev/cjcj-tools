@@ -95,13 +95,13 @@ class FlowAddresses {
     }
 }
 
-private func flowMemberCount(types: ChirTypeReader, def: DefId): UInt64 {
+func flowMemberCount(types: ChirTypeReader, def: DefId): UInt64 {
     if (def == ARENA_INVALID_ID) { return 0 }
     let row = types.ReadDefinition(def)
     return UInt64(row.members.len) + flowMemberCount(types, flowTypeDef(types, row.superClass))
 }
 
-func flowMember(types: ChirTypeReader, def: DefId, index: UInt64): Option<ArenaMemberSlot> {
+func flowMemberWithId(types: ChirTypeReader, def: DefId, index: UInt64): Option<(UInt32, ArenaMemberSlot)> {
     var count = flowMemberCount(types, def)
     if (index >= count) { return None }
     var owner = def
@@ -110,12 +110,16 @@ func flowMember(types: ChirTypeReader, def: DefId, index: UInt64): Option<ArenaM
         let inherited = count - UInt64(row.members.len)
         if (index >= inherited) {
             let member = types.DeclarationIdAt(row.members, UInt32(index - inherited))
-            return Some(types.ReadMember(member))
+            return Some((member, types.ReadMember(member)))
         }
         owner = flowTypeDef(types, row.superClass)
         count = inherited
     }
     return None
+}
+
+func flowMember(types: ChirTypeReader, def: DefId, index: UInt64): Option<ArenaMemberSlot> {
+    flowMemberWithId(types, def, index).map({ entry => entry[1] })
 }
 
 func flowEnvironment(def: DefSlot, types: ChirTypeReader): Bool {

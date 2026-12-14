@@ -181,19 +181,23 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
                 chirSucceeded = chirSucceeded && diagnostics.GetErrorCount() == 0 && compiler.PerformGenericInstantiation()
                 chirSucceeded = chirSucceeded && diagnostics.GetErrorCount() == 0 && compiler.PerformOverflowStrategy()
                 chirSucceeded = chirSucceeded && diagnostics.GetErrorCount() == 0 && compiler.PerformMangling()
+                if (chirSucceeded && diagnostics.GetErrorCount() == 0) {
+                    for (pkg in compiler.GetSourcePackages()) {
+                        for (file in pkg.files) { flowSource.collectDeclarations(file, file.filePath) }
+                    }
+                }
                 chirSucceeded = chirSucceeded && diagnostics.GetErrorCount() == 0 && compiler.PerformCHIRCompilation()
                 frontendSucceeded = chirSucceeded && diagnostics.GetErrorCount() == 0
                 if (frontendSucceeded) {
                     let data = compiler.chirData.getOrThrow()
-                    let previous = data.GetCurrentRealCHIRPackage()
+                    let previous = data.GetCurrentArenaPackage()
                     try {
-                        for (declarations in data.GetAllRealCHIRPackages()) {
-                            data.SetCurrentRealCHIRPackage(Some(declarations))
-                            let arena = data.GetArenaPackage().getOrThrow()
-                            runDataflowRules(selected, collected, arena, declarations, options.config, flowSource)
+                        for (arena in data.GetAllArenaPackages()) {
+                            data.SetCurrentArenaPackage(Some(arena))
+                            runDataflowRules(selected, collected, arena, options.config, flowSource)
                         }
                     } finally {
-                        data.SetCurrentRealCHIRPackage(previous)
+                        data.SetCurrentArenaPackage(previous)
                     }
                     frontendSucceeded = diagnostics.GetErrorCount() == 0
                 } else {

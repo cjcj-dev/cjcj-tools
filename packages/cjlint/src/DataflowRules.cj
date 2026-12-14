@@ -1,6 +1,7 @@
 package cjlint
 
 import cjcj::chir.*
+import cjcj::chir.opt.ArenaDataflowFramework
 import cjcj::basic.Position as SourcePosition
 import std.collection.*
 
@@ -9,6 +10,11 @@ let dataflowRuleIds = ["G.FIO.01", "G.CHK.03", "G.CHK.01", "G.OTH.01", "G.VAR.01
 func flowString(types: ChirTypeReader, id: StrId): String {
     if (id == ARENA_INVALID_ID) { return "" }
     return types.ReadString(id)
+}
+
+func flowUnprefixedName(types: ChirTypeReader, id: StrId): String {
+    let name = flowString(types, id)
+    return if (name.startsWith("@") || name.startsWith("%")) { name[1..] } else { name }
 }
 
 func flowAttr(bits: (UInt64, UInt64), attr: Attribute): Bool {
@@ -213,13 +219,13 @@ func flowMay<T>(body: ChirBodyReader, entry: BlockId, initial: HashSet<T>,
 }
 
 func runDataflowRules(selected: HashSet<String>, findings: ArrayList<Finding>, pkg: ChirArenaPackage,
-    declarations: Package, config: String, source: FlowSourceInfo): Unit {
+    config: String, source: FlowSourceInfo): Unit {
     let bodies = flowBodies(pkg)
-    if (selected.contains("P.02")) { SpawnMutexCheck(findings, pkg, declarations).run(bodies) }
-    if (selected.contains("G.SER.03")) { checkSerializationFlow(findings, pkg, declarations) }
-    if (selected.contains("G.VAR.01")) { ImmutableCheck(findings, source).run(pkg, declarations, bodies) }
+    if (selected.contains("P.02")) { SpawnMutexCheck(findings, pkg, source).run(bodies) }
+    if (selected.contains("G.SER.03")) { checkSerializationFlow(findings, pkg, source) }
+    if (selected.contains("G.VAR.01")) { ImmutableCheck(findings, source).run(pkg, bodies) }
     if (selected.contains("G.OTH.01")) { checkSensitiveLogs(findings, bodies, readJson(config + "/config/dataflow_rule_G_OTH_01.json")) }
     if (selected.contains("G.CHK.01")) { ExternalFlowCheck(findings).run(pkg, bodies) }
-    if (selected.contains("G.FIO.01")) { checkTemporaryFiles(findings, pkg, declarations, bodies) }
+    if (selected.contains("G.FIO.01")) { checkTemporaryFiles(findings, pkg, source, bodies) }
     if (selected.contains("G.CHK.03")) { checkPathValidation(findings, pkg, bodies, readJson(config + "/config/dataflow_rule_G_CHK_03.json")) }
 }

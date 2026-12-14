@@ -1,7 +1,7 @@
 package cjlint
 
 import cjcj::chir.*
-import cjcj::ast.{Node, Walker, VisitAction, ASTKind, PropDecl}
+import cjcj::ast.{Node, Walker, VisitAction, ASTKind, PropDecl, VarDecl, FuncDecl}
 import cjcj::ast.Attribute as AstAttribute
 import cjcj::basic.Position as FlowPosition
 import cjcj::chir.Position as ChirPosition
@@ -11,6 +11,14 @@ import std.fs.File as InputFile
 class FlowSourceInfo {
     let unsafeRanges = ArrayList<(FlowPosition, FlowPosition)>()
     let properties = ArrayList<(String, PropDecl)>()
+    let globalLocations = HashMap<String, DebugLocation>()
+    let memberLocations = HashMap<String, DebugLocation>()
+    let funcLocations = HashMap<String, DebugLocation>()
+    func toLocation(path: String, begin: FlowPosition, end: FlowPosition): DebugLocation {
+        DebugLocation(path, UInt32(begin.fileID),
+            ChirPosition(UInt32(begin.line), UInt32(begin.column)),
+            ChirPosition(UInt32(end.line), UInt32(end.column)))
+    }
     func collect(root: Node, path: String): Unit {
         Walker(root, visitPre: { node: Node =>
             if (let Some(property) <- (node as PropDecl)) { properties.add((path, property)) }
@@ -20,20 +28,63 @@ class FlowSourceInfo {
             return VisitAction.WALK_CHILDREN
         }).Walk()
     }
-    func propertyLocation(setter: Function): DebugLocation {
+    func collectDeclarations(root: Node, path: String): Unit {
+        Walker(root, visitPre: { node: Node =>
+            if (let Some(variable) <- (node as VarDecl)) {
+                let loc = toLocation(path, variable.begin, variable.end)
+                if (!variable.mangledName.isEmpty()) { globalLocations[variable.mangledName] = loc }
+                if (!variable.TestAttr(AstAttribute.STATIC)) {
+                    if (let Some(owner) <- variable.outerDecl) {
+                        if (!owner.mangledName.isEmpty()) {
+                            memberLocations["${owner.mangledName}/${variable.identifier.Val()}"] = loc
+                        }
+                    }
+                }
+            }
+            if (let Some(function) <- (node as FuncDecl)) {
+                if (!function.mangledName.isEmpty()) {
+                    funcLocations[function.mangledName] = toLocation(path, function.begin, function.end)
+                }
+            }
+            return VisitAction.WALK_CHILDREN
+        }).Walk()
+    }
+    func globalLocation(pkg: ChirArenaPackage, id: GlobalId): DebugLocation {
+        let loc = pkg.GlobalLocation(id)
+        if (!loc.IsInvalidPos()) { return loc }
+        let types = pkg.typeArena
+        return globalLocations.get(flowUnprefixedName(types, types.ReadGlobal(id).name)) ?? loc
+    }
+    func memberLocation(pkg: ChirArenaPackage, memberId: UInt32): DebugLocation {
+        let loc = pkg.MemberLocation(memberId)
+        if (!loc.IsInvalidPos()) { return loc }
+        let types = pkg.typeArena
+        let member = types.ReadMember(memberId)
+        if (member.owner == ARENA_INVALID_ID) { return loc }
+        let ownerName = flowUnprefixedName(types, types.ReadDefinition(member.owner).name)
+        return memberLocations.get("${ownerName}/${flowString(types, member.name)}") ?? loc
+    }
+    func functionLocation(pkg: ChirArenaPackage, id: FuncId): DebugLocation {
+        let loc = pkg.FunctionLocation(id)
+        if (!loc.IsInvalidPos()) { return loc }
+        let types = pkg.typeArena
+        return funcLocations.get(flowUnprefixedName(types, types.ReadFunction(id).name)) ?? loc
+    }
+    func propertyLocation(pkg: ChirArenaPackage, setterId: FuncId): DebugLocation {
+        let types = pkg.typeArena
+        let setter = types.ReadFunction(setterId)
+        let mangled = flowUnprefixedName(types, setter.name)
         // This frontend leaves CHIR propLocation unset. Bind the actual mangled
         // setter to its retained typed AST property; no synthetic AST or range.
         for ((path, property) in properties) {
             for (accessor in property.setters) {
-                if (accessor.mangledName == setter.GetIdentifierWithoutPrefix()) {
-                    return DebugLocation(path, UInt32(property.begin.fileID),
-                        ChirPosition(UInt32(property.begin.line), UInt32(property.begin.column)),
-                        ChirPosition(UInt32(property.end.line), UInt32(property.end.column)))
+                if (accessor.mangledName == mangled) {
+                    return toLocation(path, property.begin, property.end)
                 }
             }
         }
-        let location = setter.GetPropLocation()
-        return if (location.IsInvalidPos()) { setter.GetDebugLocation() } else { location }
+        let location = types.DecodeFunctionLocation(setter.propLoc)
+        return if (location.IsInvalidPos()) { functionLocation(pkg, setterId) } else { location }
     }
     func inUnsafe(location: DebugLocation): Bool {
         let pos = location.GetBeginPos()
@@ -180,7 +231,7 @@ class ImmutableCheck {
         "${owner}/" + flowString(types, global.sourceName)
     }
 
-    func run(pkg: ChirArenaPackage, declarations: Package, bodies: ArrayList<ChirFuncArena>): Unit {
+    func run(pkg: ChirArenaPackage, bodies: ArrayList<ChirFuncArena>): Unit {
         let types = pkg.typeArena
         for (body in bodies) {
             scan(pkg, body, HashSet<FuncId>())
@@ -192,56 +243,66 @@ class ImmutableCheck {
             }
         }
 
-        let defs = HashMap<String, DefId>()
-        for (id in pkg.definitions) { defs[flowString(types, types.ReadDefinition(id).name)] = id }
-        for (definition in declarations.GetCurPkgCustomTypeDef()) {
-            if (definition.TestAttr(Attribute.PUBLIC) || definition.TestAttr(Attribute.GENERIC_INSTANTIATED)) { continue }
-            let id = defs.get(definition.GetIdentifier()) ?? continue
+        let setterKind = UInt8(FuncKindIndex(FuncKind.SETTER))
+        for (id in pkg.definitions) {
+            let definition = types.ReadDefinition(id)
+            if (flowAttr((definition.attrBits, definition.attrHigh), Attribute.IMPORTED) ||
+                flowAttr((definition.attrBits, definition.attrHigh), Attribute.PUBLIC) ||
+                flowAttr((definition.attrBits, definition.attrHigh), Attribute.GENERIC_INSTANTIATED)) { continue }
             if (!genericSetterUsed.contains(id)) {
-                for (method in definition.GetMethods()) {
-                    let setter = (method as Function) ?? continue
-                    if (setter.GetFuncKind() != FuncKind.SETTER) { continue }
-                    let setterId = pkg.FindFunctionId(setter) ?? continue
-                    if (calledSetters.contains(setterId)) { continue }
-                    var name = setter.GetSrcCodeIdentifier()
+                for (m in 0..definition.methods.len) {
+                    let setterId = types.DeclarationIdAt(definition.methods, m)
+                    let setter = types.ReadFunction(setterId)
+                    if (setter.kind != setterKind || calledSetters.contains(setterId)) { continue }
+                    var name = flowString(types, setter.sourceName)
                     if (name.startsWith("$")) {
                         name = name[1..]
                         if (name.endsWith("set")) { name = name[..name.size - 3] }
                     }
-                    flowEmit(findings, source.propertyLocation(setter), "G_VAR_01_prefer_immutable_prop", [name])
+                    flowEmit(findings, source.propertyLocation(pkg, setterId), "G_VAR_01_prefer_immutable_prop", [name])
                 }
             }
-            let members = definition.GetAllInstanceVars()
-            for (index in (members.size - definition.GetDirectInstanceVars().size)..members.size) {
-                let member = members[index]
-                if (member.loc.IsInvalidPos() || member.loc.GetAbsPath().isEmpty() || member.TestAttr(Attribute.READONLY)) { continue }
-                if ((memberWrites.get("${id}/${index}")?.size ?? 0) <= 1 && !source.derivedMacro(member.loc)) {
-                    flowEmit(findings, member.loc, "G_VAR_01_prefer_immutable_member", [member.name])
+            let inherited = flowMemberCount(types, flowTypeDef(types, definition.superClass))
+            for (i in 0..definition.members.len) {
+                let memberId = types.DeclarationIdAt(definition.members, i)
+                let member = types.ReadMember(memberId)
+                let loc = source.memberLocation(pkg, memberId)
+                if (loc.IsInvalidPos() || loc.GetAbsPath().isEmpty() ||
+                    flowAttr((member.attrBits, member.attrHigh), Attribute.READONLY)) { continue }
+                let index = inherited + UInt64(i)
+                if ((memberWrites.get("${id}/${index}")?.size ?? 0) <= 1 && !source.derivedMacro(loc)) {
+                    flowEmit(findings, loc, "G_VAR_01_prefer_immutable_member", [flowString(types, member.name)])
                 }
             }
         }
 
-        let globalIds = HashMap<String, GlobalId>()
+        let importedGlobals = HashSet<GlobalId>()
+        for (id in pkg.srcCodeImportedVars) { importedGlobals.add(id) }
         let genericChanged = HashSet<String>()
         for (id in pkg.globals) {
             let global = types.ReadGlobal(id)
-            globalIds[flowString(types, global.name)] = id
             if (global.owner != ARENA_INVALID_ID && (writes.get("global/${id}") ?? 0) > 0) {
                 let generic = types.ReadDefinition(global.owner).genericDecl
                 if (generic != ARENA_INVALID_ID) { genericChanged.add(globalKey(types, global, generic)) }
             }
         }
-        for (variable in declarations.GetGlobalVarsWithInit(includeSrcCodeImported: false)) {
-            let id = globalIds.get(variable.GetIdentifier()) ?? continue
+        for (id in pkg.globals) {
+            if (importedGlobals.contains(id)) { continue }
             let global = types.ReadGlobal(id)
+            if (global.initializerKind == 0 ||
+                flowAttr((global.attrBits, global.attrHigh), Attribute.IMPORTED)) { continue }
             let key = "global/${id}"
-            if (variable.TestAttr(Attribute.READONLY) || variable.TestAttr(Attribute.PUBLIC) ||
+            if (flowAttr((global.attrBits, global.attrHigh), Attribute.READONLY) ||
+                flowAttr((global.attrBits, global.attrHigh), Attribute.PUBLIC) ||
                 changed.contains(key) || (writes.get(key) ?? 0) > 0) { continue }
-            if (let Some(parent) <- variable.GetParentCustomTypeDef()) {
-                if (parent.TestAttr(Attribute.PUBLIC) || parent.TestAttr(Attribute.GENERIC_INSTANTIATED) ||
+            if (global.owner != ARENA_INVALID_ID) {
+                let parent = types.ReadDefinition(global.owner)
+                if (flowAttr((parent.attrBits, parent.attrHigh), Attribute.PUBLIC) ||
+                    flowAttr((parent.attrBits, parent.attrHigh), Attribute.GENERIC_INSTANTIATED) ||
                     genericChanged.contains(globalKey(types, global, global.owner))) { continue }
             }
-            flowEmit(findings, variable.GetDebugLocation(), "G_VAR_01_prefer_immutable_var", [variable.GetSrcCodeIdentifier()])
+            flowEmit(findings, source.globalLocation(pkg, id), "G_VAR_01_prefer_immutable_var",
+                [flowString(types, global.sourceName)])
         }
     }
 }

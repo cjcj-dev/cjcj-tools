@@ -19,20 +19,18 @@ class SharedLocation {
 class SpawnMutexCheck {
     let findings: ArrayList<Finding>
     let pkg: ChirArenaPackage
+    let source: FlowSourceInfo
     let addresses = FlowAddresses()
-    let globalLocations = HashMap<String, DebugLocation>()
-    let definitions = HashMap<String, CustomTypeDef>()
     let targets = HashMap<String, SharedLocation>()
     let writes = HashSet<String>()
     let unlocked = HashMap<String, HashMap<String, DebugLocation>>()
     let locked = HashMap<String, HashMap<String, HashMap<String, DebugLocation>>>()
     let mutexes = HashMap<String, SharedLocation>()
 
-    init(findings: ArrayList<Finding>, pkg: ChirArenaPackage, declarations: Package) {
+    init(findings: ArrayList<Finding>, pkg: ChirArenaPackage, source: FlowSourceInfo) {
         this.findings = findings
         this.pkg = pkg
-        for (global in declarations.GetGlobalVarsRef()) { globalLocations[global.GetIdentifier()] = global.GetDebugLocation() }
-        for (def in declarations.GetAllCustomTypeDef()) { definitions[def.GetIdentifier()] = def }
+        this.source = source
     }
 
     func describe(address: FlowAddress): SharedLocation {
@@ -45,18 +43,18 @@ class SpawnMutexCheck {
         let global = address.globalId()
         if (global != ARENA_INVALID_ID) {
             let row = types.ReadGlobal(global)
-            location = globalLocations.get(flowString(types, row.name)) ?? location
+            let globalLoc = source.globalLocation(pkg, global)
+            if (!globalLoc.IsInvalidPos()) { location = globalLoc }
             if (row.owner != ARENA_INVALID_ID && flowAttr((row.attrBits, row.attrHigh), Attribute.STATIC)) {
                 name = flowString(types, types.ReadDefinition(row.owner).sourceName) + "." + name
             }
         }
         var def = flowTypeDef(types, flowType(body, value))
         for (index in address.path) {
-            let member = flowMember(types, def, index) ?? break
+            let (memberId, member) = flowMemberWithId(types, def, index) ?? break
             if (name == "this") {
-                if (let Some(shell) <- definitions.get(flowString(types, types.ReadDefinition(def).name))) {
-                    location = shell.GetInstanceVar(Int64(index)).loc
-                }
+                let memberLoc = source.memberLocation(pkg, memberId)
+                if (!memberLoc.IsInvalidPos()) { location = memberLoc }
             }
             name += "." + flowString(types, member.name)
             def = flowTypeDef(types, member.typeId)

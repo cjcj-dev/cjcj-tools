@@ -48,30 +48,33 @@ func temporaryFilesAtExit(body: ChirBodyReader, initial: HashSet<String>,
     })
 }
 
-func checkTemporaryFiles(findings: ArrayList<Finding>, pkg: ChirArenaPackage, declarations: Package,
+func checkTemporaryFiles(findings: ArrayList<Finding>, pkg: ChirArenaPackage, source: FlowSourceInfo,
     bodies: ArrayList<ChirFuncArena>): Unit {
+    let types = pkg.typeArena
     let defaults = HashMap<FuncId, HashSet<String>>()
     let positions = HashMap<FuncId, HashMap<String, DebugLocation>>()
     let ends = HashMap<FuncId, DebugLocation>()
-    for (function in declarations.GetGlobalFunctionsRef()) {
-        let id = pkg.FindFunctionId(function) ?? continue
-        let location = function.GetDebugLocation()
+    for (id in 0u32..pkg.FunctionCount()) {
+        let location = source.functionLocation(pkg, id)
         if (!location.IsInvalidPos()) { ends[id] = location }
     }
     let helperKind = UInt8(FuncKindIndex(FuncKind.DEFAULT_PARAMETER_FUNC))
-    for (function in declarations.GetGlobalFunctionsRef()) {
-        if (function.GetFuncKind() != FuncKind.DEFAULT_PARAMETER_FUNC) { continue }
-        let host = function.GetParamDftValHostFunc().flatMap({ fn => pkg.FindFunctionId(fn) }) ?? continue
-        let body = pkg.FindFunctionId(function).flatMap({ id => pkg.GetBody(id) }) ?? continue
-        if (body.RootGroup() == ARENA_INVALID_ID || flowEntry(body) == ARENA_INVALID_ID) { continue }
-        if (!defaults.contains(host)) {
-            defaults[host] = HashSet<String>()
-            positions[host] = HashMap<String, DebugLocation>()
+    for (host in 0u32..pkg.FunctionCount()) {
+        let row = types.ReadFunction(host)
+        for (i in 0..row.defaultHelpers.len) {
+            let helper = types.DeclarationIdAt(row.defaultHelpers, i)
+            if (helper == ARENA_INVALID_ID) { continue }
+            let body = pkg.GetBody(helper) ?? continue
+            if (body.RootGroup() == ARENA_INVALID_ID || flowEntry(body) == ARENA_INVALID_ID) { continue }
+            if (!defaults.contains(host)) {
+                defaults[host] = HashSet<String>()
+                positions[host] = HashMap<String, DebugLocation>()
+            }
+            temporaryFilesAtExit(body, HashSet<String>(), { path, _, _ =>
+                defaults[host].add(path)
+                ()
+            }, positions[host])
         }
-        temporaryFilesAtExit(body, HashSet<String>(), { path, _, _ =>
-            defaults[host].add(path)
-            ()
-        }, positions[host])
     }
     for (body in bodies) {
         let id = body.FunctionId()

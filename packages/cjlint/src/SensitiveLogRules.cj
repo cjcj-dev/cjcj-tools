@@ -1,6 +1,7 @@
 package cjlint
 
 import cjcj::chir.*
+import cjcj::chir.opt.ArenaConstAnalysis
 import std.collection.*
 
 func flowSubtype(types: ChirTypeReader, id: DefId, name: String, packageName: String, visited: HashSet<DefId>): Bool {

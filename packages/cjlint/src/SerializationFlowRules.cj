@@ -183,12 +183,8 @@ class SerializationFlowCheck {
     }
 }
 
-func checkSerializationFlow(findings: ArrayList<Finding>, pkg: ChirArenaPackage, declarations: Package): Unit {
+func checkSerializationFlow(findings: ArrayList<Finding>, pkg: ChirArenaPackage, source: FlowSourceInfo): Unit {
     let types = pkg.typeArena
-    let shells = HashMap<FuncId, Function>()
-    for (function in declarations.GetGlobalFunctionsRef()) {
-        if (let Some(id) <- pkg.FindFunctionId(function)) { shells[id] = function }
-    }
     for (id in pkg.definitions) {
         let def = types.ReadDefinition(id)
         if (flowAttr((def.attrBits, def.attrHigh), Attribute.GENERIC_INSTANTIATED) ||
@@ -203,9 +199,9 @@ func checkSerializationFlow(findings: ArrayList<Finding>, pkg: ChirArenaPackage,
         }
         if (serialize == ARENA_INVALID_ID || deserialize == ARENA_INVALID_ID) { continue }
         let serial = pkg.GetBody(serialize) ?? continue
-        let deserial = shells.get(deserialize) ?? continue
+        if (types.ReadFunction(deserialize).name == ARENA_INVALID_ID) { continue }
         if (serial.RootGroup() == ARENA_INVALID_ID) { continue }
-        let check = SerializationFlowCheck(findings, pkg, deserial.GetDebugLocation())
+        let check = SerializationFlowCheck(findings, pkg, source.functionLocation(pkg, deserialize))
         walkFlow(serial, serial.RootGroup(), { expr => check.collect(serial, expr) })
         check.checkFunction(deserialize)
     }
