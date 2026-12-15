@@ -530,7 +530,7 @@ func constructCjcInvocation(compileTask: CompileTask, buildConfig: BuildConfig):
 }
 
 func isOptimizationOption(option: String): Bool {
-    option == "-O0" || option == "-O1" || option == "-O2" ||
+    option == "-O" || option == "-O0" || option == "-O1" || option == "-O2" ||
     option == "-O3" || option == "-Os" || option == "-Oz"
 }
 
@@ -569,7 +569,12 @@ func splitLinkOptionTokens(raw: String): ArrayList<String> {
     var escaped = false
     for (r in raw.runes()) {
         if (escaped) {
-            current.add(r)
+            if (r == r'"' || r == r'\\') {
+                current.add(r)
+            } else {
+                current.add(r'\\')
+                current.add(r)
+            }
             escaped = false
             continue
         }
@@ -595,6 +600,9 @@ func splitLinkOptionTokens(raw: String): ArrayList<String> {
                 }
         }
     }
+    if (escaped) {
+        current.add(r'\\')
+    }
     if (!current.isEmpty()) {
         tokens.add(String(current.toArray()))
     }
@@ -609,10 +617,22 @@ func isExternalLinkInputPath(token: String): Bool {
     lower.endsWith(".o") || lower.endsWith(".a") || lower.endsWith(".obj") || lower.endsWith(".lib")
 }
 
-func resolveLinkInputPath(token: String, rootPath: String, modulePath: String): Path {
+func isDarwinLoaderPlaceholder(token: String): Bool {
+    token == "@executable_path" || token.startsWith("@executable_path/") ||
+    token == "@loader_path" || token.startsWith("@loader_path/") ||
+    token == "@rpath" || token.startsWith("@rpath/")
+}
+
+func resolveLinkInputPath(token: String, rootPath: String, modulePath: String, baseDir!: ?String = None): Path {
     let raw = Path(token)
     if (raw.isAbsolute()) {
         return raw
+    }
+    if (let Some(parentDir) <- baseDir && !parentDir.isEmpty()) {
+        let fromParent = Path(parentDir).join(token)
+        if (exists(fromParent)) {
+            return fromParent
+        }
     }
     let fromRoot = Path(rootPath).join(token)
     if (exists(fromRoot)) {
@@ -640,30 +660,30 @@ func fingerprintLinkInputFile(path: Path): String {
             }
             return "${file.size}:${hasher.finish()}"
         }
-        return "${file.size}:mtime:${file.lastModificationTime.hashCode()}"
+        return "${file.size}:mtime:${file.lastModificationTime.toUnixTimeStamp().toNanoseconds()}"
     } catch (_: Exception) {
         return "missing"
     }
 }
 
 func collectLinkInputCacheOptions(tokens: ArrayList<String>, rootPath: String, modulePath: String,
-    out: ArrayList<String>, visitedRsp: HashSet<String>): Unit {
-    for (token in tokens) {
-        if (token.startsWith("@") && token.size > 1) {
-            let rspPath = token[1..]
-            let resolved = resolveLinkInputPath(rspPath, rootPath, modulePath)
-            let stamp = fingerprintLinkInputFile(resolved)
-            let key = try { canonicalize(resolved).toString() } catch (_: Exception) { resolved.toString() }
-            if (visitedRsp.contains(key)) {
-                continue
+    out: ArrayList<String>, visitedRsp: HashSet<String>, rspDir!: ?String = None): Unit {
+    var index = 0
+    while (index < tokens.size) {
+        let token = tokens[index]
+        index += 1
+        if (token == "-rpath" || token == "-install_name") {
+            if (index < tokens.size) {
+                index += 1
             }
-            visitedRsp.add(key)
-            out.add("cjpm-link-rsp:${rspPath.size}:${rspPath}:${stamp}")
-            if (stamp != "missing") {
-                try {
-                    let content = String.fromUtf8(File.readFrom(resolved))
-                    collectLinkInputCacheOptions(splitLinkOptionTokens(content), rootPath, modulePath, out, visitedRsp)
-                } catch (_: Exception) {}
+            continue
+        }
+        if (token == "--dynamic-list" || token == "--version-script" || token == "-exported_symbols_list") {
+            if (index < tokens.size) {
+                let scriptPath = tokens[index]
+                index += 1
+                let resolved = resolveLinkInputPath(scriptPath, rootPath, modulePath)
+                out.add("cjpm-link-script:${scriptPath.size}:${scriptPath}:${fingerprintLinkInputFile(resolved)}")
             }
             continue
         }
@@ -677,6 +697,32 @@ func collectLinkInputCacheOptions(tokens: ArrayList<String>, rootPath: String, m
             let scriptPath = token[17..]
             let resolved = resolveLinkInputPath(scriptPath, rootPath, modulePath)
             out.add("cjpm-link-script:${scriptPath.size}:${scriptPath}:${fingerprintLinkInputFile(resolved)}")
+            continue
+        }
+        if (token.startsWith("-exported_symbols_list=") && token.size > 23) {
+            let scriptPath = token[23..]
+            let resolved = resolveLinkInputPath(scriptPath, rootPath, modulePath)
+            out.add("cjpm-link-script:${scriptPath.size}:${scriptPath}:${fingerprintLinkInputFile(resolved)}")
+            continue
+        }
+        if (token.startsWith("@") && token.size > 1 && !isDarwinLoaderPlaceholder(token)) {
+            let rspPath = token[1..]
+            let resolved = resolveLinkInputPath(rspPath, rootPath, modulePath, baseDir: rspDir)
+            let stamp = fingerprintLinkInputFile(resolved)
+            let key = try { canonicalize(resolved).toString() } catch (_: Exception) { resolved.toString() }
+            if (visitedRsp.contains(key)) {
+                continue
+            }
+            visitedRsp.add(key)
+            out.add("cjpm-link-rsp:${rspPath.size}:${rspPath}:${stamp}")
+            if (stamp != "missing") {
+                try {
+                    let content = String.fromUtf8(File.readFrom(resolved))
+                    let parentDir = resolved.parent.toString()
+                    collectLinkInputCacheOptions(splitLinkOptionTokens(content), rootPath, modulePath, out, visitedRsp,
+                        rspDir: if (parentDir.isEmpty()) { rspDir } else { Some(parentDir) })
+                } catch (_: Exception) {}
+            }
             continue
         }
         if (isExternalLinkInputPath(token)) {

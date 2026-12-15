@@ -21,11 +21,12 @@ func optLevelReplacesExistingOptimizationFlags(): Unit {
         rootPkgName: "demo",
         outputType: Static,
         target: "x86_64-unknown-linux-gnu",
-        compileOption: "-O2 --trimpath /src",
+        compileOption: "-O -O2 --trimpath /src",
         overrideOption: "-Os -Woff all",
         optLevel: Some("1")
     )
     let args = appendCompilerOptions(task)
+    @Assert(!args.contains("-O"))
     @Assert(!args.contains("-O2"))
     @Assert(!args.contains("-Os"))
     @Assert(args.contains("-O1"))
@@ -35,6 +36,7 @@ func optLevelReplacesExistingOptimizationFlags(): Unit {
 
     let unchanged = task.copy(optLevel: Some(None))
     let origArgs = appendCompilerOptions(unchanged)
+    @Assert(origArgs.contains("-O"))
     @Assert(origArgs.contains("-O2"))
     @Assert(origArgs.contains("-Os"))
     @Assert(!origArgs.contains("-O1"))
@@ -99,8 +101,96 @@ func cliLinkOptionAndOverrideApplyOnlyToTargetTasks(): Unit {
         let macroTasks = createPackageCompileTasks(macroItem, cfg, HashMap<String, HashMap<String, TaskId>>())
         @Assert(macroTasks.size, 1)
         @Assert(macroTasks[0].linkOption, "host_macro.o")
+
+        // Native-build macro packages must also stay isolated from CLI link overrides.
+        let nativeCfg = BuildConfig()
+        nativeCfg.isCrossCompile = false
+        nativeCfg.isCompilePipelineParallel = false
+        nativeCfg.cliOverrideLinkOption = Some("app_only.o")
+        nativeCfg.cliLinkOption = "-lapp_only"
+        let nativeMacro = ResolveItem()
+        nativeMacro.fullName = "native_mac"
+        nativeMacro.rootPkgName = "native_mac"
+        nativeMacro.outputType = Dynamic
+        nativeMacro.hasProdFiles = true
+        nativeMacro.isMacroPackage = true
+        nativeMacro.targetPlatform = true
+        nativeMacro.nativePlatform = false
+        nativeMacro.packagePath = CJMPSource(".", ".")
+        nativeMacro.linkOption = "native_macro.o"
+        nativeCfg.packageList = PackageList([nativeMacro])
+        let nativeMacroTasks = createPackageCompileTasks(nativeMacro, nativeCfg, HashMap<String, HashMap<String, TaskId>>())
+        @Assert(nativeMacroTasks.size, 1)
+        @Assert(nativeMacroTasks[0].linkOption, "native_macro.o")
     } finally {
         crossCompileTarget = before
+    }
+}
+
+@Test
+func splitLinkOptionTokensPreservesWindowsBackslashes(): Unit {
+    let singleEscaped = splitLinkOptionTokens(#""C:\dir\nested.o" @"C:\build\inputs.rsp""#)
+    @Assert(singleEscaped.toArray(), [#"C:\dir\nested.o"#, #"@C:\build\inputs.rsp"#])
+
+    let doubleEscaped = splitLinkOptionTokens(#""C:\\dir\\nested.o" "path with \"quote\"\\end""#)
+    @Assert(doubleEscaped.toArray(), [#"C:\dir\nested.o"#, #"path with "quote"\end"#])
+}
+
+@Test
+func linkInputCacheHandlesTwoTokenScriptsDarwinRpathAndNestedRspParentDir(): Unit {
+    let scratch = Directory.createTemp(getTempDirectory())
+    try {
+        let root = scratch.toString()
+        let subDir = scratch.join("sub")
+        Directory.create(subDir)
+        let dynlist = scratch.join("dyn.list")
+        let verscript = scratch.join("ver.map")
+        let exported = scratch.join("darwin.exp")
+        let nestedObj = scratch.join("nested.o")
+        let parentRsp = subDir.join("parent.rsp")
+        let childRsp = subDir.join("child.rsp")
+
+        File.writeTo(dynlist, "{ sym_a; };".toArray())
+        File.writeTo(verscript, "V1 { global: *; };".toArray())
+        File.writeTo(exported, "_main\n".toArray())
+        File.writeTo(nestedObj, "NESTED_V1".toArray())
+        // child.rsp is relative to parent.rsp's directory (sub/), not workspace root.
+        File.writeTo(childRsp, "\"${nestedObj.toString()}\"\n".toArray())
+        File.writeTo(parentRsp, "@child.rsp\n".toArray())
+
+        let linkOpt = "-rpath @executable_path/../lib -rpath @loader_path/../lib @rpath/libfoo.dylib " +
+            "--dynamic-list dyn.list --version-script ver.map -exported_symbols_list darwin.exp @sub/parent.rsp"
+        let before = linkInputCacheOptions(linkOpt, root, root)
+        // Must NOT treat @executable_path, @loader_path, or @rpath as response files.
+        for (entry in before) {
+            @Assert(!entry.contains("executable_path"))
+            @Assert(!entry.contains("loader_path"))
+            @Assert(!entry.contains("rpath/libfoo.dylib"))
+        }
+        // Expect: dyn.list, ver.map, darwin.exp, sub/parent.rsp, child.rsp, nested.o (6 entries, none missing).
+        @Assert(before.size, 6)
+        for (entry in before) {
+            @Assert(!entry.endsWith(":missing"))
+        }
+
+        // Editing each two-token script and nested object must change the corresponding fingerprint.
+        File.writeTo(dynlist, "{ sym_b; };".toArray())
+        let afterDyn = linkInputCacheOptions(linkOpt, root, root)
+        @Assert(before[0] != afterDyn[0])
+
+        File.writeTo(verscript, "V2 { global: *; };".toArray())
+        let afterVer = linkInputCacheOptions(linkOpt, root, root)
+        @Assert(afterDyn[1] != afterVer[1])
+
+        File.writeTo(exported, "_other\n".toArray())
+        let afterExp = linkInputCacheOptions(linkOpt, root, root)
+        @Assert(afterVer[2] != afterExp[2])
+
+        File.writeTo(nestedObj, "NESTED_V2".toArray())
+        let afterNested = linkInputCacheOptions(linkOpt, root, root)
+        @Assert(afterExp[5] != afterNested[5])
+    } finally {
+        remove(scratch, recursive: true)
     }
 }
 

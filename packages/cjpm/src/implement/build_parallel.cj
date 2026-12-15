@@ -1321,14 +1321,12 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
             buildConfig.globalConfig.nativeOverrideOption
         } else { buildConfig.globalConfig.overrideCompileOption }
 
-        let baseLinkOption = if (isNativeForCross) {
-            r.nativeLinkOption
-        } else if (let Some(overrideLink) <- buildConfig.cliOverrideLinkOption) {
-            overrideLink
-        } else { r.linkOption }
         let linkOption = if (isNativeForCross) {
-            baseLinkOption
+            r.nativeLinkOption
+        } else if (isMacro) {
+            r.linkOption
         } else {
+            let baseLinkOption = buildConfig.cliOverrideLinkOption ?? r.linkOption
             combineOptionString(baseLinkOption, buildConfig.cliLinkOption)
         }
 
