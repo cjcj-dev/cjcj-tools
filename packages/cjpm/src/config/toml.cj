@@ -528,7 +528,7 @@ public func verifyModuleConfigPost(cfg: TomlInfo, path: String, isTest!: Bool = 
     return isValid
 }
 
-func verifyLinkOption(option: String, configFilePath: String): Bool {
+public func verifyLinkOption(option: String, configFilePath: String): Bool {
     var uncheckedOption = option
     var optionWithoutOrigin = ""
     while (let Some(originIndex) <- uncheckedOption.indexOf(b'$')) {

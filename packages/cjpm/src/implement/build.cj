@@ -282,8 +282,10 @@ func getResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: B
     }
     buildConfig.jsonInformation = dm.jsonMap
     buildConfig.globalConfig.scriptList = dm.globalConfig.scriptList
-    buildConfig.globalConfig.overrideCompileOption = dm.globalConfig.overrideCompileOption
-    buildConfig.globalConfig.nativeOverrideOption = dm.globalConfig.nativeOverrideOption
+    buildConfig.globalConfig.overrideCompileOption = combineOptionString(
+        dm.globalConfig.overrideCompileOption, buildConfig.cliOverrideCompileOption)
+    buildConfig.globalConfig.nativeOverrideOption = combineOptionString(
+        dm.globalConfig.nativeOverrideOption, buildConfig.cliOverrideCompileOption)
 
     if (!configureLtoAndCombineBuild(buildConfig, tomlInfo)) {
         return Option<ModuleResolve>.None
@@ -527,19 +529,171 @@ func constructCjcInvocation(compileTask: CompileTask, buildConfig: BuildConfig):
     return res
 }
 
+func isOptimizationOption(option: String): Bool {
+    option == "-O0" || option == "-O1" || option == "-O2" ||
+    option == "-O3" || option == "-Os" || option == "-Oz"
+}
+
 // Shared by the actual invocation and its incremental input. Dependency paths
 // are constructed separately after their producing tasks have completed.
 func appendCompilerOptions(compileTask: CompileTask): ArrayList<String> {
-    let res = ArrayList<String>()
+    let compileArgs = ArrayList<String>()
     for (option in compileTask.customizedOption) {
-        res.add(all: extractOptionByString(option))
+        compileArgs.add(all: extractOptionByString(option))
     }
-    res.add(all: extractOptionByString(compileTask.compileOption))
-    res.add(all: extractOptionByString(compileTask.overrideOption))
+    compileArgs.add(all: extractOptionByString(compileTask.compileOption))
+    compileArgs.add(all: extractOptionByString(compileTask.overrideOption))
+    let res = ArrayList<String>()
+    if (let Some(level) <- compileTask.optLevel) {
+        for (arg in compileArgs) {
+            if (!isOptimizationOption(arg)) {
+                res.add(arg)
+            }
+        }
+        res.add("-O${level}")
+    } else {
+        res.add(all: compileArgs)
+    }
     res.add(all: appendLinkOption(compileTask))
     res.add(all: getTypeCommand(compileTask))
     appendWasmJsAssetArgs(res, compileTask.wasmJsAssets)
     return res
+}
+
+const MAX_LINK_INPUT_CONTENT_HASH_BYTES: Int64 = 32 * 1024 * 1024
+
+func splitLinkOptionTokens(raw: String): ArrayList<String> {
+    let tokens = ArrayList<String>()
+    var current = ArrayList<Rune>()
+    var quoteChar: ?Rune = None
+    var escaped = false
+    for (r in raw.runes()) {
+        if (escaped) {
+            current.add(r)
+            escaped = false
+            continue
+        }
+        match (quoteChar) {
+            case Some(q) =>
+                if (q == r'"' && r == r'\\') {
+                    escaped = true
+                } else if (r == q) {
+                    quoteChar = None
+                } else {
+                    current.add(r)
+                }
+            case None =>
+                if (r == r' ' || r == r'\t' || r == r'\r' || r == r'\n') {
+                    if (!current.isEmpty()) {
+                        tokens.add(String(current.toArray()))
+                        current.clear()
+                    }
+                } else if (r == r'"' || r == r'\'') {
+                    quoteChar = Some(r)
+                } else {
+                    current.add(r)
+                }
+        }
+    }
+    if (!current.isEmpty()) {
+        tokens.add(String(current.toArray()))
+    }
+    return tokens
+}
+
+func isExternalLinkInputPath(token: String): Bool {
+    if (token.isEmpty() || token.startsWith("-")) {
+        return false
+    }
+    let lower = token.toAsciiLower()
+    lower.endsWith(".o") || lower.endsWith(".a") || lower.endsWith(".obj") || lower.endsWith(".lib")
+}
+
+func resolveLinkInputPath(token: String, rootPath: String, modulePath: String): Path {
+    let raw = Path(token)
+    if (raw.isAbsolute()) {
+        return raw
+    }
+    let fromRoot = Path(rootPath).join(token)
+    if (exists(fromRoot)) {
+        return fromRoot
+    }
+    if (!modulePath.isEmpty()) {
+        let fromModule = Path(modulePath).join(token)
+        if (exists(fromModule)) {
+            return fromModule
+        }
+    }
+    return fromRoot
+}
+
+func fingerprintLinkInputFile(path: Path): String {
+    try {
+        let file = FileInfo(canonicalize(path))
+        if (!file.isRegular()) {
+            return "missing"
+        }
+        if (file.size <= MAX_LINK_INPUT_CONTENT_HASH_BYTES) {
+            var hasher = DefaultHasher()
+            for (byte in File.readFrom(file.path)) {
+                hasher.write(byte)
+            }
+            return "${file.size}:${hasher.finish()}"
+        }
+        return "${file.size}:mtime:${file.lastModificationTime.hashCode()}"
+    } catch (_: Exception) {
+        return "missing"
+    }
+}
+
+func collectLinkInputCacheOptions(tokens: ArrayList<String>, rootPath: String, modulePath: String,
+    out: ArrayList<String>, visitedRsp: HashSet<String>): Unit {
+    for (token in tokens) {
+        if (token.startsWith("@") && token.size > 1) {
+            let rspPath = token[1..]
+            let resolved = resolveLinkInputPath(rspPath, rootPath, modulePath)
+            let stamp = fingerprintLinkInputFile(resolved)
+            let key = try { canonicalize(resolved).toString() } catch (_: Exception) { resolved.toString() }
+            if (visitedRsp.contains(key)) {
+                continue
+            }
+            visitedRsp.add(key)
+            out.add("cjpm-link-rsp:${rspPath.size}:${rspPath}:${stamp}")
+            if (stamp != "missing") {
+                try {
+                    let content = String.fromUtf8(File.readFrom(resolved))
+                    collectLinkInputCacheOptions(splitLinkOptionTokens(content), rootPath, modulePath, out, visitedRsp)
+                } catch (_: Exception) {}
+            }
+            continue
+        }
+        if (token.startsWith("--dynamic-list=") && token.size > 15) {
+            let scriptPath = token[15..]
+            let resolved = resolveLinkInputPath(scriptPath, rootPath, modulePath)
+            out.add("cjpm-link-script:${scriptPath.size}:${scriptPath}:${fingerprintLinkInputFile(resolved)}")
+            continue
+        }
+        if (token.startsWith("--version-script=") && token.size > 17) {
+            let scriptPath = token[17..]
+            let resolved = resolveLinkInputPath(scriptPath, rootPath, modulePath)
+            out.add("cjpm-link-script:${scriptPath.size}:${scriptPath}:${fingerprintLinkInputFile(resolved)}")
+            continue
+        }
+        if (isExternalLinkInputPath(token)) {
+            let resolved = resolveLinkInputPath(token, rootPath, modulePath)
+            out.add("cjpm-link-input:${token.size}:${token}:${fingerprintLinkInputFile(resolved)}")
+        }
+    }
+}
+
+func linkInputCacheOptions(linkOption: String, rootPath: String, modulePath: String): ArrayList<String> {
+    let out = ArrayList<String>()
+    if (linkOption.isEmpty()) {
+        return out
+    }
+    let visitedRsp = HashSet<String>()
+    collectLinkInputCacheOptions(splitLinkOptionTokens(linkOption), rootPath, modulePath, out, visitedRsp)
+    return out
 }
 
 func appendWasmJsAssetArgs(args: ArrayList<String>, assets: ArrayList<String>): Unit {
@@ -640,7 +794,7 @@ func appendLinkOption(compileTask: CompileTask): ArrayList<String> {
     if (compileTask.linkOption.isEmpty()) {
         return ArrayList<String>()
     }
-    if (compileTask.outputType == Static && !compileTask.requiredForTests) {
+    if (compileTask.outputType == Obj || (compileTask.outputType == Static && !compileTask.requiredForTests)) {
         return ArrayList<String>()
     }
     return ArrayList<String>(["--link-options", compileTask.linkOption])

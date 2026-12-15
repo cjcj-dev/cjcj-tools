@@ -318,7 +318,7 @@ func parseEachArgs(input: String): ArrayList<String> {
     return res
 }
 
-func combineOptionString(preStr: String, postStr: String): String {
+public func combineOptionString(preStr: String, postStr: String): String {
     if (preStr.isEmpty() || postStr.isEmpty()) {
         return preStr + postStr
     }
@@ -357,6 +357,21 @@ public func checkEnvVars(envVar: String, path: String): Bool {
         }
     }
 
+    return true
+}
+
+// Check environment config in CLI option values
+public func checkCliEnvVars(envVar: String, optionName: String): Bool {
+    let regexEnvVars = Regex("\\$\\{(.*?)\\}")
+    let matchDataArray: Array<MatchData> = regexEnvVars.findAll(envVar, group: true)
+    let keyRegex = Regex(#"^\${[a-zA-Z]+[_a-zA-Z0-9]*}$"#)
+    for (matchData in matchDataArray) {
+        let key = matchData.matchString(0)
+        if (keyRegex.find(key).isNone()) {
+            eprintln("Error: the environment variable '${key}' is wrong in '${optionName}'")
+            return false
+        }
+    }
     return true
 }
 

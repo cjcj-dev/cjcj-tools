@@ -13,7 +13,8 @@ import cjpm.implement.*
 import cjpm.config.*
 
 let BUILD_LONG_OPTION: Array<String> = ["verbose", "coverage", "output=", "target=", "enable-features=",
-    "export-compile-commands=", "no-feature-deduce", "incremental", "target-dir=", "jobs=", "lint", "mock", "member=", "skip-script", "wasm-threads"]
+    "export-compile-commands=", "no-feature-deduce", "incremental", "target-dir=", "jobs=", "lint", "mock", "member=",
+    "skip-script", "wasm-threads", "opt-level=", "override-compile-option=", "link-option=", "override-link-option="]
 let BUILD_SHORT_OPTION: String = "Vo:gij:lm:"
 let BUILD_USAGE: String = """
 Compile a local module and all of its dependencies.
@@ -39,6 +40,10 @@ Available options:
   -l, --lint                    enable cjlint code check
   --mock                        enable support of mocking classes in tests
   --export-compile-commands <file>  write the selected compilation database after success
+  --opt-level <level>           override optimization level (0, 1, 2, 3, s, z)
+  --override-compile-option <value>  append extra compiler options to all packages
+  --link-option <value>         append extra linker options to target link steps
+  --override-link-option <value>  replace package/target linker options for target link steps
   --skip-script                 disable script 'build.cj'."""
 @When[os == "Windows"]
 let EXAMPLE_OUTPUT_NAME = "main.exe"
@@ -98,7 +103,8 @@ class BuildCommand <: Handle {
             return false
         }
 
-        let options = ["-o", "--output", "--target", "--target-dir", "--export-compile-commands", "-m", "--member"]
+        let options = ["-o", "--output", "--target", "--target-dir", "--export-compile-commands", "-m", "--member",
+            "--opt-level", "--override-compile-option", "--link-option", "--override-link-option"]
         for (val in options) {
             if (unparseArgs.contains(val)) {
                 eprintln("Error: the '${val}' option needs a value")
@@ -164,6 +170,22 @@ class BuildCommand <: Handle {
             return false
         }
 
+        if (!handleOptLevelOption(argMap, buildConfig)) {
+            return false
+        }
+
+        if (!handleOverrideCompileOption(argMap, buildConfig)) {
+            return false
+        }
+
+        if (!handleLinkOption(argMap, buildConfig)) {
+            return false
+        }
+
+        if (!handleOverrideLinkOption(argMap, buildConfig)) {
+            return false
+        }
+
         if (let Some(val) <- handleMemberOption(argMap)) {
             buildConfig.memberModule = val
         } else {
@@ -214,5 +236,68 @@ public func handleParallelSize(argMap: HashMap<String, String>): Bool {
             return true
         }
     }
+    return true
+}
+
+public func handleOptLevelOption(argMap: HashMap<String, String>, buildConfig: BuildConfig): Bool {
+    let (level, flag) = getArgValue(argMap, "--opt-level")
+    if (!flag) {
+        return true
+    }
+    match (level) {
+        case "0" | "1" | "2" | "3" | "s" | "z" =>
+            buildConfig.cliOptLevel = Some(level)
+            return true
+        case _ =>
+            eprintln("Error: the '--opt-level' option must be one of 0, 1, 2, 3, s, z")
+            return false
+    }
+}
+
+public func handleOverrideCompileOption(argMap: HashMap<String, String>, buildConfig: BuildConfig): Bool {
+    let (raw, flag) = getArgValue(argMap, "--override-compile-option")
+    if (!flag) {
+        return true
+    }
+    if (!checkCliEnvVars(raw, "--override-compile-option")) {
+        return false
+    }
+    let expanded = replaceEnvVars(raw)
+    if (!safeCheck(expanded, "--override-compile-option")) {
+        return false
+    }
+    buildConfig.cliOverrideCompileOption = fixCompileOption(expanded, "--override-compile-option")
+    return true
+}
+
+public func handleLinkOption(argMap: HashMap<String, String>, buildConfig: BuildConfig): Bool {
+    let (raw, flag) = getArgValue(argMap, "--link-option")
+    if (!flag) {
+        return true
+    }
+    if (!checkCliEnvVars(raw, "--link-option")) {
+        return false
+    }
+    let expanded = replaceEnvVars(raw.replace(#"${ORIGIN}"#, "$ORIGIN"))
+    if (!verifyLinkOption(expanded, "--link-option")) {
+        return false
+    }
+    buildConfig.cliLinkOption = expanded
+    return true
+}
+
+public func handleOverrideLinkOption(argMap: HashMap<String, String>, buildConfig: BuildConfig): Bool {
+    let (raw, flag) = getArgValue(argMap, "--override-link-option")
+    if (!flag) {
+        return true
+    }
+    if (!checkCliEnvVars(raw, "--override-link-option")) {
+        return false
+    }
+    let expanded = replaceEnvVars(raw.replace(#"${ORIGIN}"#, "$ORIGIN"))
+    if (!verifyLinkOption(expanded, "--override-link-option")) {
+        return false
+    }
+    buildConfig.cliOverrideLinkOption = Some(expanded)
     return true
 }

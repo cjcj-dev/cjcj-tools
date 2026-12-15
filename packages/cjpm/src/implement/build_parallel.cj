@@ -65,6 +65,7 @@ public struct CompileTask {
         // A set of option fields from `cjpm.toml` of a module, specialized for this particular package
         public let compileOption!: String = "", 
         public let overrideOption!: String = "", 
+        public let optLevel!: ?String = None,
         public let linkOption!: String = "", 
         public let customizedOption!: ArrayList<String> = ArrayList(), 
         // Stores names of all subpackages of a module to combine them into a single compilation unit
@@ -142,6 +143,7 @@ public struct CompileTask {
         isCrossCompile!: ?Bool = None,
         compileOption!: ?String = None,
         overrideOption!: ?String = None,
+        optLevel!: ??String = None<?String>,
         linkOption!: ?String = None,
         customizedOption!: ?ArrayList<String> = None,
         subPkgSet!: ?HashSet<String> = None,
@@ -187,6 +189,7 @@ public struct CompileTask {
             isCrossCompile: isCrossCompile ?? this.isCrossCompile,
             compileOption: compileOption ?? this.compileOption,
             overrideOption: overrideOption ?? this.overrideOption,
+            optLevel: optLevel ?? this.optLevel,
             linkOption: linkOption ?? this.linkOption,
             customizedOption: customizedOption ?? this.customizedOption,
             subPkgSet: subPkgSet ?? this.subPkgSet,
@@ -475,6 +478,11 @@ private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileT
     let comp: () -> CompilerOptions = { =>
         let res = appendCommandOptions(compileTask)
         res.add(all: appendCompilerOptions(compileTask))
+        if (!compileTask.linkOption.isEmpty() && compileTask.outputType != Obj &&
+            (compileTask.outputType != Static || compileTask.requiredForTests)) {
+            res.add(all: linkInputCacheOptions(compileTask.linkOption, buildConfig.globalConfig.rootPath,
+                compileTask.modulePath))
+        }
         if (isWasmTarget(compileTask.target)) {
             res.add(all: wasmSdkInputs)
             res.add(compileTask.modulePath)
@@ -1313,9 +1321,16 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
             buildConfig.globalConfig.nativeOverrideOption
         } else { buildConfig.globalConfig.overrideCompileOption }
 
-        let linkOption = if (isNativeForCross) {
+        let baseLinkOption = if (isNativeForCross) {
             r.nativeLinkOption
+        } else if (let Some(overrideLink) <- buildConfig.cliOverrideLinkOption) {
+            overrideLink
         } else { r.linkOption }
+        let linkOption = if (isNativeForCross) {
+            baseLinkOption
+        } else {
+            combineOptionString(baseLinkOption, buildConfig.cliLinkOption)
+        }
 
         let sourceSetDAG = r.packagePath.sourceSets
         let srcDirToTaskId = HashMap<String, TaskId>()
@@ -1421,6 +1436,7 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
                 isCrossCompile: isCrossCompile,
                 compileOption: compileOption,
                 overrideOption: overrideOption,
+                optLevel: buildConfig.cliOptLevel,
                 linkOption: linkOption,
                 customizedOption: customizedOption,
                 subPkgSet: subPkgSet,

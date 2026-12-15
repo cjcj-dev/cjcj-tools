@@ -871,6 +871,10 @@ public enum CjcParallelConfig {
 
 public class BuildConfig <: CommandConfig {
     public var wasmThreads: Bool = false
+    public var cliOptLevel: ?String = None
+    public var cliOverrideCompileOption: String = ""
+    public var cliLinkOption: String = ""
+    public var cliOverrideLinkOption: ?String = None
     public var exportCompileCommands: String = ""
     public let compileCommands = HashMap<String, String>()
     public let compileCommandsMutex = Mutex()
@@ -913,6 +917,18 @@ public class BuildConfig <: CommandConfig {
         var cacheData = ArrayList<String>()
         if (isCov) {
             cacheData.add("--coverage")
+        }
+        if (let Some(level) <- cliOptLevel) {
+            cacheData.add("--opt-level=${level}")
+        }
+        if (!cliOverrideCompileOption.isEmpty()) {
+            cacheData.add("--override-compile-option=${cliOverrideCompileOption}")
+        }
+        if (let Some(overrideLink) <- cliOverrideLinkOption) {
+            cacheData.add("--override-link-option=${overrideLink}")
+        }
+        if (!cliLinkOption.isEmpty()) {
+            cacheData.add("--link-option=${cliLinkOption}")
         }
         cacheData.add(all: customizedOption)
         return cacheData
