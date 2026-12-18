@@ -24,7 +24,7 @@ main(args: Array<String>): Int64 {
         DiskFile.writeTo(path, source.toArray())
         let document = SemanticDocument(DocumentSnapshot(path, 1, source), args[0])
         println("COMPILE success=${document.succeeded} errors=${document.diagnostics.GetErrorCount()} records=${document.records.size}")
-        for (d in document.records) { println("DIAGNOSTIC " + (if (d.isRefactor) { d.errorMessage } else { d.diagMessage })) }
+        for (d in document.records) { println("DIAGNOSTIC " + d.errorMessage) }
         if (candidateMode) {
             let accepted = requested == "shadow" || requested == "parameter" || requested == "value"
             if (document.succeeded != accepted) { throw Exception("CANDIDATE_SEMA_TARGET " + requested) }

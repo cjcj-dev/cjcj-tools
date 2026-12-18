@@ -292,7 +292,7 @@ class Server {
                     first = ProtocolPositionAt(source.buffer, beginOffset)
                     last = ProtocolPositionAt(source.buffer, max(beginOffset, endOffset))
                 }
-                let message = if (diag.isRefactor) { diag.errorMessage } else { diag.diagMessage }
+                let message = diag.errorMessage
                 if (begin.fileID == 0) {
                     getStdErr().writeln("LSP_ANALYSIS_DIAGNOSTIC sdk=" + sdk + " file=" + snapshot.uri +
                         " succeeded=" + semantic.succeeded.toString() + " message=" + message)

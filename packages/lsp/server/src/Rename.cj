@@ -159,7 +159,7 @@ class RenameTransaction {
                 let candidate = SemanticDocument(nextSources[old.snapshot.uri], sdk, importPaths: [temporary],
                     companions: peers.toArray(), compilerArguments: args.toArray(), noSubpackages: old.noSubpackages)
                 if (!candidate.succeeded) {
-                    for (diag in candidate.records) { getStdErr().writeln(if (diag.isRefactor) { diag.errorMessage } else { diag.diagMessage }) }
+                    for (diag in candidate.records) { getStdErr().writeln(diag.errorMessage) }
                     throw IllegalArgumentException("Rename candidate failed semantic analysis")
                 }
                 // Match FindSerializationFile: grouped paths across all roots are

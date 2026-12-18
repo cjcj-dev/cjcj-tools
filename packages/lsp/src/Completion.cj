@@ -109,7 +109,7 @@ extend SemanticDocument {
             if (diagnostic.diagSeverity != DiagSeverity.DS_ERROR) { continue }
             let begin = if (diagnostic.isRefactor) { diagnostic.mainHint.range.begin } else { diagnostic.start }
             let end = if (diagnostic.isRefactor) { diagnostic.mainHint.range.end } else { diagnostic.end }
-            let message = if (diagnostic.isRefactor) { diagnostic.errorMessage } else { diagnostic.diagMessage }
+            let message = diagnostic.errorMessage
             if (begin.fileID == 0 || end.fileID != begin.fileID) { return message }
             let source = compiler.GetSourceManager().GetSource(begin.fileID)
             let first = source.PosToOffset(begin); let last = max(first, source.PosToOffset(end))
