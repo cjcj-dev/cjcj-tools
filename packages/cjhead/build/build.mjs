@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-import {frontendArchives, frontendCxxLibraries} from '../../build/native-host.mjs';
+import {frontendArchives, frontendCxxLibraries, frontendLlvmLibraries} from '../../build/native-host.mjs';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -47,7 +47,7 @@ if (command === 'build') {
     }
   }
   const product = path.join(build, exe);
-  const link = [...frontendArchives(libraries), path.resolve(v['llvm-lib']), ...frontendCxxLibraries()];
+  const link = [...frontendArchives(libraries), ...frontendLlvmLibraries(path.resolve(v['llvm-lib'])), ...frontendCxxLibraries()];
   if (process.platform !== 'win32') {
     link.push('-rpath', process.platform === 'darwin' ? '@executable_path/../lib' : '$ORIGIN/../lib');
   }

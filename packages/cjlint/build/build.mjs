@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-import {windows, frontendCxxLibraries, hostTriple, tuple, executable as exe, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
+import {windows, frontendCxxLibraries, frontendLlvmLibraries, hostTriple, tuple, executable as exe, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -57,7 +57,7 @@ if(action==='build') {
     :process.platform==='darwin'?['-export_dynamic','-rpath','@executable_path/../lib']:[];
   const manifest=fs.readFileSync(path.join(source,'cjpm.toml.in'),'utf8')
     .replace('@TARGET@',hostTriple)
-    .replace('@OPTIONS@',()=>nativePackageOptions(project,[...macroExports,configObject,llvmShim,llvmLibrary,...frontendCxxLibraries()],'-O2'))
+    .replace('@OPTIONS@',()=>nativePackageOptions(project,[...macroExports,configObject,llvmShim,...frontendLlvmLibraries(llvmLibrary),...frontendCxxLibraries()],'-O2'))
     .replace('@FRONTEND@',JSON.stringify(directories.map(p=>path.join(artifacts,p+'@cjcj'))));
   fs.writeFileSync(path.join(project,'cjpm.toml'),manifest);
   const cjpmSdk=path.resolve(v['cjpm-sdk']??sdk);

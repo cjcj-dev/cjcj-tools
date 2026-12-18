@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-import {windows, frontendCxxLibraries, hostTriple, tuple, executable, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
+import {windows, frontendCxxLibraries, frontendLlvmLibraries, hostTriple, tuple, executable, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -65,7 +65,7 @@ if(o.server){
  const stdxModules=windows?installedStdx:path.resolve(o['json-build'],'modules',tuple,'stdx');
  const stdxLib=windows?installedStdx:path.resolve(o['json-build'],'lib',tuple);
  bins.push(build+'/target/release/cangjie_lsp_core',build+'/target/release/cangjie_lsp_protocol',stdxModules);
- const link=[o['runtime-config'],o['llvm-shim'],o['llvm-library'],...frontendCxxLibraries(),
+ const link=[o['runtime-config'],o['llvm-shim'],...frontendLlvmLibraries(o['llvm-library']),...frontendCxxLibraries(),
  path.join(stdxLib,'libstdx.encoding.json.a'),
  ...(windows?[path.join(stdxLib,'libstdx.encoding.jsonFFI.a')]:[]),
  path.join(stdxLib,'libstdx.serialization.serialization.a')];

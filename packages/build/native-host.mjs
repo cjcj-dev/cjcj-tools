@@ -17,7 +17,8 @@ export function hostTarget(platform = process.platform, arch = process.arch) {
 export const {hostTriple, tuple} = hostTarget();
 export const executable = file => file + (windows ? '.exe' : '');
 export const dllRoots = sdk => [path.join(sdk,'runtime/lib',tuple), path.join(sdk,'lib',tuple),
-  path.join(sdk,'third_party/llvm/bin'), path.join(sdk,'tools/lib'), path.join(sdk,'bin')];
+  path.join(sdk,'third_party/llvm/bin'), path.join(sdk,'third_party/mingw/bin'), path.join(sdk,'tools/lib'), path.join(sdk,'bin'),
+  ...(process.env.MINGW_PATH ? [path.join(process.env.MINGW_PATH,'bin')] : [])];
 
 export function buildEnv(sdk, cjpmSdk=sdk) {
   const env={...process.env,CANGJIE_HOME:sdk};
@@ -37,13 +38,22 @@ export function frontendArchives(archives, platform = process.platform) {
     : ['--start-group', ...archives, '--end-group'];
 }
 
+export function frontendLlvmLibraries(llvmLibrary, platform = process.platform) {
+  if (platform !== 'win32') return [llvmLibrary];
+  const foundation = path.join(path.dirname(llvmLibrary), 'libLLVM-Foundation-15.dll');
+  return fs.statSync(foundation, {throwIfNoEntry: false})?.isFile()
+    ? [llvmLibrary, foundation]
+    : [llvmLibrary];
+}
+
 export function frontendCxxLibraries(platform = process.platform, mingw = process.env.MINGW_PATH) {
   if (platform === 'darwin') return ['-lc++'];
   if (platform !== 'win32') return ['-lstdc++'];
   if (!mingw) throw Error('MINGW_PATH is required for the selected Windows C++ runtime');
-  // The SDK's static archives precede user -L paths. Match LLVM's DLL runtime explicitly.
+  // The SDK's static archives precede user -L paths. Pass full DLL import paths directly
+  // without -L so MINGW_PATH's libpthread.dll.a cannot shadow the SDK's static libpthread.a.
   const lib = path.join(mingw, 'x86_64-w64-mingw32/lib');
-  return ['-L'+lib, path.join(lib, 'libc++.dll.a'), path.join(lib, 'libunwind.dll.a')];
+  return [path.join(lib, 'libc++.dll.a'), path.join(lib, 'libunwind.dll.a')];
 }
 
 // CJPM passes compile-option tokens as cjc argv. Keep the response reference

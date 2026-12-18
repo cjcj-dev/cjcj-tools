@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-import {windows, tuple, frontendArchives, frontendCxxLibraries, executable as exe, buildEnv, loaderEnv, installDlls} from '../../build/native-host.mjs';
+import {windows, tuple, frontendArchives, frontendCxxLibraries, frontendLlvmLibraries, executable as exe, buildEnv, loaderEnv, installDlls} from '../../build/native-host.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -42,7 +42,7 @@ if(command==='build'){
   }
  }
  const runtime=path.resolve(v['runtime-config']??path.join(source,'runtime_shim/cjc_runtime_config.o'));
- const links=[...frontendArchives(archives),runtime,shim,llvm,...frontendCxxLibraries()];
+ const links=[...frontendArchives(archives),runtime,shim,...frontendLlvmLibraries(llvm),...frontendCxxLibraries()];
  for(const input of links)argv.push('--link-option',input);
  argv.push('-o',exe(path.join(build,'cjcompat')));
  const ownRevision=spawnSync('git',['rev-parse','HEAD'],{cwd:tool,encoding:'utf8'});
