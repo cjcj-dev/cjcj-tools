@@ -40,25 +40,24 @@ func checkEnumDeclarationNames(engine: RuleEngine, root: File): Unit {
 
 // Compare actual frontend type identity and declared inheritance. The optional
 // extension map is used by G.ENU.02; G.FUN.03 checks declared inheritance only.
-func inheritsResolvedType(base: Ty, derived: Ty, extensions: HashMap<Ty, ArrayList<Type>>,
-    visited: HashSet<Ty>): Bool {
+func inheritsResolvedType(base: Ty, derived: Ty, extensions: HashMap<Ty, ArrayList<Type>>): Bool {
     if (!derived.IsClassLike()) { return false }
-    if (base == derived) { return true }
-    if (visited.contains(derived)) { return false }
-    visited.add(derived)
-    if (let Some(declaration) <- Ty.GetDeclOfTy(derived)) {
-        if (let Some(classLike) <- (declaration as ClassLikeDecl)) {
-            for (parent in classLike.inheritedTypes) {
-                if (let Some(parentType) <- parent.GetTy()) {
-                    if (parentType == base || inheritsResolvedType(base, parentType, extensions, visited)) { return true }
+    let visited = HashSet<Ty>()
+    let pending = ArrayList<Ty>([derived])
+    while (!pending.isEmpty()) {
+        let current = pending.remove(at: pending.size - 1)
+        if (base == current) { return true }
+        if (!current.IsClassLike() || !visited.add(current)) { continue }
+        if (let Some(declaration) <- Ty.GetDeclOfTy(current)) {
+            if (let Some(classLike) <- (declaration as ClassLikeDecl)) {
+                for (parent in classLike.inheritedTypes) {
+                    if (let Some(parentType) <- parent.GetTy()) { pending.add(parentType) }
                 }
             }
         }
-    }
-    if (let Some(parents) <- extensions.get(derived)) {
-        for (parent in parents) {
-            if (let Some(parentType) <- parent.GetTy()) {
-                if (parentType == base || inheritsResolvedType(base, parentType, extensions, visited)) { return true }
+        if (let Some(parents) <- extensions.get(current)) {
+            for (parent in parents) {
+                if (let Some(parentType) <- parent.GetTy()) { pending.add(parentType) }
             }
         }
     }
@@ -77,8 +76,8 @@ func enumArgumentOverlap(left: Ty, right: Ty, extensions: HashMap<Ty, ArrayList<
     if (!left.IsClassLike()) {
         return left.kind == right.kind || left.kind == TypeKind.TYPE_GENERICS || right.kind == TypeKind.TYPE_GENERICS
     }
-    return inheritsResolvedType(left, right, extensions, HashSet<Ty>()) ||
-        inheritsResolvedType(right, left, extensions, HashSet<Ty>())
+    return inheritsResolvedType(left, right, extensions) ||
+        inheritsResolvedType(right, left, extensions)
 }
 
 func checkEnumCallable(engine: RuleEngine, declaration: FuncDecl, seen: ArrayList<EnumCallable>,

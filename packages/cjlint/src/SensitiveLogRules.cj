@@ -4,18 +4,22 @@ import cjcj::chir.*
 import cjcj::chir.opt.ArenaConstAnalysis
 import std.collection.*
 
-func flowSubtype(types: ChirTypeReader, id: DefId, name: String, packageName: String, visited: HashSet<DefId>): Bool {
-    if (id == ARENA_INVALID_ID || visited.contains(id)) { return false }
-    visited.add(id)
-    let def = types.ReadDefinition(id)
-    if (flowString(types, def.sourceName) == name && flowString(types, def.packageName) == packageName) { return true }
-    for (parents in [def.parents, def.extendInterfaces]) {
-        for (index in 0..parents.len) {
-            let parent = flowTypeDef(types, types.DeclarationIdAt(parents, index))
-            if (flowSubtype(types, parent, name, packageName, visited)) { return true }
+func flowSubtype(types: ChirTypeReader, id: DefId, name: String, packageName: String): Bool {
+    let visited = HashSet<DefId>()
+    let pending = ArrayList<DefId>([id])
+    while (!pending.isEmpty()) {
+        let current = pending.remove(at: pending.size - 1)
+        if (current == ARENA_INVALID_ID || !visited.add(current)) { continue }
+        let def = types.ReadDefinition(current)
+        if (flowString(types, def.sourceName) == name && flowString(types, def.packageName) == packageName) { return true }
+        for (parents in [def.parents, def.extendInterfaces]) {
+            for (index in 0..parents.len) {
+                pending.add(flowTypeDef(types, types.DeclarationIdAt(parents, index)))
+            }
         }
+        pending.add(flowTypeDef(types, def.superClass))
     }
-    return flowSubtype(types, flowTypeDef(types, def.superClass), name, packageName, visited)
+    return false
 }
 
 func flowLogLevel(body: ChirBodyReader, value: ValId): Bool {
@@ -36,8 +40,8 @@ func flowLogArgument(body: ChirBodyReader, expr: ExprId): ValId {
     let args = flowArgs(body, expr)
     let index = if (name == "log") { 2 } else { 1 }
     if (args.size <= index || (name == "log" && !flowLogLevel(body, args[1]))) { return ARENA_INVALID_ID }
-    if (!flowSubtype(types, function.owner, "Logger", "stdx.log", HashSet<DefId>()) &&
-        !flowSubtype(types, flowTypeDef(types, flowType(body, args[0])), "Logger", "stdx.log", HashSet<DefId>())) {
+    if (!flowSubtype(types, function.owner, "Logger", "stdx.log") &&
+        !flowSubtype(types, flowTypeDef(types, flowType(body, args[0])), "Logger", "stdx.log")) {
         return ARENA_INVALID_ID
     }
     return args[index]

@@ -59,7 +59,8 @@ class FlowAddresses {
         for (index in 0..min(Int64(params.len), args.size)) {
             let param = target.IdAt(params, UInt32(index))
             let binding = resolve(caller, args[index], [])
-            if (binding.root.body.FunctionId() != target.FunctionId() || binding.root.value != param) {
+            if (binding.root.value == ARENA_INVALID_ID ||
+                binding.root.body.FunctionId() != target.FunctionId() || binding.root.value != param) {
                 next["${target.FunctionId()}/${param}"] = binding
             }
         }
@@ -68,30 +69,55 @@ class FlowAddresses {
     }
 
     func resolve(body: ChirBodyReader, value: ValId, path: Array<UInt64>): FlowAddress {
-        if (let Some(alias) <- aliases.get("${body.FunctionId()}/${value}")) {
-            return resolve(alias.root.body, alias.root.value, alias.path.concat(path))
-        }
-        let expr = flowDef(body, value)
-        if (expr != ARENA_INVALID_ID) {
-            let kind = flowKind(body, expr)
-            if (kind == ExprKind.LOAD || flowCast(kind)) { return resolve(body, body.Operand(expr, 0), path) }
-            if (kind == ExprKind.GET_ELEMENT_REF || kind == ExprKind.FIELD) {
-                return resolve(body, body.Operand(expr, 0), flowIndexPath(body, expr).concat(path))
+        var currentBody = body
+        var current = value
+        var currentPath = path
+        let visited = HashSet<UInt64>()
+        while (current != ARENA_INVALID_ID &&
+            visited.add((UInt64(currentBody.FunctionId()) << 32) | UInt64(current))) {
+            if (let Some(alias) <- aliases.get("${currentBody.FunctionId()}/${current}")) {
+                currentBody = alias.root.body
+                current = alias.root.value
+                currentPath = alias.path.concat(currentPath)
+                continue
             }
-        }
-        let types = body.Types()
-        let def = flowTypeDef(types, flowType(body, value))
-        if (!path.isEmpty() && def != ARENA_INVALID_ID && flowEnvironment(types.ReadDefinition(def), types)) {
-            for (index in 0..body.ReadValue(value).userLen) {
-                let store = body.User(value, index)
-                if (flowKind(body, store) != ExprKind.STORE_ELEMENT_REF || body.Operand(store, 1) != value) { continue }
-                let field = flowIndexPath(body, store)
-                if (field.size == 1 && field[0] == path[0]) {
-                    return resolve(body, body.Operand(store, 0), path[1..])
+            let expr = flowDef(currentBody, current)
+            if (expr != ARENA_INVALID_ID) {
+                let kind = flowKind(currentBody, expr)
+                if (kind == ExprKind.LOAD || flowCast(kind)) {
+                    current = currentBody.Operand(expr, 0)
+                    continue
+                }
+                if (kind == ExprKind.GET_ELEMENT_REF || kind == ExprKind.FIELD) {
+                    currentPath = flowIndexPath(currentBody, expr).concat(currentPath)
+                    current = currentBody.Operand(expr, 0)
+                    continue
                 }
             }
+            if (!currentPath.isEmpty()) {
+                let capture = capturedValue(currentBody, current, currentPath[0])
+                if (capture != ARENA_INVALID_ID) {
+                    current = capture
+                    currentPath = currentPath[1..]
+                    continue
+                }
+            }
+            return FlowAddress(FlowValueRef(currentBody, current), currentPath)
         }
-        return FlowAddress(FlowValueRef(body, value), path)
+        return FlowAddress(FlowValueRef(body, ARENA_INVALID_ID), [])
+    }
+
+    private func capturedValue(body: ChirBodyReader, value: ValId, index: UInt64): ValId {
+        let types = body.Types()
+        let def = flowTypeDef(types, flowType(body, value))
+        if (def == ARENA_INVALID_ID || !flowEnvironment(types.ReadDefinition(def), types)) { return ARENA_INVALID_ID }
+        for (i in 0..body.ReadValue(value).userLen) {
+            let store = body.User(value, i)
+            if (flowKind(body, store) != ExprKind.STORE_ELEMENT_REF || body.Operand(store, 1) != value) { continue }
+            let field = flowIndexPath(body, store)
+            if (field.size == 1 && field[0] == index) { return body.Operand(store, 0) }
+        }
+        return ARENA_INVALID_ID
     }
 }
 

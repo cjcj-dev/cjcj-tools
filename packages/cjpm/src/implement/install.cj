@@ -156,9 +156,12 @@ func installProject(installConfig: InstallConfig): Bool {
     installConfig.globalConfig.originDir = buildConfig.globalConfig.originDir
     installConfig.globalConfig.rootName = buildConfig.globalConfig.rootName
 
-    let flag = installBinary(installConfig)
-    saveInstallList(installConfig.root)
-    return flag
+    let installed = installBinary(installConfig)
+    let saved = saveInstallList(installConfig.root)
+    if (!installed || !saved) {
+        return false
+    }
+    return buildConfig.globalConfig.isSkipScript || runScript(buildConfig.scriptConfig, Post, "install")
 }
 
 func isSkipBuild(installConfig: InstallConfig): Bool {
@@ -196,9 +199,12 @@ func isSkipBuild(installConfig: InstallConfig): Bool {
     if (installConfig.verbose) {
         println("cjpm install: skip build, output is in '${installConfig.globalConfig.targetDir}'")
     }
-    let flag = installBinary(installConfig)
-    saveInstallList(installConfig.root)
-    return flag
+    let installed = installBinary(installConfig)
+    let saved = saveInstallList(installConfig.root)
+    if (!installed || !saved) {
+        return false
+    }
+    return installed
 }
 
 func installBinary(installConfig: InstallConfig): Bool {

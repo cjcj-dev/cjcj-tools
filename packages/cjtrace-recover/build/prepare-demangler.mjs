@@ -30,19 +30,23 @@ const compression = await fs.readFile(path.join(input, 'Compression.cj'), 'utf8'
 const containers = ['StringRef', 'IntRef'].map(name => declaration(compression, 'public class ' + name + ' {'));
 await fs.writeFile(path.join(output, 'MangleUtils.cj'),
   'package cjcj::mangle\n\n' + [...constants, ...functions, ...containers].join('\n\n') + '\n');
-// T271's native demangler already rejects bare D. Carry that exact, approved
-// compatibility correction on generated build input. Newer compiler sources
-// already own the same correction; accept only its exact reverse-applicable
-// shape, rather than ignoring any failed patch or changing the input original.
-const patch = fileURLToPath(new URL('mangle-bare-D.diff', import.meta.url));
-function patchStatus(options) {
+// Apply the corrections to the build copy. Also accept compiler inputs that
+// already contain them, as verified by the reverse dry run.
+function patchStatus(patch, options) {
   const result = spawnSync('patch', ['--batch', '--fuzz=0', '-p1', '-i', patch, ...options], {cwd: output, stdio: 'inherit'});
   if (result.error) throw result.error;
-  if (result.signal) throw Error('mangle-bare-D patch interrupted: ' + result.signal);
+  if (result.signal) throw Error('Demangler patch interrupted: ' + result.signal);
   return result.status;
 }
-if (patchStatus(['--forward', '--dry-run']) === 0) {
-  if (patchStatus(['--forward']) !== 0) throw Error('mangle-bare-D patch failed after preparation check');
-} else if (patchStatus(['--reverse', '--dry-run']) !== 0) {
-  throw Error('mangle-bare-D source shape changed; update the explicit compiler source contract');
+for (const name of ['mangle-bare-D.diff', 'mangle-bounds-DeCompression.diff', 'mangle-bounds-Demangler.diff']) {
+  const patch = fileURLToPath(new URL(name, import.meta.url));
+  if (patchStatus(patch, ['--forward', '--dry-run']) === 0) {
+    if (patchStatus(patch, ['--forward']) !== 0) throw Error(name + ' failed after preparation check');
+  } else if (patchStatus(patch, ['--reverse', '--dry-run']) !== 0) {
+    if (name === 'mangle-bare-D.diff') {
+      throw Error(name + ' source shape changed; update the explicit compiler source contract');
+    }
+    // Older or fixture inputs may omit the affected implementation. Leave
+    // those copies unchanged while retaining strict checks for present code.
+  }
 }

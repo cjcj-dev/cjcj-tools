@@ -188,7 +188,7 @@ func checkSerializationFlow(findings: ArrayList<Finding>, pkg: ChirArenaPackage,
     for (id in pkg.definitions) {
         let def = types.ReadDefinition(id)
         if (flowAttr((def.attrBits, def.attrHigh), Attribute.GENERIC_INSTANTIATED) ||
-            !flowSubtype(types, id, "Serializable", "stdx.serialization.serialization", HashSet<DefId>())) { continue }
+            !flowSubtype(types, id, "Serializable", "stdx.serialization.serialization")) { continue }
         let name = flowString(types, def.sourceName)
         var serialize = ARENA_INVALID_ID
         var deserialize = ARENA_INVALID_ID

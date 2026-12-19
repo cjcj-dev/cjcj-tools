@@ -88,7 +88,7 @@ class SpawnMutexCheck {
         }
     }
 
-    func visitFunction(id: FuncId, body: ChirBodyReader, args: Array<ValId>, incoming: Option<SharedLocation>,
+    func visitFunction(id: FuncId, body: ChirBodyReader, args: Array<ValId>, incoming: (Bool, Option<SharedLocation>),
         seen: HashSet<String>, active: HashSet<FuncId>): Unit {
         if (active.contains(id)) { return }
         let target = match (pkg.GetBody(id)) {
@@ -105,13 +105,21 @@ class SpawnMutexCheck {
         }
     }
 
-    func visit(body: ChirBodyReader, block: BlockId, incoming: Option<SharedLocation>, seen: HashSet<String>,
+    func visit(body: ChirBodyReader, block: BlockId, incoming: (Bool, Option<SharedLocation>), seen: HashSet<String>,
         active: HashSet<FuncId>): Unit {
-        let lockKey = if (let Some(lock) <- incoming) { lock.key } else { "unlocked" }
-        let state = "${body.FunctionId()}/${block}/" + lockKey
-        if (seen.contains(state)) { return }
-        seen.add(state)
-        var mutex = incoming
+        let pending = ArrayList<(BlockId, Bool, Option<SharedLocation>)>([(block, incoming[0], incoming[1])])
+        while (!pending.isEmpty()) {
+            let (current, unknownLock, mutex) = pending.remove(at: pending.size - 1)
+            let lockKey = if (let Some(lock) <- mutex) { lock.key } else { if (unknownLock) { "unknown" } else { "unlocked" } }
+            if (current == ARENA_INVALID_ID || !seen.add("${body.FunctionId()}/${current}/" + lockKey)) { continue }
+            visitBlock(body, current, (unknownLock, mutex), pending, seen, active)
+        }
+    }
+
+    private func visitBlock(body: ChirBodyReader, block: BlockId, lock: (Bool, Option<SharedLocation>),
+        pending: ArrayList<(BlockId, Bool, Option<SharedLocation>)>, seen: HashSet<String>, active: HashSet<FuncId>): Unit {
+        var unknownLock = lock[0]
+        var mutex = lock[1]
         let types = pkg.typeArena
         let row = body.ReadBlock(block)
         var expr = row.firstExpr
@@ -123,18 +131,25 @@ class SpawnMutexCheck {
                 let name = flowString(types, fn.sourceName)
                 let args = flowArgs(body, expr)
                 if (!args.isEmpty() && (name == "lock" || name == "unlock") &&
-                    (flowSubtype(types, fn.owner, "Lock", "std.sync", HashSet<DefId>()) ||
-                        flowSubtype(types, fn.owner, "ReentrantMutex", "std.sync", HashSet<DefId>()))) {
-                    mutex = if (name == "lock") { Some(describe(addresses.resolve(body, args[0], []))) } else { None }
+                    (flowSubtype(types, fn.owner, "Lock", "std.sync") ||
+                        flowSubtype(types, fn.owner, "ReentrantMutex", "std.sync"))) {
+                    if (name == "lock") {
+                        let address = addresses.resolve(body, args[0], [])
+                        unknownLock = address.root.value == ARENA_INVALID_ID
+                        mutex = if (unknownLock) { None } else { Some(describe(address)) }
+                    } else {
+                        unknownLock = false
+                        mutex = None
+                    }
                 }
                 if (fn.kind == UInt8(FuncKindIndex(FuncKind.LAMBDA))) {
-                    visitFunction(callee, body, args, mutex, seen, active)
+                    visitFunction(callee, body, args, (unknownLock, mutex), seen, active)
                 }
             }
             if (kind == ExprKind.STORE || kind == ExprKind.STORE_ELEMENT_REF) {
                 let path = if (kind == ExprKind.STORE) { Array<UInt64>() } else { flowIndexPath(body, expr) }
                 let address = addresses.resolve(body, body.Operand(expr, 1), path)
-                if (shared(body, block, address)) { access(describe(address), flowLocation(body, expr), mutex, true) }
+                if (!unknownLock && address.root.value != ARENA_INVALID_ID && shared(body, block, address)) { access(describe(address), flowLocation(body, expr), mutex, true) }
             } else if (kind == ExprKind.LOAD) {
                 let value = body.Operand(expr, 0)
                 let result = flowResult(body, expr)
@@ -143,7 +158,7 @@ class SpawnMutexCheck {
                 if (!intermediate && !flowAttr(body.ValueAttributes(value), Attribute.READONLY) &&
                     flowTypeName(types, flowType(body, value)) != "ReentrantMutex") {
                     let address = addresses.resolve(body, value, [])
-                    if (shared(body, block, address)) { access(describe(address), flowLocation(body, expr), mutex, false) }
+                    if (!unknownLock && address.root.value != ARENA_INVALID_ID && shared(body, block, address)) { access(describe(address), flowLocation(body, expr), mutex, false) }
                 }
             }
             expr = body.ReadLink(expr).next
@@ -151,14 +166,14 @@ class SpawnMutexCheck {
         let term = row.lastExpr
         if (term != ARENA_INVALID_ID) {
             for (index in body.FirstSuccessor(term)..body.OperandCount(term)) {
-                visit(body, flowSuccessor(body, term, index), mutex, seen, active)
+                pending.add((flowSuccessor(body, term, index), unknownLock, mutex))
             }
         }
     }
 
     func closureValue(body: ChirBodyReader, value: ValId): Unit {
         if (ArenaValueTag(value) == ARENA_FUNCTION) {
-            visitFunction(body.ReadValue(value).meta, body, [], None, HashSet<String>(), HashSet<FuncId>())
+            visitFunction(body.ReadValue(value).meta, body, [], (false, None), HashSet<String>(), HashSet<FuncId>())
             return
         }
         let expr = flowDef(body, value)
@@ -169,7 +184,7 @@ class SpawnMutexCheck {
                 let groups = body.OwnedGroups(expr)
                 for (index in 0..groups.len) {
                     let entry = body.ReadGroup(body.IdAt(groups, index)).entry
-                    if (entry != ARENA_INVALID_ID) { visit(body, entry, None, HashSet<String>(), HashSet<FuncId>()) }
+                    if (entry != ARENA_INVALID_ID) { visit(body, entry, (false, None), HashSet<String>(), HashSet<FuncId>()) }
                 }
                 return
             }
@@ -182,7 +197,7 @@ class SpawnMutexCheck {
             let method = types.DeclarationIdAt(methods, index)
             let name = flowString(types, types.ReadFunction(method).sourceName)
             if (name == "$GenericVirtualFunc" || name == "$InstVirtualFunc") {
-                visitFunction(method, body, [value], None, HashSet<String>(), HashSet<FuncId>())
+                visitFunction(method, body, [value], (false, None), HashSet<String>(), HashSet<FuncId>())
             }
         }
     }

@@ -24,8 +24,8 @@ func overloadParameterRelationship(left: FuncTy, right: FuncTy): Bool {
     if (left.paramTys.size != right.paramTys.size) { return false }
     let extensions = HashMap<Ty, ArrayList<Type>>()
     for (index in 0..left.paramTys.size) {
-        if (!inheritsResolvedType(left.paramTys[index], right.paramTys[index], extensions, HashSet<Ty>()) &&
-            !inheritsResolvedType(right.paramTys[index], left.paramTys[index], extensions, HashSet<Ty>())) { return false }
+        if (!inheritsResolvedType(left.paramTys[index], right.paramTys[index], extensions) &&
+            !inheritsResolvedType(right.paramTys[index], left.paramTys[index], extensions)) { return false }
     }
     return true
 }

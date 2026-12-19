@@ -2,6 +2,7 @@ package cjfmt
 
 import std.fs.*
 import std.collection.*
+import std.io.{readToEnd, SeekPosition}
 
 let usage = "Usage:\ncjfmt -f fileName [-o fileName] [-l start:end] [-c config]\ncjfmt -d fileDir [-o fileDir] [-c config]\n-h Show usage\n-v Show version"
 
@@ -10,13 +11,12 @@ func parseFormattingSource(input: String, value: String, stage: String): Syntax 
     catch (e: Exception) { throw Exception("${stage}: ${input}: ${e}") }
 }
 
-func formatFile(input: String, output: String, options: Options, args: Arguments): Unit {
-    let bytes = File.readFrom(input)
+func formatBytes(input: String, bytes: Array<UInt8>, options: Options, args: Arguments): Array<UInt8> {
     var raw = ""
     try { raw = String.fromUtf8(bytes) }
     catch (e: Exception) {
         println("Warning: invalid UTF-8; original source retained: ${input}")
-        File.writeTo(output, bytes); return
+        return bytes
     }
     let bom = if (raw.startsWith("\u{FEFF}")) { "\u{FEFF}" } else { "" }
     let text = raw[bom.size..]
@@ -31,30 +31,67 @@ func formatFile(input: String, output: String, options: Options, args: Arguments
             formatted = text
         }
     } else { println("Warning: cannot parse; original source retained: ${input}") }
-    File.writeTo(output, (bom + formatted).toArray())
+    return (bom + formatted).toArray()
 }
 
-func formatDirectory(input: Path, output: Path, options: Options, args: Arguments, ancestors: HashSet<String>): Unit {
-    let identity = canonicalize(input).toString()
-    if (ancestors.contains(identity)) { return }
-    ancestors.add(identity)
-    let entries = ArrayList<FileInfo>()
-    Directory.walk(canonicalize(input)) { info => entries.add(info); true }
-    for (entry in entries) {
-        let source = entry.path
-        let target = output.join(source.fileName)
-        if (!exists(source)) { continue }
-        if (!args.output.isEmpty() && canonicalize(source).toString() == canonicalize(args.output).toString()) { continue }
-        let resolved = FileInfo(canonicalize(source))
-        if (resolved.isDirectory()) {
-            if (ancestors.contains(resolved.path.toString())) { continue }
-            if (!exists(target)) { Directory.create(target, recursive: true) }
-            formatDirectory(source, target, options, args, ancestors)
-        } else if (resolved.isRegular() && source.toString().endsWith(".cj")) {
-            formatFile(source.toString(), target.toString(), options, args)
+func formatFile(input: String, output: String, options: Options, args: Arguments): Unit {
+    let source = canonicalize(input)
+    if (!FileInfo(source).isRegular()) { throw FSException("Source is not a regular file: '${input}'") }
+    let inPlace = input == output || (exists(output) && canonicalize(output) == source)
+    let formatted = try (file = File(source, if (inPlace) { OpenMode.ReadWrite } else { OpenMode.Read })) {
+        verifyFormatSource(file, input)
+        let bytes = formatBytes(input, readToEnd(file), options, args)
+        if (inPlace) {
+            file.seek(SeekPosition.Begin(0))
+            file.write(bytes)
+            file.setLength(bytes.size)
         }
+        bytes
     }
-    ancestors.remove(identity)
+    if (!inPlace) { File.writeTo(output, formatted) }
+}
+
+@When[os == "Windows"]
+func verifyFormatSource(file: File, input: String): Unit {
+    if (file.length < 0) { throw FSException("Source is not a regular file: '${input}'") }
+}
+
+@When[os != "Windows"]
+func verifyFormatSource(file: File, input: String): Unit {
+    // Reject non-seekable handles before reading, including when an entry was
+    // changed between the directory scan and the open.
+    if (file.length < 0) { throw FSException("Source is not a regular file: '${input}'") }
+    file.seek(SeekPosition.Begin(0))
+}
+
+func formatDirectory(input: Path, output: Path, options: Options, args: Arguments,
+    ancestors: HashSet<String>, outputRoot: Option<Path>): Unit {
+    let identity = canonicalize(input).toString()
+    if (!ancestors.add(identity)) {
+        eprintln("Warning: skipping directory link cycle at '${input}'")
+        return
+    }
+    try {
+        let entries = Directory.readFrom(Path(identity))
+        for (entry in entries) {
+            let source = entry.path
+            if (entry.isSymbolicLink() && !exists(source)) { continue }
+            let target = output.join(source.fileName)
+            let resolved = FileInfo(canonicalize(source))
+            if (outputRoot.map { root => resolved.path == root } ?? false) { continue }
+            if (resolved.isDirectory()) {
+                if (ancestors.contains(resolved.path.toString())) {
+                    eprintln("Warning: skipping directory link cycle at '${source}'")
+                    continue
+                }
+                if (!exists(target)) { Directory.create(target, recursive: true) }
+                formatDirectory(source, target, options, args, ancestors, outputRoot)
+            } else if (source.toString().endsWith(".cj")) {
+                if (resolved.isRegular()) { formatFile(source.toString(), target.toString(), options, args) }
+                else { eprintln("Warning: skipping non-regular source '${source}'") }
+            }
+        }
+    } finally { ancestors.remove(identity) }
 }
 
 main(args: Array<String>): Int64 {
@@ -68,7 +105,10 @@ main(args: Array<String>): Int64 {
             action.first = 0; action.last = Int64.Max
             let target = if (action.output.isEmpty()) { action.input } else { action.output }
             if (!exists(target)) { Directory.create(target, recursive: true) }
-            formatDirectory(Path(action.input), Path(target), options, action, HashSet<String>())
+            let sourceRoot = canonicalize(action.input)
+            let destination = canonicalize(target)
+            let outputRoot = if (destination == sourceRoot) { None } else { Some(destination) }
+            formatDirectory(sourceRoot, destination, options, action, HashSet<String>(), outputRoot)
         } else {
             if (!action.input.endsWith(".cj") || action.input.size < 4) {
                 throw Exception("CangjieFormat only support Cangjie source code file!")

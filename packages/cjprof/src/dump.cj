@@ -3,6 +3,10 @@
 package cjprof
 import std.fs.*
 foreign func kill(pid: Int32, signal: Int32): Int32
+foreign func access(path: CString, mode: Int32): Int32
+
+private const ENOENT: Int32 = 2
+private const ESRCH: Int32 = 3
 
 // Stage the copy beside the destination. A short input or failed publication
 // must leave the source available and the previous destination untouched.
@@ -36,9 +40,17 @@ func dumpHeap(pid: Int32, output: String): Int64 {
     removeIfExists(data)
     if (unsafe { kill(pid,10) } != 0) { throw IllegalArgumentException("Invalid pid") }
     println("Dumping heap ...")
-    while (!exists(data)) {
-        if (unsafe { kill(pid,0) } != 0) { throw IllegalArgumentException("process exited before heap dump was produced") }
-        sleep(100*Duration.millisecond)
+    try (filename = unsafe { LibC.mallocCString(data).asResource() }) {
+        while (unsafe { access(filename.value, 0) } != 0) {
+            let error = systemError()
+            if (error != ENOENT) {
+                throw FSException("cannot inspect heap dump file '${data}': errno=${error}")
+            }
+            if (unsafe { kill(pid, 0) } != 0 && systemError() == ESRCH) {
+                throw IllegalArgumentException("process exited before heap dump was produced")
+            }
+            sleep(100 * Duration.millisecond)
+        }
     }
     let err = replaceFile(data, output)
     if (err == 18) { // EXDEV on Linux

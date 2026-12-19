@@ -12,16 +12,18 @@ func upperCamelType(name: String): Bool {
     return true
 }
 
-func isExceptionClass(declaration: ClassDecl, visited: HashSet<Decl>): Bool {
-    for (base in declaration.inheritedTypes) {
-        let name = base.ToString()
-        if (name == "Exception" || name == "Error" || name == "Throwable") { return true }
-        if (let Some(ty) <- base.GetTy()) {
-            if (let Some(classTy) <- (ty as ClassTy)) {
-                if (let Some(parent) <- classTy.decl) {
-                    if (visited.contains(parent)) { continue }
-                    visited.add(parent)
-                    if (isExceptionClass(parent, visited)) { return true }
+func isExceptionClass(declaration: ClassDecl): Bool {
+    let visited = HashSet<Decl>()
+    let pending = ArrayList<ClassDecl>([declaration])
+    while (!pending.isEmpty()) {
+        let current = pending.remove(at: pending.size - 1)
+        if (!visited.add(current)) { continue }
+        for (base in current.inheritedTypes) {
+            let name = base.ToString()
+            if (name == "Exception" || name == "Error" || name == "Throwable") { return true }
+            if (let Some(ty) <- base.GetTy()) {
+                if (let Some(classTy) <- (ty as ClassTy)) {
+                    if (let Some(parent) <- classTy.decl) { pending.add(parent) }
                 }
             }
         }
@@ -71,7 +73,7 @@ func checkResolvedTypeNames(engine: RuleEngine, root: Node): Unit {
         if (let Some(declaration) <- (node as ClassDecl)) {
             let name = declaration.identifier.Val()
             if (!name.endsWith("Error") && !name.endsWith("Exception") &&
-                isExceptionClass(declaration, HashSet<Decl>())) {
+                isExceptionClass(declaration)) {
                 engine.emit(declaration, "G_NAM_03_exception_naming_information", [name])
             }
             diagnoseTypeName(engine, declaration)

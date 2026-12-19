@@ -123,7 +123,7 @@ public class WorkSpace <: Serializable<WorkSpace> {
 }
 
 public func checkForWorkspace(rootPath: String, tomlInfo: TomlInfo, memberModule: String, isDebug!: Bool = false,
-    isTest!: Bool = false, checkWorkspaceDir!: Bool = true): Bool {
+    isTest!: Bool = false, checkWorkspaceDir!: Bool = true, requireCLibs!: Bool = true): Bool {
     if (tomlInfo.isPkgConfig) {
         if (!memberModule.isEmpty()) {
             eprintln("Error: the -m/--member option can only be used in a workspace")
@@ -134,7 +134,7 @@ public func checkForWorkspace(rootPath: String, tomlInfo: TomlInfo, memberModule
     }
     COMMON_INFO.inWorkspace = true
 
-    if (!verifyModuleConfig(tomlInfo, rootPath, rootPath, isTest: isTest)) {
+    if (!verifyModuleConfig(tomlInfo, rootPath, rootPath, isTest: isTest, requireCLibs: requireCLibs)) {
         return false
     }
     let configFilePath: String = Path(rootPath).join(CONFIG_FILE_NAME).toString()

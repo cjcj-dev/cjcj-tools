@@ -3,18 +3,21 @@ package cjlint
 import cjcj::ast.*
 import std.collection.*
 
-func globalAssignmentTarget(input: Option<Expr>): Bool {
-    if (let Some(expression) <- input) {
-        if (let Some(reference) <- (expression as RefExpr)) {
-            if (let Some(target) <- reference.ref.target) {
-                if (target.astKind == ASTKind.VAR_DECL) {
-                    return target.TestAttr(Attribute.STATIC) || target.TestAttr(Attribute.GLOBAL)
-                }
-            }
-        }
-        if (let Some(member) <- (expression as MemberAccess)) { return globalAssignmentTarget(member.baseExpr) }
+func assignmentBase(input: Option<Expr>): Option<Expr> {
+    var current = input
+    while (let Some(expression) <- current) {
+        let member = (expression as MemberAccess) ?? break
+        current = member.baseExpr
     }
-    return false
+    return current
+}
+
+func globalAssignmentTarget(input: Option<Expr>): Bool {
+    let expression = assignmentBase(input) ?? return false
+    let reference = (expression as RefExpr) ?? return false
+    let target = reference.ref.target ?? return false
+    return target.astKind == ASTKind.VAR_DECL &&
+        (target.TestAttr(Attribute.STATIC) || target.TestAttr(Attribute.GLOBAL))
 }
 
 func initialGlobalAssignments(function: FuncDecl): Bool {
@@ -31,24 +34,14 @@ func initialGlobalAssignments(function: FuncDecl): Bool {
 }
 
 func orderedSideEffect(input: Option<Expr>, cache: HashMap<Decl, Bool>): Option<FuncDecl> {
-    if (let Some(expression) <- input) {
-        if (let Some(call) <- (expression as CallExpr)) {
-            if (let Some(base) <- call.baseFunc) {
-                if ((base as RefExpr).isSome()) { return orderedSideEffect(base, cache) }
-            }
-        }
-        if (let Some(reference) <- (expression as RefExpr)) {
-            if (let Some(target) <- reference.ref.target) {
-                if (let Some(function) <- (target as FuncDecl)) {
-                    if (function.astKind != ASTKind.FUNC_DECL) { return None }
-                    if (!cache.contains(function)) { cache[function] = initialGlobalAssignments(function) }
-                    if (cache[function]) { return function }
-                }
-            }
-        }
-        if (let Some(member) <- (expression as MemberAccess)) { return orderedSideEffect(member.baseExpr, cache) }
-    }
-    return None
+    let expression = assignmentBase(input) ?? return None
+    let base = if (let Some(call) <- (expression as CallExpr)) { call.baseFunc ?? return None } else { expression }
+    let reference = (base as RefExpr) ?? return None
+    let target = reference.ref.target ?? return None
+    let function = (target as FuncDecl) ?? return None
+    if (function.astKind != ASTKind.FUNC_DECL) { return None }
+    if (!cache.contains(function)) { cache[function] = initialGlobalAssignments(function) }
+    return if (cache[function]) { Some(function) } else { None }
 }
 
 func reorderedArguments(call: CallExpr): Bool {

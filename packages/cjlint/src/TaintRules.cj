@@ -98,29 +98,36 @@ class ExternalFlowCheck {
     }
 
     func successors(body: ChirBodyReader, block: BlockId, result: HashSet<BlockId>): Unit {
-        if (result.contains(block)) { return }
-        result.add(block)
-        let term = body.ReadBlock(block).lastExpr
-        if (term == ARENA_INVALID_ID) { return }
-        for (index in body.FirstSuccessor(term)..body.OperandCount(term)) {
-            successors(body, flowSuccessor(body, term, index), result)
+        let pending = ArrayList<BlockId>([block])
+        while (!pending.isEmpty()) {
+            let current = pending.remove(at: pending.size - 1)
+            if (current == ARENA_INVALID_ID || !result.add(current)) { continue }
+            let term = body.ReadBlock(current).lastExpr
+            if (term == ARENA_INVALID_ID) { continue }
+            for (index in body.FirstSuccessor(term)..body.OperandCount(term)) {
+                pending.add(flowSuccessor(body, term, index))
+            }
         }
     }
 
-    func decontaminate(body: ChirBodyReader, value: ValId, result: HashSet<BlockId>, visited: HashSet<ValId>): Unit {
-        if (visited.contains(value)) { return }
-        visited.add(value)
-        for (index in 0..body.ReadValue(value).userLen) {
-            let expr = body.User(value, index)
-            if (flowKind(body, expr) == ExprKind.BRANCH && body.Operand(expr, 0) == value) {
-                let first = body.FirstSuccessor(expr)
-                let yes = flowSuccessor(body, expr, first)
-                let no = flowSuccessor(body, expr, first + 1)
-                if (returns(body, yes)) { successors(body, no, result) }
-                if (returns(body, no)) { successors(body, yes, result) }
-            } else {
-                let next = flowResult(body, expr)
-                if (next != ARENA_INVALID_ID) { decontaminate(body, next, result, visited) }
+    func decontaminate(body: ChirBodyReader, value: ValId, result: HashSet<BlockId>): Unit {
+        let visited = HashSet<ValId>()
+        let pending = ArrayList<ValId>([value])
+        while (!pending.isEmpty()) {
+            let current = pending.remove(at: pending.size - 1)
+            if (current == ARENA_INVALID_ID || !visited.add(current)) { continue }
+            for (index in 0..body.ReadValue(current).userLen) {
+                let expr = body.User(current, index)
+                if (flowKind(body, expr) == ExprKind.BRANCH) {
+                    if (body.Operand(expr, 0) != current) { continue }
+                    let first = body.FirstSuccessor(expr)
+                    let yes = flowSuccessor(body, expr, first)
+                    let no = flowSuccessor(body, expr, first + 1)
+                    if (returns(body, yes)) { successors(body, no, result) }
+                    if (returns(body, no)) { successors(body, yes, result) }
+                } else {
+                    pending.add(flowResult(body, expr))
+                }
             }
         }
     }
@@ -220,7 +227,7 @@ class ExternalFlowCheck {
                 let root = flowLoadedFrom(body, value)
                 if (!guarded.contains(root)) {
                     let blocks = HashSet<BlockId>()
-                    decontaminate(body, root, blocks, HashSet<ValId>())
+                    decontaminate(body, root, blocks)
                     guarded[root] = blocks
                 }
                 if (guarded[root].contains(body.ReadLink(expr).parent)) { continue }

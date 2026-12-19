@@ -89,8 +89,13 @@ check('prepare-demangler.mjs does not need the zx package', () => assert.doesNot
 check('prepared files are exactly the demangler inputs', () =>
   assert.deepEqual(fs.existsSync(out) ? fs.readdirSync(out).filter(f => f.endsWith('.cj')).sort() : [],
     ['CangjieDemangle.cj', 'DeCompression.cj', 'DemangleUtils.cj', 'Demangler.cj', 'MangleUtils.cj']));
-for (const n of ['CangjieDemangle', 'DeCompression', 'DemangleUtils'])
+for (const n of ['CangjieDemangle', 'DemangleUtils'])
   check(n + '.cj copied verbatim', () => assert.equal(fs.readFileSync(path.join(out, n + '.cj'), 'utf8'), fs.readFileSync(path.join(mangle, n + '.cj'), 'utf8')));
+check('DeCompression.cj carries demangler bounds guards', () => {
+  const text = fs.readFileSync(path.join(out, 'DeCompression.cj'), 'utf8');
+  assert.match(text, /i >= first\.value\.size \|\| i >= second\.size/);
+  assert.match(text, /if \(idx >= mangled\.value\.size\)/);
+});
 check('MangleUtils.cj carries only the AST-independent declarations', () => {
   const text = fs.readFileSync(path.join(out, 'MangleUtils.cj'), 'utf8');
   assert(text.startsWith('package cjcj::mangle\n'));

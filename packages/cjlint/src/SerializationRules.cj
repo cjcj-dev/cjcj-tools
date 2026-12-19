@@ -37,16 +37,16 @@ func implementsSerializable(declaration: InheritableDecl, extensions: HashSet<St
     return false
 }
 
-func serializedLiteral(value: Option<Expr>, visited: HashSet<Decl>): String {
-    if (let Some(expression) <- value) {
+func serializedLiteral(value: Option<Expr>): String {
+    let visited = HashSet<Decl>()
+    var current = value
+    while (let Some(expression) <- current) {
         if (let Some(literal) <- (expression as LitConstExpr)) { return literal.stringValue }
-        if (let Some(reference) <- (expression as RefExpr)) {
-            if (let Some(target) <- reference.ref.target) {
-                if (visited.contains(target)) { return "" }
-                visited.add(target)
-                if (let Some(variable) <- (target as VarDecl)) { return serializedLiteral(variable.initializer, visited) }
-            }
-        }
+        let reference = (expression as RefExpr) ?? break
+        let target = reference.ref.target ?? break
+        let variable = (target as VarDecl) ?? break
+        if (!visited.add(variable)) { break }
+        current = variable.initializer
     }
     return ""
 }
@@ -64,7 +64,7 @@ func serializationCall(engine: RuleEngine, call: CallExpr, keywords: Array<Strin
         if (let Some(member) <- (base as MemberAccess)) {
             if (member.field == "serialize") {
                 if (let Some(receiver) <- member.baseExpr) {
-                    emitSensitiveSerialization(engine, receiver, serializedLiteral(receiver, HashSet<Decl>()), keywords, false)
+                    emitSensitiveSerialization(engine, receiver, serializedLiteral(receiver), keywords, false)
                 }
                 return VisitAction.SKIP_CHILDREN
             }
@@ -79,7 +79,7 @@ func serializationCall(engine: RuleEngine, call: CallExpr, keywords: Array<Strin
                                     if (let Some(reference) <- (fieldBase as RefExpr)) {
                                         if (reference.ref.identifier != "field" || fieldCall.args.isEmpty()) { return VisitAction.SKIP_CHILDREN }
                                         if (let Some(key) <- fieldCall.args[0].expr) {
-                                            emitSensitiveSerialization(engine, key, serializedLiteral(key, HashSet<Decl>()), keywords, true)
+                                            emitSensitiveSerialization(engine, key, serializedLiteral(key), keywords, true)
                                         }
                                         if (fieldCall.args.size > 1) {
                                             let value = fieldCall.args[1]

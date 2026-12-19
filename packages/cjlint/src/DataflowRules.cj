@@ -52,11 +52,14 @@ func flowValueName(body: ChirBodyReader, value: ValId): String {
 }
 
 func flowDebug(body: ChirBodyReader, value: ValId): ExprId {
-    let debug = body.GetDebugExpr(value)
-    if (debug != ARENA_INVALID_ID) { return debug }
-    let expr = flowDef(body, value)
-    if (expr != ARENA_INVALID_ID && flowKind(body, expr) == ExprKind.LOAD) {
-        return flowDebug(body, body.Operand(expr, 0))
+    let visited = HashSet<ValId>()
+    var current = value
+    while (current != ARENA_INVALID_ID && visited.add(current)) {
+        let debug = body.GetDebugExpr(current)
+        if (debug != ARENA_INVALID_ID) { return debug }
+        let expr = flowDef(body, current)
+        if (expr == ARENA_INVALID_ID || flowKind(body, expr) != ExprKind.LOAD) { break }
+        current = body.Operand(expr, 0)
     }
     return ARENA_INVALID_ID
 }

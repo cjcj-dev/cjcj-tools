@@ -44,6 +44,7 @@ add_custom_command(OUTPUT "${mangle_lib}" "${mangle_cjo}"
     COMMAND "${CANGJIE_COMPILER_PATH}" --package "${mangle_dir}"
         --output-type=staticlib ${cj_flags} -o "${mangle_lib}"
     DEPENDS ${mangle_sources} build/prepare-demangler.mjs build/mangle-bare-D.diff
+        build/mangle-bounds-DeCompression.diff build/mangle-bounds-Demangler.diff
     VERBATIM)
 set(link_flags)
 if(NOT RUNTIME_RPATH)

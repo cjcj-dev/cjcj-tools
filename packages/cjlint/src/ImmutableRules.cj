@@ -182,7 +182,9 @@ class ImmutableCheck {
                 }
                 let path = if (kind == ExprKind.STORE) { Array<UInt64>() } else { flowIndexPath(body, expr) }
                 let address = addresses.resolve(body, target, path)
-                if (!bindings || address.root.body.FunctionId() != id) { write(pkg, body, expr, address) }
+                if (address.root.value != ARENA_INVALID_ID && (!bindings || address.root.body.FunctionId() != id)) {
+                    write(pkg, body, expr, address)
+                }
             }
             let callee = flowCallee(body, expr)
             if (callee == ARENA_INVALID_ID) { return }
@@ -196,7 +198,7 @@ class ImmutableCheck {
                 let args = flowArgs(body, expr)
                 if (!args.isEmpty() && !flowAttr((function.attrBits, function.attrHigh), Attribute.STATIC)) {
                     let address = addresses.resolve(body, args[0], [])
-                    changed.add(FlowAddress(address.root, []).key())
+                    if (address.root.value != ARENA_INVALID_ID) { changed.add(FlowAddress(address.root, []).key()) }
                 }
             }
             if (function.kind == UInt8(FuncKindIndex(FuncKind.LAMBDA)) && !active.contains(callee)) {
@@ -222,6 +224,7 @@ class ImmutableCheck {
             let location = flowLocation(body, expr)
             if (location.IsInvalidPos() || location.GetAbsPath().isEmpty() || source.inUnsafe(location)) { return }
             let address = addresses.resolve(body, value, [])
+            if (address.root.value == ARENA_INVALID_ID) { return }
             let root = FlowAddress(address.root, [])
             locals[root.key()] = (location, flowDebugName(body, expr))
         })
