@@ -25,11 +25,9 @@ const K_BYTE: Float64 = 1024.0
 let PAGE_SIZE: Float64 = getOSPageSize() // unit: Byte
 public const COMPILE_PERFORMANCE_DIR = "performance_analysis"
 
-// Linux retains short-lived CJO publications in the inotify queue.
-@When[os == "Linux"]
+// Every host has a native CJO publication queue (inotify, kqueue,
+// ReadDirectoryChangesW); compiler completion remains the fallback wake-up.
 const DEFAULT_COMPILE_PIPELINE_PARALLEL = true
-@When[os != "Linux"]
-const DEFAULT_COMPILE_PIPELINE_PARALLEL = false
 
 public class Profile <: Serializable<Profile> {
     public var build: BuildProfile = BuildProfile()

@@ -799,7 +799,7 @@ func appendImportPaths(compileTask: CompileTask, buildConfig: BuildConfig): Arra
 
 func appendCommandOptions(compileTask: CompileTask): ArrayList<String> {
     let res = ArrayList<String>()
-    if (state.isExperimental) {
+    if (state.isExperimental || (compileTask.outputType == Obj && state.objOutputRequiresExperimental)) {
         res.add("--experimental")
     }
     if (compileTask.isCrossCompile) {

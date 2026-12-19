@@ -13,10 +13,7 @@ import stdx.serialization.serialization.DataModel
 import cjpm.config.*
 import cjpm.toml.*
 
-@When[os == "Linux"]
 private const PIPELINE_DEFAULT = true
-@When[os != "Linux"]
-private const PIPELINE_DEFAULT = false
 
 private func buildProfileToml(text: String): TomlInfo {
     TomlInfo.deserialize(DataModel.fromToml(Decoder(text.toArray()).decode()))

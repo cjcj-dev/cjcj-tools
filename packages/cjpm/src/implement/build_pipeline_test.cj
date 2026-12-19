@@ -54,9 +54,13 @@ func splitLinkUsesMultiplatformCompileProduct(): Unit {
     @Assert(!root[1].requiresOnlyTypeInfo)
     @Assert(root[0].shouldProfileCompilation)
     @Assert(!root[1].shouldProfileCompilation)
-    for (task in root) {
-        @Assert(!appendCommandOptions(task).contains("--experimental"))
-    }
+    // cjcj accepts obj output as stable: no experimental mode is injected.
+    state.setObjOutputRequiresExperimental(false)
+    try {
+        for (task in root) {
+            @Assert(!appendCommandOptions(task).contains("--experimental"))
+        }
+    } finally { state.setObjOutputRequiresExperimental(None) }
     @Assert(getTypeCommand(root[0]).contains("--profile-compile-time"))
     @Assert(!getTypeCommand(root[1]).contains("--profile-compile-time"))
     @Assert(!getTypeCommand(root[1]).contains("--profile-compile-memory"))
@@ -78,4 +82,25 @@ func testLinkUsesExecutableCoercedToStatic(): Unit {
     @Assert(dep[0].outputType, Static)
     @Assert(root.size, 2)
     @Assert(root[1].requireTasks.contains(dep[0].id))
+}
+
+@Test
+func upstreamCompilerGetsExperimentalOnlyForObjectOutput(): Unit {
+    let (_, root) = pipelineTasks(pipelinePackage("dep", Dynamic, multiplatform: true), pipelinePackage("app", Exe))
+    @Assert(root[0].outputType, Obj)
+    @Assert(root[1].outputType != Obj)
+    state.setObjOutputRequiresExperimental(true)
+    try {
+        @Assert(appendCommandOptions(root[0]).contains("--experimental"))
+        @Assert(!appendCommandOptions(root[1]).contains("--experimental"))
+    } finally { state.setObjOutputRequiresExperimental(None) }
+}
+
+@Test
+func objOutputGateProbeRecognizesUpstreamDiagnostic(): Unit {
+    // Captured from upstream cjc 1.2.0-alpha and cjcj 0.0.2 for `cjc --output-type=obj`.
+    @Assert(objOutputGateReported("\u{1b}[31merror\u{1b}[0m: --output-type=obj is an experimental feature. " +
+        "\"--experimental\" option is required to enable experimental features.\n"))
+    @Assert(!objOutputGateReported("error: expected at least one source code file when compiling source code\n"))
+    @Assert(!objOutputGateReported(""))
 }

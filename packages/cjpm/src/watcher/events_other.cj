@@ -1,13 +1,13 @@
 package cjpm.watcher
 
-@When[os != "Linux"]
+@When[os != "Linux" && os != "macOS" && os != "Windows"]
 import std.collection.*
-@When[os != "Linux"]
+@When[os != "Linux" && os != "macOS" && os != "Windows"]
 import std.fs.*
 
 // Existing non-Linux behavior retained pending each platform's native event
 // implementation and actual producer validation. Linux results do not qualify it.
-@When[os != "Linux"]
+@When[os != "Linux" && os != "macOS" && os != "Windows"]
 class CjoPublicationEvents {
     private let paths: Array<String>
     init(paths: Array<String>) { this.paths = paths }

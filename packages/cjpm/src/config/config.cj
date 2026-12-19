@@ -611,8 +611,41 @@ public class CjpmState {
     private var __cjcPath: ?String = None
     private let __cjcPathMutex: Mutex = Mutex()
     private var __isExperimental: ?Bool = None
+    private var __objRequiresExperimental: ?Bool = None
+    private let __objRequiresExperimentalMutex: Mutex = Mutex()
 
     init() {}
+
+    // Mixed SDKs: cjcj's cjc accepts `--output-type=obj` as a stable option, while
+    // the upstream compiler still gates it behind `--experimental`. Probe the
+    // selected compiler once instead of guessing its brand from `cjc -v`.
+    public prop objOutputRequiresExperimental: Bool {
+        get() {
+            synchronized(__objRequiresExperimentalMutex) {
+                match (__objRequiresExperimental) {
+                    case None =>
+                        let value = probeObjOutputRequiresExperimental()
+                        __objRequiresExperimental = value
+                        value
+                    case Some(value) => value
+                }
+            }
+        }
+    }
+
+    public func setObjOutputRequiresExperimental(value: ?Bool): Unit {
+        synchronized(__objRequiresExperimentalMutex) { __objRequiresExperimental = value }
+    }
+
+    private func probeObjOutputRequiresExperimental(): Bool {
+        try {
+            // No inputs: an accepting compiler fails later on the missing source file.
+            let (_, output, errlog) = execWithOutput(cjcPath, ArrayList<String>(["--output-type=obj"]))
+            return objOutputGateReported(output + errlog)
+        } catch (_: Exception) {
+            return false
+        }
+    }
 
     public prop cjcInfo: CjcInfo {
         get() {
@@ -1312,4 +1345,10 @@ public func isCLibExist(fileName: String, filePath: String, path: String): Bool 
 
     eprintln("Error: can not find the library '${fileName}' which is listed in ${path}")
     return false
+}
+
+// True when `cjc --output-type=obj` was rejected as an experimental-only option.
+public func objOutputGateReported(output: String): Bool {
+    output.contains("--output-type=obj is an experimental feature") ||
+        (output.contains("--output-type") && output.contains("\"--experimental\" option is required"))
 }
