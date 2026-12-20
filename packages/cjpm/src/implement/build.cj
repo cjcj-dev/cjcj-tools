@@ -255,8 +255,16 @@ func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptD
 
 func configureCompilePipelineParallel(buildConfig: BuildConfig, tomlInfo: TomlInfo): Unit {
     let target = if (buildConfig.isCrossCompile) { crossCompileTarget } else { targetConfigName }
+    let rootCompileOption = if (tomlInfo.isPkgConfig) {
+        tomlInfo.pkg.compileOption
+    } else {
+        tomlInfo.workspace.compileOption
+    }
     buildConfig.isCompilePipelineParallel = tomlInfo.profile.build.compilePipelineParallel &&
-        supportCompilePipelineParallel(target) && !resolveLtoCombineBuildMode(buildConfig).usesLto
+        supportCompilePipelineParallel(target) && !resolveLtoCombineBuildMode(buildConfig).usesLto &&
+        !hasLtoCompileOption(rootCompileOption) &&
+        !hasLtoCompileOption(buildConfig.globalConfig.overrideCompileOption) &&
+        !hasLtoCompileOption(buildConfig.globalConfig.nativeOverrideOption)
 }
 
 func getResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: Bool,
@@ -550,12 +558,48 @@ func appendCompilerOptions(compileTask: CompileTask): ArrayList<String> {
 
 const MAX_LINK_INPUT_CONTENT_HASH_BYTES: Int64 = 32 * 1024 * 1024
 
+// These compiler options can consume a separate string that itself looks like a flag.
+private let CJC_STRING_OPTIONS = HashSet<String>([
+    "--cfg", "--trimpath", "-o", "--output", "--output-dir", "--output-javagen-dir", "--objc-interop-output-dir",
+    "--lto-keep-pkg-visibility", "--opt-options", "--llc-options", "--link-option", "--link-options", "-L",
+    "--library-path", "-l", "--library", "-B", "--toolchain", "--wasm-js-asset", "--target-cpu", "--sysroot",
+    "--opt-pass-options", "--module-name", "-p", "--package", "--import-path", "--plugin", "--common-part-cjo",
+    "--common-part-chir", "--save-temps", "--obf-sym-input-mapping", "--obf-sym-output-mapping",
+    "--obf-apply-mapping-file", "--obf-sym-prefix", "--obf-config", "--pgo-instr-use", "--runtime-config"
+])
+
+func hasLtoCompileOption(option: String): Bool {
+    let tokens = splitOptionTokens(option, shellComments: true)
+    var i = 0
+    while (i < tokens.size) {
+        let token = tokens[i]
+        if (token == "--lto=thin" || token == "--lto=full") {
+            return true
+        }
+        if (token == "--lto" && i + 1 < tokens.size && (tokens[i + 1] == "thin" || tokens[i + 1] == "full")) {
+            return true
+        }
+        i += if (CJC_STRING_OPTIONS.contains(token)) { 2 } else { 1 }
+    }
+    return false
+}
+
 func splitLinkOptionTokens(raw: String): ArrayList<String> {
+    splitOptionTokens(raw) |> filter { token => !token.isEmpty() } |> collectArrayList
+}
+
+private func splitOptionTokens(raw: String, shellComments!: Bool = false): ArrayList<String> {
     let tokens = ArrayList<String>()
-    var current = ArrayList<Rune>()
+    let current = ArrayList<Rune>()
     var quoteChar: ?Rune = None
     var escaped = false
+    var tokenStarted = false
+    var inComment = false
     for (r in raw.runes()) {
+        if (inComment) {
+            inComment = r != r'\n'
+            continue
+        }
         if (escaped) {
             if (r == r'"' || r == r'\\') {
                 current.add(r)
@@ -577,21 +621,26 @@ func splitLinkOptionTokens(raw: String): ArrayList<String> {
                 }
             case None =>
                 if (r == r' ' || r == r'\t' || r == r'\r' || r == r'\n') {
-                    if (!current.isEmpty()) {
+                    if (tokenStarted) {
                         tokens.add(String(current.toArray()))
                         current.clear()
+                        tokenStarted = false
                     }
+                } else if (shellComments && r == r'#' && !tokenStarted) {
+                    inComment = true
                 } else if (r == r'"' || r == r'\'') {
                     quoteChar = Some(r)
+                    tokenStarted = true
                 } else {
                     current.add(r)
+                    tokenStarted = true
                 }
         }
     }
     if (escaped) {
         current.add(r'\\')
     }
-    if (!current.isEmpty()) {
+    if (tokenStarted) {
         tokens.add(String(current.toArray()))
     }
     return tokens

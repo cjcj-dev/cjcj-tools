@@ -70,6 +70,39 @@ func ltoDisablesPipeline(): Unit {
 }
 
 @Test
+func compileOptionsWithLtoDisablePipeline(): Unit {
+    let config = BuildConfig()
+    let root = buildProfileToml("[package]\nname = \"demo\"\ncompile-option = \"--lto=thin\"\n")
+    configureCompilePipelineParallel(config, root)
+    @Assert(!config.isCompilePipelineParallel)
+
+    let overrideToml = buildProfileToml("[package]\nname = \"demo\"\noverride-compile-option = \"--lto=full\"\n")
+    // Dependency resolution copies the root override to the effective build configuration.
+    config.globalConfig.overrideCompileOption = overrideToml.pkg.overrideCompileOption
+    configureCompilePipelineParallel(config, overrideToml)
+    @Assert(!config.isCompilePipelineParallel)
+
+    config.globalConfig.overrideCompileOption = ""
+    config.globalConfig.nativeOverrideOption = "--lto full"
+    configureCompilePipelineParallel(config, overrideToml)
+    @Assert(!config.isCompilePipelineParallel)
+}
+
+@Test
+func ltoCompileOptionMatchesFlagsAndValues(): Unit {
+    for (option in ["--lto=thin", "--lto=full", "-O2 --lto thin", "--lto full -g",
+        "--lto=\"thin\"", "--lto\t'full'", "# skip --lto=full\n--lto=thin"]) {
+        @Assert(hasLtoCompileOption(option))
+    }
+    for (option in ["", "--lto", "--lto=off", "--lto=\"\" thin", "--lto=thin-extra",
+        "--lto-staticlib-format=thin", "--cfg=feature=--lto=thin", "--cfg=\"value --lto=thin\"",
+        "--link-options=--lto=thin", "--link-options \"--lto=thin\"", "--trimpath --lto=thin",
+        "-O2 # --lto=thin", "--cfg=\"# --lto=thin\""]) {
+        @Assert(!hasLtoCompileOption(option))
+    }
+}
+
+@Test
 func unsupportedTargetsUseRegularCompilationEvenWithOptIn(): Unit {
     let before = crossCompileTarget
     try {

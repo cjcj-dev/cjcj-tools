@@ -1308,7 +1308,6 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
             crossCompileTarget
         } else { targetConfigName }
         let isWasm = isWasmTarget(target)
-        let pipelineParallel = buildConfig.isCompilePipelineParallel && !isWasm
         let targetProducts = productTasks.get(target) ?? HashMap<String, TaskId>()
         productTasks.add(target, targetProducts)
         let hostProducts = productTasks.get(targetConfigName) ?? HashMap<String, TaskId>()
@@ -1320,6 +1319,10 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
         let overrideOption = if (isNativeForCross) {
             buildConfig.globalConfig.nativeOverrideOption
         } else { buildConfig.globalConfig.overrideCompileOption }
+
+        let pipelineParallel = buildConfig.isCompilePipelineParallel && !isWasm &&
+            !hasLtoCompileOption(compileOption) && !hasLtoCompileOption(overrideOption) &&
+            !customizedOption.iterator().any { option => hasLtoCompileOption(option) }
 
         let linkOption = if (isNativeForCross) {
             r.nativeLinkOption

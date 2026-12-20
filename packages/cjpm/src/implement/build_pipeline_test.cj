@@ -32,10 +32,10 @@ private func pipelinePackage(name: String, output: OutputType, multiplatform!: B
     item
 }
 
-private func pipelineTasks(dep: ResolveItem, root: ResolveItem, tests!: Bool = false):
+private func pipelineTasks(dep: ResolveItem, root: ResolveItem, tests!: Bool = false,
+    config!: BuildConfig = BuildConfig()):
     (ArrayList<CompileTask>, ArrayList<CompileTask>) {
     root.requires.add(dep.fullName)
-    let config = BuildConfig()
     config.packageList = PackageList([dep, root])
     config.requiredForTests = tests
     config.isCompilePipelineParallel = true
@@ -43,6 +43,45 @@ private func pipelineTasks(dep: ResolveItem, root: ResolveItem, tests!: Bool = f
     let products = HashMap<String, HashMap<String, TaskId>>()
     let upstream = createPackageCompileTasks(dep, config, products)
     (upstream, createPackageCompileTasks(root, config, products))
+}
+
+@Test
+func packageCompileOptionWithLtoKeepsOtherPackagesSplit(): Unit {
+    let leaf = pipelinePackage("dep", Dynamic)
+    leaf.compileOption = "--lto=thin"
+    let (dep, root) = pipelineTasks(leaf, pipelinePackage("app", Exe))
+    @Assert(dep.size, 1)
+    @Assert(dep[0].outputType, Dynamic)
+    @Assert(appendCompilerOptions(dep[0]).contains("--lto"))
+    @Assert(root.size, 2)
+    @Assert(root[0].outputType, Obj)
+    @Assert(root[1].requireTasks.contains(dep[0].id))
+}
+
+@Test
+func compileOverrideWithLtoKeepsPackagesWhole(): Unit {
+    let config = BuildConfig()
+    config.globalConfig.overrideCompileOption = "--lto=full"
+    let (dep, root) = pipelineTasks(pipelinePackage("dep", Dynamic), pipelinePackage("app", Exe), config: config)
+    @Assert(dep.size, 1)
+    @Assert(dep[0].outputType, Dynamic)
+    @Assert(root.size, 1)
+    @Assert(root[0].outputType, Exe)
+}
+
+@Test
+func onlySelectedCustomizedLtoOptionDisablesPackageSplit(): Unit {
+    let config = BuildConfig()
+    let leaf = pipelinePackage("dep", Dynamic)
+    leaf.customizedOption.add("enable_lto", "--lto thin")
+    let (unselected, _) = pipelineTasks(leaf, pipelinePackage("app", Exe), config: config)
+    @Assert(unselected.size, 2)
+
+    config.customizedOption.add("enable_lto")
+    let (dep, root) = pipelineTasks(leaf, pipelinePackage("app", Exe), config: config)
+    @Assert(dep.size, 1)
+    @Assert(dep[0].outputType, Dynamic)
+    @Assert(root.size, 2)
 }
 
 @Test
@@ -85,14 +124,15 @@ func testLinkUsesExecutableCoercedToStatic(): Unit {
 }
 
 @Test
-func upstreamCompilerGetsExperimentalOnlyForObjectOutput(): Unit {
-    let (_, root) = pipelineTasks(pipelinePackage("dep", Dynamic, multiplatform: true), pipelinePackage("app", Exe))
+func upstreamCompilerGetsExperimentalForBothSplitStages(): Unit {
+    let (dep, root) = pipelineTasks(pipelinePackage("dep", Dynamic, multiplatform: true), pipelinePackage("app", Exe))
     @Assert(root[0].outputType, Obj)
     @Assert(root[1].outputType != Obj)
     state.setObjOutputRequiresExperimental(true)
     try {
         @Assert(appendCommandOptions(root[0]).contains("--experimental"))
-        @Assert(!appendCommandOptions(root[1]).contains("--experimental"))
+        @Assert(appendCommandOptions(root[1]).contains("--experimental"))
+        @Assert(!appendCommandOptions(dep[0]).contains("--experimental"))
     } finally { state.setObjOutputRequiresExperimental(None) }
 }
 
