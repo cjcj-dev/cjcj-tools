@@ -283,8 +283,7 @@ private func initializeEngine(buildConfig: BuildConfig): IncrementalEngine {
         cacheLocation: Path(buildConfig.globalConfig.targetDir).join(INCREMENTAL_CACHE),
         config: EngineConfig(
             incremental: buildConfig.isIncremental,
-            // Mostly used for debug purposes, as there's no verbosity levels in `cjpm`
-            verbose: false,
+            verbose: buildConfig.globalConfig.isVerbose,
             jobs: maxParallelSize
         )
     )
@@ -548,10 +547,14 @@ private func registerMonitorTask(engine: IncrementalEngine, compileTask: Compile
         if (!createDirectory(compileTask.logPath)) {
             throw Exception("Failed to create directory: `${compileTask.logPath}`")
         }
+
+        let monitorDiagnosticsEnabled = engine.config.verbose || getVariable("CJPM_WAIT_DEPS_DIAG").isSome()
         
         if (!engine.dirtyTasks.contains(upstreamId)) {
-            let msg = "[Monitor] derived from cached result for ${cjoPath}\n"
-            createAndWriteFile(outLogFile, msg)
+            if (monitorDiagnosticsEnabled) {
+                let msg = "[Monitor] derived from cached result for ${cjoPath}\n"
+                createAndWriteFile(outLogFile, msg)
+            }
             return Artifact(cjoPath, CheckTimestamp)
         }
 
@@ -560,12 +563,16 @@ private func registerMonitorTask(engine: IncrementalEngine, compileTask: Compile
             eprintln("[CJPM_MONITOR] source=${source} path=${cjoPath}")
         }
         match (result) {
-            case FoundCjoFile => 
-                let msg = "[Monitor] received 'FoundCjoFile' notification for ${cjoPath}\n"
-                createAndWriteFile(outLogFile, msg)
-            case Failed => 
-                let msg = "[Monitor] received 'Failed' notification for ${cjoPath}\n"
-                createAndWriteFile(errLogFile, msg)
+            case FoundCjoFile =>
+                if (monitorDiagnosticsEnabled) {
+                    let msg = "[Monitor] received 'FoundCjoFile' notification for ${cjoPath}\n"
+                    createAndWriteFile(outLogFile, msg)
+                }
+            case Failed =>
+                if (monitorDiagnosticsEnabled) {
+                    let msg = "[Monitor] received 'Failed' notification for ${cjoPath}\n"
+                    createAndWriteFile(errLogFile, msg)
+                }
                 throw Exception()
         }
         Artifact(cjoPath, CheckTimestamp)
