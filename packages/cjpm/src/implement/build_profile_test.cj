@@ -109,9 +109,8 @@ func unsupportedTargetsUseRegularCompilationEvenWithOptIn(): Unit {
         let config = BuildConfig()
         config.isCrossCompile = true
         let toml = buildProfileToml("[profile.build]\ncompile-pipeline-parallel = true\n")
-        for (target in [WASM_WASI_TARGET, WASM_JS_TARGET, "aarch64-apple-ios17.0",
-            "aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-apple-macos14.0",
-            "aarch64-linux-ohos", "aarch64-linux-android29"]) {
+        for (target in [WASM_WASI_TARGET, WASM_JS_TARGET, "aarch64-apple-ios17.0", "aarch64-linux-ohos",
+            "aarch64-linux-android29"]) {
             crossCompileTarget = target
             configureCompilePipelineParallel(config, toml)
             @Assert(!config.isCompilePipelineParallel)

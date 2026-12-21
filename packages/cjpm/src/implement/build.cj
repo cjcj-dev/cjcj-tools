@@ -1356,12 +1356,11 @@ func topoSort(stdDeps: StdDeps): ArrayList<String> {
     topoResult
 }
 
-@When[(os != "iOS") && (os != "macOS") && (env != "ohos") && (env != "android")]
+@When[(os != "iOS") && (env != "ohos") && (env != "android")]
 func supportCompilePipelineParallel(target: String): Bool {
     !target.startsWith("wasm") && !target.contains("-ios") &&
-        !target.contains("-darwin") && !target.contains("-macos") &&
         !target.contains("-ohos") && !target.contains("-android")
 }
 
-@When[(os == "iOS") || (os == "macOS") || (env == "ohos") || (env == "android")]
+@When[(os == "iOS") || (env == "ohos") || (env == "android")]
 func supportCompilePipelineParallel(_: String): Bool { false }
