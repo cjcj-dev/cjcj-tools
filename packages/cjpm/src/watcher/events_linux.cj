@@ -1,6 +1,8 @@
 package cjpm.watcher
 
+@When[os == "Linux"]
 import std.collection.*
+@When[os == "Linux"]
 import std.fs.*
 
 @When[os == "Linux"]

@@ -38,7 +38,8 @@ func formatFile(input: String, output: String, options: Options, args: Arguments
     let source = canonicalize(input)
     if (!FileInfo(source).isRegular()) { throw FSException("Source is not a regular file: '${input}'") }
     let inPlace = input == output || (exists(output) && canonicalize(output) == source)
-    let formatted = try (file = File(source, if (inPlace) { OpenMode.ReadWrite } else { OpenMode.Read })) {
+    var formatted = Array<UInt8>()
+    try (file = File(source, if (inPlace) { OpenMode.ReadWrite } else { OpenMode.Read })) {
         verifyFormatSource(file, input)
         let bytes = formatBytes(input, readToEnd(file), options, args)
         if (inPlace) {
@@ -46,7 +47,7 @@ func formatFile(input: String, output: String, options: Options, args: Arguments
             file.write(bytes)
             file.setLength(bytes.size)
         }
-        bytes
+        formatted = bytes
     }
     if (!inPlace) { File.writeTo(output, formatted) }
 }
@@ -107,7 +108,7 @@ main(args: Array<String>): Int64 {
             if (!exists(target)) { Directory.create(target, recursive: true) }
             let sourceRoot = canonicalize(action.input)
             let destination = canonicalize(target)
-            let outputRoot = if (destination == sourceRoot) { None } else { Some(destination) }
+            let outputRoot: Option<Path> = if (destination == sourceRoot) { None } else { Some(destination) }
             formatDirectory(sourceRoot, destination, options, action, HashSet<String>(), outputRoot)
         } else {
             if (!action.input.endsWith(".cj") || action.input.size < 4) {

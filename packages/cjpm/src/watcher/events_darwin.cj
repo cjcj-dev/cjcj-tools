@@ -113,12 +113,13 @@ class CjoPublicationEvents {
     }
 
     private func openForEvents(path: String): Int32 {
+        var fd: Int32 = -1
         try (name = unsafe { LibC.mallocCString(path) }.asResource()) {
             if (name.value.isNull()) { throw Exception("Cannot allocate CJO watch path") }
-            let fd = unsafe { open(name.value, O_EVTONLY | O_CLOEXEC) }
+            fd = unsafe { open(name.value, O_EVTONLY | O_CLOEXEC) }
             if (fd < 0) { throw Exception("Cannot watch CJO path: ${path}: ${lastErrno()}") }
-            return fd
         }
+        return fd
     }
 
     private func register(fd: Int32, notes: UInt32): Unit {
