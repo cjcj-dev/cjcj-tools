@@ -43,6 +43,11 @@ class CjoPublicationEvents {
         try {
             let seen = HashSet<String>()
             for (path in paths) {
+                // Pre-create the `.cjo.flag` sentinel (matching events_darwin.cj) before
+                // arming directory watches. CJC only removes and recreates/removes the
+                // sentinel AFTER finishing `.cjo` serialization, and we keep no open handle
+                // on the sentinel file itself so Windows unlink never hits a sharing error.
+                if (!exists(path)) { File.writeTo(path, Array<UInt8>()) }
                 let directory = Path(path).parent.toString()
                 if (!seen.add(directory)) { continue }
                 let handle = openDirectory(directory)
@@ -79,14 +84,23 @@ class CjoPublicationEvents {
         }
     }
 
+    private func isPublished(path: String): Bool {
+        if (exists(path)) { return false }
+        if (path.endsWith(".flag")) {
+            let cjoPath = path[0..path.size - 5]
+            return exists(cjoPath)
+        }
+        return true
+    }
+
     func take(): Array<String> {
         let result = ArrayList<String>()
         if (!initialCheckDone) {
             initialCheckDone = true
-            for (path in paths) { if (!exists(path)) { publish(path, result) } }
+            for (path in paths) { if (isPublished(path)) { publish(path, result) } }
         }
         for (path in paths) {
-            if (!published.contains(path) && !exists(path)) { publish(path, result) }
+            if (!published.contains(path) && isPublished(path)) { publish(path, result) }
         }
         for (i in 0..handles.size) {
             let completed = unsafe { UInt32(overlaps[i].read().internalValue & UIntNative(0xFFFFFFFFu32)) != WIN_STATUS_PENDING }
