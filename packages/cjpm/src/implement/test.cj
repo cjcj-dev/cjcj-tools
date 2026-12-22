@@ -583,14 +583,12 @@ func getLinkList(res: ModuleResolve, fullName: String, requires: HashSet<String>
         }
         cLibNameList.add(r.rootPkgName)
         if (r.fullName == fullName) {
-            validCommand.add(all: getTestConditionOption(testConfig.customizedOption, r.customizedOption))
-            if (!r.compileOption.isEmpty()) {
-                validCommand.add(all: extractOptionByString(r.compileOption))
-            }
-            if (!testConfig.globalConfig.overrideCompileOption.isEmpty()) {
-                validCommand.add(all: extractOptionByString(testConfig.globalConfig.overrideCompileOption))
-            }
-            validCommand.add(all: extractOptionByString(testConfig.profile.compileOption))
+            // The `test` profile adds a fourth source after the three that a build resolves.
+            let options = getTestConditionOption(testConfig.customizedOption, r.customizedOption)
+            options.add(r.compileOption)
+            options.add(testConfig.globalConfig.overrideCompileOption)
+            let (compileArgs, _) = resolveRawCompileOptions(options, testConfig.profile.compileOption, "")
+            validCommand.add(all: compileArgs)
             validCommand.add(all: appendLinkOption(r.linkOption))
             if (testConfig.isCrossCompile && isWasmJsTarget(crossCompileTarget)) {
                 appendWasmJsAssetArgs(validCommand, r.wasmJsAssets)
@@ -631,11 +629,8 @@ func getLinkList(res: ModuleResolve, fullName: String, requires: HashSet<String>
     return reduced
 }
 
-func getTestConditionOption(cmdOption: HashSet<String>, conditionMap: HashMap<String, String>): Array<String> {
-    cmdOption.iterator()
-        .filterMap { k: String => conditionMap.get(k) }
-        .flatMap { k: String => extractOptionByString(k).iterator() }|>
-        collectArray
+func getTestConditionOption(cmdOption: HashSet<String>, conditionMap: HashMap<String, String>): ArrayList<String> {
+    cmdOption.iterator().filterMap { k: String => conditionMap.get(k) } |> collectArrayList
 }
 
 // Dependency analysis
@@ -719,6 +714,10 @@ func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Boo
     } else {
         cmdList.add("--test")
     }
+    // As in a build, the profile level comes first so that a raw --lto replaces it.
+    if (testConfig.isLto) {
+        cmdList.add("--lto=${testConfig.ltoValue}")
+    }
     cmdList.add(all: pkgInfo.linkOptions)
     cmdList.add(all: ["-p", pkgInfo.packagePath.product.srcDir.toString()])
     cmdList.add(all: ["-o", getOutput(testConfig.globalConfig.targetDir, pkgInfo.fqname.value, testConfig.isCrossCompile)])
@@ -734,9 +733,6 @@ func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Boo
     }
     if (testConfig.isCov) {
         cmdList.add("--coverage")
-    }
-    if (testConfig.isLto) {
-        cmdList.add("--lto=${testConfig.ltoValue}")
     }
     cmdList.add("--no-sub-pkg")
 
