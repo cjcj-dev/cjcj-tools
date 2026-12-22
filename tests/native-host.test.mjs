@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {hostTarget, loaderEnv, frontendCxxLibraries} from '../packages/build/native-host.mjs';
+import {hostTarget, loaderEnv, frontendCxxLibraries, frontendLlvmLibraries} from '../packages/build/native-host.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const preload = new URL('./fixtures/native-host.mjs', import.meta.url).href;
@@ -92,6 +92,44 @@ for (const [platform, arch, hostTriple, tuple, key] of hosts) {
     test('cjfmt explicit cross target keeps the Darwin host loader', t => cjfmt(t,'x86_64-w64-mingw32'));
   }
 }
+
+function llvmDirectory(t, ...names) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'llvm dlls-'));
+  t.after(() => fs.rmSync(directory, {recursive:true, force:true}));
+  for (const name of names) fs.writeFileSync(path.join(directory, name), '');
+  return names => names.map(name => path.join(directory, name));
+}
+
+for (const [label, requested, shipped, expected] of [
+  ['LLVM 23 split', 'libLLVM-23.1.dll', ['libLLVM-23.1.dll','libLLVM-Foundation-23.1.dll'], ['libLLVM-23.1.dll','libLLVM-Foundation-23.1.dll']],
+  ['unprefixed split', 'LLVM-23.1.dll', ['LLVM-23.1.dll','LLVM-Foundation-23.1.dll'], ['LLVM-23.1.dll','LLVM-Foundation-23.1.dll']],
+  ['other prefix', 'LLVM-23.1.dll', ['libLLVM-23.1.dll','libLLVM-Foundation-23.1.dll'], ['libLLVM-23.1.dll','libLLVM-Foundation-23.1.dll']],
+  ['stale LLVM 15 beside LLVM 23', 'libLLVM-23.1.dll',
+    ['libLLVM-15.dll','libLLVM-Foundation-15.dll','libLLVM-23.1.dll','libLLVM-Foundation-23.1.dll'], ['libLLVM-23.1.dll','libLLVM-Foundation-23.1.dll']],
+  ['LLVM 15 split', 'libLLVM-15.dll', ['libLLVM-15.dll','libLLVM-Foundation-15.dll'], ['libLLVM-15.dll','libLLVM-Foundation-15.dll']],
+  ['single versioned DLL', 'libLLVM-23.dll', ['libLLVM-23.dll'], ['libLLVM-23.dll']],
+  ['unversioned with Foundation', 'libLLVM.dll', ['libLLVM.dll','libLLVM-Foundation-23.1.dll'], ['libLLVM.dll','libLLVM-Foundation-23.1.dll']],
+  ['unversioned single DLL', 'libLLVM.dll', ['libLLVM.dll'], ['libLLVM.dll']],
+]) test('Windows LLVM DLLs: '+label, t => {
+  const at = llvmDirectory(t, ...shipped);
+  assert.deepEqual(frontendLlvmLibraries(at([requested])[0], 'win32'), at(expected));
+});
+
+for (const [label, requested, shipped, message] of [
+  ['missing Foundation', 'libLLVM-23.1.dll', ['libLLVM-23.1.dll'], /missing LLVM Foundation 23\.1 DLL.*found: libLLVM-23\.1\.dll/],
+  ['mismatched Foundation', 'libLLVM-23.1.dll', ['libLLVM-23.1.dll','libLLVM-Foundation-15.dll'], /missing LLVM Foundation 23\.1 DLL/],
+  ['missing library', 'libLLVM-23.1.dll', [], /missing LLVM 23\.1 DLL.*no LLVM DLLs/],
+  ['only another version', 'libLLVM-15.dll', ['libLLVM-23.1.dll','libLLVM-Foundation-23.1.dll'], /missing LLVM 15 DLL/],
+  ['ambiguous Foundation', 'libLLVM.dll', ['libLLVM-Foundation-22.1.dll','libLLVM-Foundation-23.1.dll'], /cannot choose/],
+]) test('Windows LLVM DLLs reject '+label, t => {
+  const at = llvmDirectory(t, ...shipped);
+  assert.throws(() => frontendLlvmLibraries(at([requested])[0], 'win32'), message);
+});
+
+test('ELF and Mach-O link only the selected LLVM library', () => {
+  assert.deepEqual(frontendLlvmLibraries('/sdk/libLLVM.so.23.1', 'linux'), ['/sdk/libLLVM.so.23.1']);
+  assert.deepEqual(frontendLlvmLibraries('/sdk/libLLVM.dylib', 'darwin'), ['/sdk/libLLVM.dylib']);
+});
 
 for (const [platform, arch, , tuple, key] of hosts.filter(h => h[1]==='x64')) {
   const cxx = mingw => platform==='darwin'?['-lc++']:platform==='linux'?['-lstdc++']:

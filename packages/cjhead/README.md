@@ -21,7 +21,7 @@ zx build/build.mjs build --cjc /sdk/bin/cjc \
   --frontend-commit <compiler-source-commit> \
   --shim /compiler/runtime_shim/cjselfhost_llvmshim.o \
   --runtime-config /compiler/runtime_shim/cjc_runtime_config.o \
-  --llvm-lib /sdk/third_party/llvm/lib/libLLVM-15.so \
+  --llvm-lib /sdk/third_party/llvm/lib/libLLVM.so.23.1 \
   --runtime-dir /sdk/runtime/lib/linux_x86_64_cjnative \
   --build-dir /work/cjhead-build --jobs 4
 zx build/build.mjs install --build-dir /work/cjhead-build --prefix /work/cjhead-install

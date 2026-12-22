@@ -44,7 +44,7 @@ if(action==='build') {
   fs.mkdirSync(project,{recursive:true});
   fs.cpSync(path.join(source,'src'),path.join(project,'src'),{recursive:true});
   const configObject=path.resolve(v['frontend-runtime-object']);
-  const llvmShim=path.resolve(v['llvm-shim']),llvmLibrary=path.resolve(v['llvm-library']);
+  const llvmShim=path.resolve(v['llvm-shim']),llvmLibraries=frontendLlvmLibraries(path.resolve(v['llvm-library'])),[llvmLibrary]=llvmLibraries;
   for(const file of [configObject,llvmShim,llvmLibrary])if(!fs.statSync(file).isFile())throw Error('Missing frontend infrastructure input: '+file);
   const artifacts=path.resolve(v['frontend-artifacts']);
   const directories=['basic','utils','lex','option','ast','parse','flatbuffers','conditional_compilation','modules',
@@ -57,7 +57,7 @@ if(action==='build') {
     :process.platform==='darwin'?['-export_dynamic','-rpath','@executable_path/../lib']:[];
   const manifest=fs.readFileSync(path.join(source,'cjpm.toml.in'),'utf8')
     .replace('@TARGET@',hostTriple)
-    .replace('@OPTIONS@',()=>nativePackageOptions(project,[...macroExports,configObject,llvmShim,...frontendLlvmLibraries(llvmLibrary),...frontendCxxLibraries()],'-O2'))
+    .replace('@OPTIONS@',()=>nativePackageOptions(project,[...macroExports,configObject,llvmShim,...llvmLibraries,...frontendCxxLibraries()],'-O2'))
     .replace('@FRONTEND@',JSON.stringify(directories.map(p=>path.join(artifacts,p+'@cjcj'))));
   fs.writeFileSync(path.join(project,'cjpm.toml'),manifest);
   const cjpmSdk=path.resolve(v['cjpm-sdk']??sdk);

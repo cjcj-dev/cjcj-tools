@@ -11,7 +11,7 @@
 ```text
 zx cjcompat/build/build.mjs build --sdk <host-sdk> \
   --compiler-source <fixed-compiler-source> --compiler-libs <cjpm-target/release> \
-  --runtime-config /path/to/cjc_runtime_config.o --shim <existing-cjselfhost_llvmshim.o> --llvm <libLLVM-15.so> \
+  --runtime-config /path/to/cjc_runtime_config.o --shim <existing-cjselfhost_llvmshim.o> --llvm <libLLVM.so.23.1> \
   --build-dir <component-build> --jobs 4
 zx cjcompat/build/build.mjs install --build-dir <component-build> --prefix <independent-install>
 zx cjcompat/build/build.mjs package --build-dir <component-build> \

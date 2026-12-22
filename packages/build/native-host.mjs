@@ -38,12 +38,32 @@ export function frontendArchives(archives, platform = process.platform) {
     : ['--start-group', ...archives, '--end-group'];
 }
 
+// MinGW LLVM ships [lib]LLVM-<version>.dll. A split build, versioned <major>.<minor>, also needs
+// the [lib]LLVM-Foundation-<version>.dll beside it. Take the version from the selected library.
+const llvmDll = /^(?:lib)?LLVM(-Foundation)?(?:-(\d.*))?\.dll$/i;
+
 export function frontendLlvmLibraries(llvmLibrary, platform = process.platform) {
   if (platform !== 'win32') return [llvmLibrary];
-  const foundation = path.join(path.dirname(llvmLibrary), 'libLLVM-Foundation-15.dll');
-  return fs.statSync(foundation, {throwIfNoEntry: false})?.isFile()
-    ? [llvmLibrary, foundation]
-    : [llvmLibrary];
+  const directory = path.dirname(llvmLibrary), requested = path.basename(llvmLibrary);
+  const shipped = (fs.existsSync(directory) ? fs.readdirSync(directory).sort() : []).flatMap(name => {
+    const match = llvmDll.exec(name);
+    return match ? [{name, foundation: Boolean(match[1]), version: match[2]}] : [];
+  });
+  const fail = reason => {
+    throw Error(reason+' in '+directory+' (found: '+(shipped.map(dll => dll.name).join(', ') || 'no LLVM DLLs')+')');
+  };
+  const foundations = shipped.filter(dll => dll.foundation);
+  const version = llvmDll.exec(requested)?.[2];
+  if (version === undefined) {
+    if (foundations.length > 1) fail('cannot choose an LLVM Foundation DLL for '+requested);
+    return [llvmLibrary, ...foundations.map(dll => path.join(directory, dll.name))];
+  }
+  const select = dlls => dlls.find(dll => dll.name === requested) ?? dlls.find(dll => dll.version === version);
+  const library = select(shipped.filter(dll => !dll.foundation));
+  if (!library) fail('missing LLVM '+version+' DLL '+requested);
+  const foundation = select(foundations);
+  if (!foundation && (version.includes('.') || foundations.length)) fail('missing LLVM Foundation '+version+' DLL for '+requested);
+  return [library, foundation].filter(Boolean).map(dll => path.join(directory, dll.name));
 }
 
 export function frontendCxxLibraries(platform = process.platform, mingw = process.env.MINGW_PATH) {
