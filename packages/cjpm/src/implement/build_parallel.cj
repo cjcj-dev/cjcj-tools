@@ -324,6 +324,7 @@ private func registerCompileTasks(
     let wasmSdkInputs = if (buildConfig.isCrossCompile && isWasmCrossCompile()) {
         getWasmSdkCacheOptions(crossCompileTarget)
     } else { Array<String>() }
+    let compilerInputs = selectedCompilerIdentity()
 
     // When switcing between `isCompilePipelineParralel` and regular modes
     // we need `Compile` task to return the same hash as `Monitor`
@@ -340,7 +341,7 @@ private func registerCompileTasks(
 
     for (compileTask in compileTasksData) {
         registerReadSourceTask(engine, compileTask)
-        registerReadCompilerOptionsTask(engine, compileTask, buildConfig, wasmSdkInputs)
+        registerReadCompilerOptionsTask(engine, compileTask, buildConfig, compilerInputs, wasmSdkInputs)
 
         let taskDeps = if (!buildConfig.isCompilePipelineParallel && compileTask.requiresOnlyTypeInfo) {
             let mappedDepTasks = ArrayList<TaskId>()
@@ -465,7 +466,7 @@ private func registerReadSourceTask(engine: IncrementalEngine, compileTask: Comp
 
 // Create task which stores the hash code of compiler options, which are not affecting the stored location of the binary
 private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileTask: CompileTask,
-    buildConfig: BuildConfig, wasmSdkInputs: Array<String>): Unit {
+    buildConfig: BuildConfig, compilerInputs: Array<String>, wasmSdkInputs: Array<String>): Unit {
     let id = TaskId.ReadCompilerOptions(compileTask.id.toString())
 
     if (engine.taskContext.taskStorage.contains(id)) {
@@ -477,6 +478,8 @@ private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileT
     let comp: () -> CompilerOptions = { =>
         let res = appendCommandOptions(compileTask)
         res.add(all: appendCompilerOptions(compileTask))
+        // Objects from another compiler may be incompatible or miscompiled, whatever the target.
+        res.add(all: compilerInputs)
         if (!compileTask.linkOption.isEmpty() && compileTask.outputType != Obj &&
             (compileTask.outputType != Static || compileTask.requiredForTests)) {
             res.add(all: linkInputCacheOptions(compileTask.linkOption, buildConfig.globalConfig.rootPath,
@@ -727,10 +730,64 @@ func hashWasmFile(path: Path): ?Hash {
     }
 }
 
+private var compilerIdentityCache: ?Array<String> = None
+
+// Computed once per cjpm process, on the thread that registers the tasks. `cjc -v` has already
+// run to select the host target, so this only adds a few metadata reads.
+func selectedCompilerIdentity(): Array<String> {
+    if (let Some(identity) <- compilerIdentityCache) {
+        return identity
+    }
+    let home = resolveCangjieHome().map { path: String => Path(path) }
+    let identity = compilerIdentity(Path(state.cjcPath), home, state.cjcInfo.version)
+    compilerIdentityCache = identity
+    return identity
+}
+
+// The version alone misses rebuilt compilers, and `cjc` alone misses a replaced LLVM backend.
+func compilerIdentity(compiler: Path, home: ?Path, version: String): Array<String> {
+    let inputs = ArrayList<String>(["cjc-version:${version}", compilerFileStamp(compiler)])
+    if (let Some(sdk) <- home) {
+        let backend = sdk.join("third_party/llvm")
+        for (tool in ["opt", "llc"]) {
+            inputs.add(compilerFileStamp(backend.join("bin").join(makeExeName(tool))))
+        }
+        // Windows keeps the LLVM DLLs in bin.
+        for (directory in ["bin", "lib"]) {
+            inputs.add("${directory}:${llvmLibraryStamps(backend.join(directory))}")
+        }
+    }
+    return inputs.toArray()
+}
+
+private func compilerFileStamp(path: Path): String {
+    try {
+        let file = FileInfo(canonicalize(path))
+        "${file.path}:${file.size}:${file.lastModificationTime.toUnixTimeStamp().toNanoseconds()}"
+    } catch (_: Exception) {
+        "${path}:unreadable"
+    }
+}
+
+// Matches libLLVM.so.23.1, libLLVM.dylib, [lib]LLVM-23.1.dll and [lib]LLVM-Foundation-23.1.dll.
+private func llvmLibraryStamps(directory: Path): Hash {
+    let stamps = ArrayList<String>()
+    try {
+        for (item in Directory.readFrom(directory)) {
+            let name = item.name
+            if ((name.startsWith("libLLVM.") || name.startsWith("libLLVM-") || name.startsWith("LLVM-")) &&
+                (name.contains(".so") || name.endsWith(".dylib") || name.endsWith(".dll"))) {
+                stamps.add("${name}:${compilerFileStamp(item.path)}")
+            }
+        }
+    } catch (_: Exception) {
+        stamps.add("unreadable")
+    }
+    return stamps |> unorderedHash
+}
+
 private func getWasmSdkCacheOptions(target: String): Array<String> {
-    let inputs = ArrayList<String>([state.cjcPath, state.cjcInfo.version])
-    let compiler = FileInfo(canonicalize(Path(state.cjcPath)))
-    inputs.add("${compiler.size}:${compiler.lastModificationTime.hashCode()}")
+    let inputs = ArrayList<String>()
     let home = Path(resolveCangjieHome() ?? return inputs.toArray())
     let layout = wasmSdkLayout(target)
     for (base in ["modules", "lib", "runtime/lib"]) {

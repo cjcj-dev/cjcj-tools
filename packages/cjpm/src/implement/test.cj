@@ -997,8 +997,11 @@ func loadTestIncremental(testConfig: TestConfig): Unit {
     var buf: String = ""
     try {
         buf = String.fromUtf8(File.readFrom(testCachePath))
-        testConfig.incrementalCache = HashMap<String, HashMap<String, String>>.deserialize(
-            DataModel.fromJson(JsonValue.fromStr(buf)))
+        let cache = HashMap<String, HashMap<String, String>>.deserialize(DataModel.fromJson(JsonValue.fromStr(buf)))
+        // Test binaries and the runner from another compiler are rebuilt like production packages.
+        if (cache.get(".compiler")?.get("identity") == Some(testCompilerIdentity())) {
+            testConfig.incrementalCache = cache
+        }
     } catch (e: Exception) {
         return
     }
@@ -1006,9 +1009,14 @@ func loadTestIncremental(testConfig: TestConfig): Unit {
     return
 }
 
+func testCompilerIdentity(): String {
+    String.join(selectedCompilerIdentity(), delimiter: "\n")
+}
+
 // Save test incremental cache
 func saveTestIncremental(testConfig: TestConfig, testPkgsMap: HashMap<PackageFqName, PkgDescTest>): Bool {
     let testBinPath: Path = Path(testConfig.globalConfig.targetDir).join(UNITTEST_BIN)
+    testConfig.incrementalCache.add(".compiler", HashMap<String, String>([("identity", testCompilerIdentity())]))
     testConfig.incrementalCache.add(".testrunner",
         HashMap<String, String>([
             ("binTimeStamp", max(
