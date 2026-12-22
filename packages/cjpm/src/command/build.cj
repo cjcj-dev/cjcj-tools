@@ -14,7 +14,8 @@ import cjpm.config.*
 
 let BUILD_LONG_OPTION: Array<String> = ["verbose", "coverage", "output=", "target=", "enable-features=",
     "export-compile-commands=", "no-feature-deduce", "incremental", "target-dir=", "jobs=", "lint", "mock", "member=",
-    "skip-script", "wasm-threads", "opt-level=", "override-compile-option=", "link-option=", "override-link-option="]
+    "skip-script", "wasm-threads", "opt-level=", "compile-option=", "override-compile-option=", "link-option=",
+    "override-link-option="]
 let BUILD_SHORT_OPTION: String = "Vo:gij:lm:"
 let BUILD_USAGE: String = """
 Compile a local module and all of its dependencies.
@@ -41,6 +42,7 @@ Available options:
   --mock                        enable support of mocking classes in tests
   --export-compile-commands <file>  write the selected compilation database after success
   --opt-level <level>           override optimization level (0, 1, 2, 3, s, z)
+  --compile-option <value>       append extra compiler options to all packages before CLI overrides
   --override-compile-option <value>  append extra compiler options to all packages
   --link-option <value>         append extra linker options to target link steps
   --override-link-option <value>  replace package/target linker options for target link steps
@@ -104,7 +106,7 @@ class BuildCommand <: Handle {
         }
 
         let options = ["-o", "--output", "--target", "--target-dir", "--export-compile-commands", "-m", "--member",
-            "--opt-level", "--override-compile-option", "--link-option", "--override-link-option"]
+            "--opt-level", "--compile-option", "--override-compile-option", "--link-option", "--override-link-option"]
         for (val in options) {
             if (unparseArgs.contains(val)) {
                 eprintln("Error: the '${val}' option needs a value")
@@ -255,18 +257,19 @@ public func handleOptLevelOption(argMap: HashMap<String, String>, buildConfig: B
 }
 
 public func handleOverrideCompileOption(argMap: HashMap<String, String>, buildConfig: BuildConfig): Bool {
-    let (raw, flag) = getArgValue(argMap, "--override-compile-option")
-    if (!flag) {
-        return true
+    var options = ""
+    for (key in ["--compile-option", "--override-compile-option"]) {
+        let raw = argMap.get(key) ?? continue
+        if (!checkCliEnvVars(raw, key)) {
+            return false
+        }
+        let expanded = replaceEnvVars(raw)
+        if (!safeCheck(expanded, key)) {
+            return false
+        }
+        options = combineOptionString(options, fixCompileOption(expanded, key))
     }
-    if (!checkCliEnvVars(raw, "--override-compile-option")) {
-        return false
-    }
-    let expanded = replaceEnvVars(raw)
-    if (!safeCheck(expanded, "--override-compile-option")) {
-        return false
-    }
-    buildConfig.cliOverrideCompileOption = fixCompileOption(expanded, "--override-compile-option")
+    buildConfig.cliOverrideCompileOption = options
     return true
 }
 

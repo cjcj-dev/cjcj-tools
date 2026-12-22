@@ -6,7 +6,7 @@
 
 package cjpm.implement
 
-import std.collection.ArrayList
+import std.collection.{ArrayList, HashMap}
 import std.unittest.*
 import std.unittest.testmacro.*
 import stdx.serialization.serialization.DataModel
@@ -70,31 +70,41 @@ func ltoDisablesPipeline(): Unit {
 }
 
 @Test
-func compileOptionsWithLtoDisablePipeline(): Unit {
-    let config = BuildConfig()
-    let root = buildProfileToml("[package]\nname = \"demo\"\ncompile-option = \"--lto=thin\"\n")
-    configureCompilePipelineParallel(config, root)
-    @Assert(!config.isCompilePipelineParallel)
-
-    let overrideToml = buildProfileToml("[package]\nname = \"demo\"\noverride-compile-option = \"--lto=full\"\n")
-    // Dependency resolution copies the root override to the effective build configuration.
-    config.globalConfig.overrideCompileOption = overrideToml.pkg.overrideCompileOption
-    configureCompilePipelineParallel(config, overrideToml)
-    @Assert(!config.isCompilePipelineParallel)
-
-    config.globalConfig.overrideCompileOption = ""
-    config.globalConfig.nativeOverrideOption = "--lto full"
-    configureCompilePipelineParallel(config, overrideToml)
-    @Assert(!config.isCompilePipelineParallel)
+func targetLtoOptionsApplyOnlyToSelectedTasks(): Unit {
+    let target = "x86_64-unknown-linux-gnu"
+    for (key in ["compile-option", "override-compile-option"]) {
+        let toml = buildProfileToml("[package]\nname = \"demo\"\ncompile-option = \"-O2 --dy-std\"\n" +
+            "[target.${target}]\n${key} = \"--lto=full\"\n")
+        @Assert(toml.replaceTargetConfig(".", target, false, false))
+        let config = BuildConfig()
+        config.globalConfig.overrideCompileOption = toml.pkg.overrideCompileOption
+        configureCompilePipelineParallel(config, toml)
+        @Assert(!config.isLto)
+        @Assert(config.isCompilePipelineParallel, supportCompilePipelineParallel(targetConfigName))
+        let item = ResolveItem(toml)
+        item.fullName = "demo"
+        item.outputType = Dynamic
+        item.packagePath = CJMPSource(".", ".")
+        config.packageList = PackageList([item])
+        let tasks = createPackageCompileTasks(item, config, HashMap<String, HashMap<String, TaskId>>())
+        @Assert(tasks.size, 1)
+        @Assert(tasks[0].outputType, Dynamic)
+        @Assert(appendCompilerOptions(tasks[0]).contains("full"))
+    }
 }
 
 @Test
 func ltoCompileOptionMatchesFlagsAndValues(): Unit {
-    for (option in ["--lto=thin", "--lto=full", "-O2 --lto thin", "--lto full -g",
+    func hasLtoCompileOption(option: String): Bool {
+        let (_, enabled) = resolveRawCompileOptions(ArrayList<String>(), option, "")
+        enabled
+    }
+    for (option in ["--lto=thin", "--lto=full", "-O2 --lto thin", "--lto full -g", "--lto=none --lto thin",
         "--lto=\"thin\"", "--lto\t'full'", "# skip --lto=full\n--lto=thin"]) {
         @Assert(hasLtoCompileOption(option))
     }
-    for (option in ["", "--lto", "--lto=off", "--lto=\"\" thin", "--lto=thin-extra",
+    for (option in ["", "--lto", "--lto=none", "--lto full --lto none", "--lto=off", "--lto=\"\" thin",
+        "--lto=thin-extra",
         "--lto-staticlib-format=thin", "--cfg=feature=--lto=thin", "--cfg=\"value --lto=thin\"",
         "--link-options=--lto=thin", "--link-options \"--lto=thin\"", "--trimpath --lto=thin",
         "-O2 # --lto=thin", "--cfg=\"# --lto=thin\""]) {

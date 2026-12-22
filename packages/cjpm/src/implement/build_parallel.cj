@@ -1327,9 +1327,8 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
             buildConfig.globalConfig.nativeOverrideOption
         } else { buildConfig.globalConfig.overrideCompileOption }
 
-        let pipelineParallel = buildConfig.isCompilePipelineParallel && !isWasm &&
-            !hasLtoCompileOption(compileOption) && !hasLtoCompileOption(overrideOption) &&
-            !customizedOption.iterator().any { option => hasLtoCompileOption(option) }
+        let (_, rawLto) = resolveRawCompileOptions(customizedOption, compileOption, overrideOption)
+        let pipelineParallel = buildConfig.isCompilePipelineParallel && !isWasm && !rawLto
 
         let linkOption = if (isNativeForCross) {
             r.nativeLinkOption

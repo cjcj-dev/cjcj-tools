@@ -255,16 +255,9 @@ func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptD
 
 func configureCompilePipelineParallel(buildConfig: BuildConfig, tomlInfo: TomlInfo): Unit {
     let target = if (buildConfig.isCrossCompile) { crossCompileTarget } else { targetConfigName }
-    let rootCompileOption = if (tomlInfo.isPkgConfig) {
-        tomlInfo.pkg.compileOption
-    } else {
-        tomlInfo.workspace.compileOption
-    }
+    // Raw options vary by package and host/target. Only profile LTO applies build-wide.
     buildConfig.isCompilePipelineParallel = tomlInfo.profile.build.compilePipelineParallel &&
-        supportCompilePipelineParallel(target) && !resolveLtoCombineBuildMode(buildConfig).usesLto &&
-        !hasLtoCompileOption(rootCompileOption) &&
-        !hasLtoCompileOption(buildConfig.globalConfig.overrideCompileOption) &&
-        !hasLtoCompileOption(buildConfig.globalConfig.nativeOverrideOption)
+        supportCompilePipelineParallel(target) && !resolveLtoCombineBuildMode(buildConfig).usesLto
 }
 
 func getResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: Bool,
@@ -533,12 +526,8 @@ func isOptimizationOption(option: String): Bool {
 // Shared by the actual invocation and its incremental input. Dependency paths
 // are constructed separately after their producing tasks have completed.
 func appendCompilerOptions(compileTask: CompileTask): ArrayList<String> {
-    let compileArgs = ArrayList<String>()
-    for (option in compileTask.customizedOption) {
-        compileArgs.add(all: extractOptionByString(option))
-    }
-    compileArgs.add(all: extractOptionByString(compileTask.compileOption))
-    compileArgs.add(all: extractOptionByString(compileTask.overrideOption))
+    let (compileArgs, _) = resolveRawCompileOptions(
+        compileTask.customizedOption, compileTask.compileOption, compileTask.overrideOption)
     let res = ArrayList<String>()
     if (let Some(level) <- compileTask.optLevel) {
         for (arg in compileArgs) {
@@ -568,20 +557,50 @@ private let CJC_STRING_OPTIONS = HashSet<String>([
     "--obf-apply-mapping-file", "--obf-sym-prefix", "--obf-config", "--pgo-instr-use", "--runtime-config"
 ])
 
-func hasLtoCompileOption(option: String): Bool {
-    let tokens = splitOptionTokens(option, shellComments: true)
+// Use the same option order for pipeline selection, incremental inputs and the cjc invocation.
+// A later raw --lto replaces earlier levels. cjc accepts full and thin, so none clears the flag.
+func resolveRawCompileOptions(customized: ArrayList<String>, compileOption: String,
+    overrideOption: String): (ArrayList<String>, Bool) {
+    let tokens = ArrayList<String>()
+    func appendOptions(raw: String): Unit {
+        if (raw.contains("--lto")) {
+            tokens.add(all: splitOptionTokens(raw, shellComments: true))
+        } else {
+            tokens.add(all: extractOptionByString(raw))
+        }
+    }
+    for (option in customized) {
+        appendOptions(option)
+    }
+    appendOptions(compileOption)
+    appendOptions(overrideOption)
+
+    let args = ArrayList<String>()
+    var level = ""
     var i = 0
     while (i < tokens.size) {
         let token = tokens[i]
-        if (token == "--lto=thin" || token == "--lto=full") {
-            return true
+        i++
+        if (CJC_STRING_OPTIONS.contains(token) && i < tokens.size) {
+            args.add(token)
+            args.add(tokens[i])
+            i++
+            continue
         }
-        if (token == "--lto" && i + 1 < tokens.size && (tokens[i + 1] == "thin" || tokens[i + 1] == "full")) {
-            return true
+        let separated = token == "--lto" && i < tokens.size
+        let value = if (separated) { tokens[i] } else { token.removePrefix("--lto=") }
+        if ((separated || token.startsWith("--lto=")) && (value == "thin" || value == "full" || value == "none")) {
+            level = value
+            if (separated) { i++ }
+        } else {
+            args.add(token)
         }
-        i += if (CJC_STRING_OPTIONS.contains(token)) { 2 } else { 1 }
     }
-    return false
+    let enabled = level == "thin" || level == "full"
+    if (enabled) {
+        args.add(all: ["--lto", level])
+    }
+    (args, enabled)
 }
 
 func splitLinkOptionTokens(raw: String): ArrayList<String> {

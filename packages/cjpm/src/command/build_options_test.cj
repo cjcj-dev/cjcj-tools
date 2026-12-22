@@ -30,6 +30,17 @@ func optLevelValidationAcceptsValidAndRejectsInvalid(): Unit {
 }
 
 @Test
+func cliCompileOptionAcceptsRawLto(): Unit {
+    for (args in [["--compile-option=--lto=full"], ["--compile-option", "--lto thin"]]) {
+        let cfg = BuildConfig()
+        let (argMap, unparsed) = getParseOption(args, BUILD_SHORT_OPTION, BUILD_LONG_OPTION)
+        @Assert(unparsed.isEmpty())
+        @Assert(handleOverrideCompileOption(argMap, cfg))
+        @Assert(cfg.cliOverrideCompileOption, argMap["--compile-option"])
+    }
+}
+
+@Test
 func cliLinkAndCompileOptionsExpandEnvVarsAndAllowOrigin(): Unit {
     let key = "CJPM_CLI_OVERRIDE_TEST_DIR"
     let previous = getVariable(key)

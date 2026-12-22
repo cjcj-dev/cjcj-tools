@@ -59,6 +59,63 @@ func packageCompileOptionWithLtoKeepsOtherPackagesSplit(): Unit {
 }
 
 @Test
+func rawLtoUsesEffectiveCompilerArguments(): Unit {
+    let leaf = pipelinePackage("ltoprobe", Dynamic)
+    for (option in ["-O2 --dy-std --lto=full", "--lto thin", "--lto=\"thin\"", "--lto full"]) {
+        leaf.compileOption = option
+        let (tasks, _) = pipelineTasks(leaf, pipelinePackage("app", Exe))
+        @Assert(tasks.size, 1)
+        let args = appendCompilerOptions(tasks[0])
+        @Assert(args.contains("--lto"))
+        @Assert(args.contains(if (option.contains("thin")) { "thin" } else { "full" }))
+        @Assert(args.contains("--output-type=dylib"))
+        @Assert(!args.contains("--output-type=obj"))
+        @Assert(!args.contains("--compile-target=dylib"))
+    }
+}
+
+@Test
+func nativeLtoOverrideDoesNotDisableTargetSplit(): Unit {
+    let config = BuildConfig()
+    config.globalConfig.nativeDir = "target/native"
+    config.globalConfig.nativeOverrideOption = "--lto full"
+    let leaf = pipelinePackage("dep", Dynamic)
+    leaf.nativePlatform = true
+    leaf.targetPlatform = false
+    let (dep, root) = pipelineTasks(leaf, pipelinePackage("app", Exe), config: config)
+    @Assert(dep.size, 1)
+    @Assert(dep[0].outputType, Dynamic)
+    @Assert(root.size, 2)
+}
+
+@Test
+func rawLtoOverrideCanRestoreSplitCompilation(): Unit {
+    let config = BuildConfig()
+    config.globalConfig.overrideCompileOption = "--lto=none"
+    let leaf = pipelinePackage("dep", Dynamic)
+    leaf.compileOption = "--lto full"
+    let (dep, root) = pipelineTasks(leaf, pipelinePackage("app", Exe), config: config)
+    @Assert(dep.size, 2)
+    @Assert(root.size, 2)
+    @Assert(dep[0].outputType, Obj)
+    @Assert(!appendCompilerOptions(dep[0]).contains("--lto"))
+    @Assert(!appendCompilerOptions(root[0]).contains("--lto"))
+}
+
+@Test
+func rawLtoValueCanFollowCustomizedFlag(): Unit {
+    let config = BuildConfig()
+    config.customizedOption.add("enable_lto")
+    let leaf = pipelinePackage("dep", Dynamic)
+    leaf.customizedOption.add("enable_lto", "--lto")
+    leaf.compileOption = "thin -O2"
+    let (dep, root) = pipelineTasks(leaf, pipelinePackage("app", Exe), config: config)
+    @Assert(dep.size, 1)
+    @Assert(dep[0].outputType, Dynamic)
+    @Assert(root.size, 2)
+}
+
+@Test
 func compileOverrideWithLtoKeepsPackagesWhole(): Unit {
     let config = BuildConfig()
     config.globalConfig.overrideCompileOption = "--lto=full"
