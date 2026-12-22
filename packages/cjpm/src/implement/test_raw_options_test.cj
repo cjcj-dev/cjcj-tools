@@ -11,6 +11,7 @@ import std.unittest.*
 import std.unittest.testmacro.*
 import stdx.encoding.json.*
 import cjpm.config.*
+import cjpm.util.PackageFqName
 
 private func testCompileArgs(package_!: String = "", conditional!: String = "", cli!: String = "",
     profile!: String = ""): Array<String> {
@@ -54,4 +55,16 @@ func laterTestOptionSourceReplacesRawLto(): Unit {
     @Expect(testCompileArgs(conditional: "--lto=thin", package_: "--lto=full"), ["--lto", "full"])
     @Expect(testCompileArgs(package_: "--lto=full", cli: "--lto=none"), Array<String>())
     @Expect(testCompileArgs(cli: "--lto=none", profile: "--lto thin"), ["--lto", "thin"])
+}
+
+@Test
+func testProfileLtoFollowsRawLtoLikeBuild(): Unit {
+    let pkgInfo = PkgTestInfo(PackageFqName("demo"), CJMPSource(".", "."),
+        linkOptions: testCompileArgs(package_: "--lto=thin"), modulePath: ".")
+    let config = TestConfig()
+    config.isLto = true
+    config.ltoValue = "full"
+    let args = ArrayList<String>()
+    appendTestLinkOptions(args, pkgInfo, config)
+    @Expect(args.toArray(), ["--lto", "thin", "--lto=full"])
 }

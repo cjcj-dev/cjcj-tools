@@ -694,6 +694,14 @@ func wasmTestCompilerDirectory(modulePath: String, testConfig: TestConfig): ?Pat
     if (testConfig.isCrossCompile && isWasmJsTarget(crossCompileTarget)) { Some(Path(modulePath)) } else { None }
 }
 
+func appendTestLinkOptions(cmdList: ArrayList<String>, pkgInfo: PkgTestInfo, testConfig: TestConfig): Unit {
+    cmdList.add(all: pkgInfo.linkOptions)
+    // Match cjpm build by appending the profile level last so it overrides any raw --lto.
+    if (testConfig.isLto) {
+        cmdList.add("--lto=${testConfig.ltoValue}")
+    }
+}
+
 func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Bool): Bool {
     let cmdList = ArrayList<String>()
     cmdList.add(all: [])
@@ -714,11 +722,7 @@ func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Boo
     } else {
         cmdList.add("--test")
     }
-    // As in a build, the profile level comes first so that a raw --lto replaces it.
-    if (testConfig.isLto) {
-        cmdList.add("--lto=${testConfig.ltoValue}")
-    }
-    cmdList.add(all: pkgInfo.linkOptions)
+    appendTestLinkOptions(cmdList, pkgInfo, testConfig)
     cmdList.add(all: ["-p", pkgInfo.packagePath.product.srcDir.toString()])
     cmdList.add(all: ["-o", getOutput(testConfig.globalConfig.targetDir, pkgInfo.fqname.value, testConfig.isCrossCompile)])
     cmdList.add("--mock=${testConfig.mock}")
