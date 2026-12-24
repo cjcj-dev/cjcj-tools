@@ -7,7 +7,6 @@
 package cjpm.command
 
 import std.collection.*
-import std.regex.*
 import cjpm.implement.*
 import cjpm.config.*
 
@@ -146,7 +145,7 @@ Available options:
                 eprintln("Error: the name of the executable product can't be empty")
                 return false
             }
-            if (Regex(REGEXP_OUTPUT_NAME).find(runName).isNone()) {
+            if (!isValidExecutableName(runName)) {
                 eprintln("Error: the '--name' option expects a valid executable name, e.g. '${EXAMPLE_OUTPUT_NAME}'")
                 return false
             }

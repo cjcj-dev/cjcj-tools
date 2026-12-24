@@ -269,6 +269,44 @@ public func safeCheckResult(text: String, path!: String = ""): Result<String, St
     return Ok(text)
 }
 
+// Check the '--name' value of 'cjpm run'. It is joined to the binary output directory, so only names that cjpm itself
+// gives to executables are accepted: an output or package name, optionally scoped as 'name@org' or 'org::name'.
+public func isValidExecutableName(name: String): Bool {
+    if (let Some(index) <- name.indexOf("::")) {
+        return isExecutableNamePart(name[..index], false) && isExecutableNamePart(name[index + 2..], true)
+    }
+    if (let Some(index) <- name.indexOf("@")) {
+        // The organization comes last here, so an explicit file suffix follows it.
+        var organization = name[index + 1..]
+        for (suffix in [".exe", ".wasm"] where organization.endsWith(suffix)) {
+            organization = organization[..organization.size - suffix.size]
+            break
+        }
+        return isExecutableNamePart(name[..index], true) && isExecutableNamePart(organization, false)
+    }
+    return isExecutableNamePart(name, true)
+}
+
+// Matches '_*[a-zA-Z][_a-zA-Z0-9]*'; 'isOutput' also allows '-' and single '.' after the first letter. The bytes are
+// compared directly because '$' in a regular expression would let a trailing line feed through.
+func isExecutableNamePart(part: String, isOutput: Bool): Bool {
+    var hasLetter = false
+    for (byte in part) {
+        if ((byte >= b'a' && byte <= b'z') || (byte >= b'A' && byte <= b'Z')) {
+            hasLetter = true
+        } else if (byte == b'_') {
+            continue
+        } else if (!hasLetter) {
+            return false
+        } else if (byte >= b'0' && byte <= b'9') {
+            continue
+        } else if (!isOutput || (byte != b'-' && byte != b'.')) {
+            return false
+        }
+    }
+    return hasLetter && !part.contains("..")
+}
+
 public func sourcePathCheck(path: Path): Bool {
     !Regex(REGEXP_COMMAND_INJECTION).matches(path.toString())
 }
