@@ -441,7 +441,8 @@ public class GlobalConfig {
                             let result = Property()
                             result.propKey = name
                             result.propType = ty.toString()
-                            result.cjKey = name
+                            // name is raw d.ts text; cjKey must stay a legal Cangjie identifier.
+                            result.cjKey = checkCangjieKeyword(toCJIdentifier(name))
                             result.isOptional = optional
                             result.typeNode = ty
                             boxed.value.add(result)
