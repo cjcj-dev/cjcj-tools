@@ -24,7 +24,7 @@ for(const option of ['--dump-report','--dump-report=','--dump-report=bad','--dum
   if(port){let response='';await new Promise((resolve,reject)=>{const s=net.createConnection(port,'127.0.0.1');s.setTimeout(5000,()=>s.destroy(Error('timeout')));s.on('connect',()=>s.write('GET /api/fragment/summary HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'));s.on('data',b=>response+=b);s.on('close',resolve);s.on('error',reject);});check(option+' actual HTTP summary',response.includes('instance_object_total'));}
  }finally{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');await done;fs.writeFileSync(work+'/optional-'+commands.length+'.log',output);fs.writeFileSync(work+'/commands.json',JSON.stringify(commands,null,2));}
 }
-for(const command of ['heap','report','record'])for(const flag of ['-h','--help']){const p=run(command+'-help-'+flag,[command,flag],1);check(command+' legacy help text',p.stdout?.includes('Usage:'));}
+for(const command of ['heap','report','record'])for(const flag of ['-h','--help']){const p=run(command+'-help-'+flag,[command,flag],0);check(command+' legacy help text',p.stdout?.includes('Usage:'));}
 const reportForms=[['long-separated',['--input',samples]],['long-equal',['--input='+samples]],['short-separated',['-i',samples]],['short-joined',['-i'+samples]],['unique-abbreviation',['--inp='+samples]]];
 for(const [name,args]of reportForms){const p=run('report-'+name,['report',...args]);check('report '+name+' actual sample aggregation',p.stdout?.includes('66.67%'));}
 for(const [name,args]of [['long-equal',['--input='+samples,'--flame-graph','--output='+work+'/long.svg']],['short-cluster',['-Fi'+samples,'-o'+work+'/short.svg']],['long-abbreviation',['--inp='+samples,'--flame','--out='+work+'/abbr.svg']]]){

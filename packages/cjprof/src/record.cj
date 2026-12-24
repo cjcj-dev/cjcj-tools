@@ -215,22 +215,28 @@ func runRecordNative(_:CPointer<Unit>):CPointer<Unit>{
 }
 func recordHelp():Unit {println("Usage: cjprof record [options] [--] command [args]\n  -f, --freq FREQ  sample frequency or max (default 5000)\n  -p, --pid PID    attach to existing process\n  -o, --output FILE (default cjprof.data)")}
 func record(args:Array<String>):Int64 {
-    let cfg=RecordConfig();var maximum:UInt64=5000
-    try{maximum=UInt64.parse(String.fromUtf8(File.readFrom("/proc/sys/kernel/perf_event_max_sample_rate")).trimAscii())}catch(_:Exception){}
+    let cfg=RecordConfig();var maximum:Option<UInt64>=None
+    try{
+        let limit=UInt64.parse(String.fromUtf8(File.readFrom("/proc/sys/kernel/perf_event_max_sample_rate")).trimAscii())
+        if(limit>0){maximum=limit}
+    }catch(_:Exception){}
     let parsed=parseCli(args,[CliSpec("freq","f",1),CliSpec("help","h",0),CliSpec("output","o",1),CliSpec("pid","p",1)])
     cfg.command=parsed.operands.toArray()
     for(option in parsed.options){
         let value=option.value ?? ""
         match(option.name){
-            case "help" => recordHelp();return 1
+            case "help" => recordHelp();return 0
             case "output" => cfg.output=value
             case "pid" =>
                 try{let id=cliPositive(value);if(id>2147483647){throw IllegalArgumentException("Invalid pid")};cfg.pid=Int32(id)}
-                catch(_:Exception){cfg.pid=0;println("error: Invalid pid '${value}'.")}
+                catch(_:Exception){println("error: Invalid pid '${value}'.");return 1}
             case "freq" =>
-                if(value=="max"){cfg.frequency=maximum;println("info: Using a maximum frequency rate of ${maximum} Hz.")}
+                if(value.toAsciiLower()=="max"){
+                    let limit=maximum ?? throw IllegalArgumentException("Cannot read a valid frequency from /proc/sys/kernel/perf_event_max_sample_rate.")
+                    cfg.frequency=limit;println("info: Using a maximum frequency rate of ${limit} Hz.")
+                }
                 else{
-                    try{let f=cliPositive(value);cfg.frequency=if(f>maximum){println("warning: Maximum frequency rate (${maximum} Hz) exceeded, throttling from ${f} Hz to ${maximum} Hz.");maximum}else{f}}
+                    try{let f=cliPositive(value);let limit=maximum ?? f;cfg.frequency=if(f>limit){println("warning: Maximum frequency rate (${limit} Hz) exceeded, throttling from ${f} Hz to ${limit} Hz.");limit}else{f}}
                     catch(_:Exception){println("warning: Invalid frequency value, use the default value (${cfg.frequency} Hz).")}
                 }
             case _ => throw IllegalArgumentException("unsupported record option ${option.name}")

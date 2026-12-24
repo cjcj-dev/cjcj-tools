@@ -22,7 +22,7 @@ func heap(args: Array<String>): Int64 {
     for(option in parsed.options) {
         let value=option.value ?? ""
         match(option.name) {
-            case "help" => heapHelp(); return 1
+            case "help" => heapHelp(); return 0
             case "input" => input=value
             case "output" => output=value
             case "dump" => let id=cliPositive(value); if(id>2147483647) { throw IllegalArgumentException("Invalid pid") }; pid=Int32(id)
