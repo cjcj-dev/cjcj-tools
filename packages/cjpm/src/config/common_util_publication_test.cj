@@ -39,13 +39,13 @@ public func execWithOutputPreservesNonzeroExitAndLargeStreams(): Unit {
 
 @Test
 public func execWithOutputPreservesScriptEnvironmentAndWorkingDirectory(): Unit {
-    let env = HashMap<String, String>()
-    env.add("CJPM_PUBLICATION_PIPE_CONTROL", "present")
+    let env = EnvironmentBuilder()
+    env.replace("CJPM_PUBLICATION_PIPE_CONTROL", "present")
     let program = "import os,sys; assert os.environ['CJPM_PUBLICATION_PIPE_CONTROL']=='present'; assert os.path.isfile('exec_with_output_helper.py'); " +
         PUBLICATION_PIPE_PROGRAM
     let (success, outInfo, errInfo) = execWithOutput("python3",
         ArrayList<String>(["-c", program, PUBLICATION_PIPE_BYTES.toString(), "0"]),
-        envMap: env, workingDirectory: Path("test/fixtures"), spawnForScript: true)
+        envBuilder: env, workingDirectory: Path("test/fixtures"), spawnForScript: true)
     assertPublicationPipeResult(success, outInfo, errInfo, true)
 }
 
