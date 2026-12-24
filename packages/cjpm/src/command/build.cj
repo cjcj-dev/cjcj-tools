@@ -45,6 +45,7 @@ Available options:
   --link-option <value>         append extra linker options to target link steps
   --override-link-option <value>  replace package/target linker options for target link steps
   --skip-script                 disable script 'build.cj'."""
+let REGEXP_OUTPUT_NAME = "^([a-zA-Z]+[-._a-zA-Z0-9]*)$"
 @When[os == "Windows"]
 let EXAMPLE_OUTPUT_NAME = "main.exe"
 @When[os != "Windows"]
@@ -70,8 +71,6 @@ class BuildCommand <: Handle {
             eprintln("Error: the '--output' option needs a value")
             return false
         }
-        // Regexp output name.
-        let REGEXP_OUTPUT_NAME = "^([a-zA-Z]+[-._a-zA-Z0-9]*)$"
         var matched = Regex(REGEXP_OUTPUT_NAME)
         match (matched.find(name)) {
             case Some(_) =>
