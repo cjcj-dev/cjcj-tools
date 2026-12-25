@@ -40,7 +40,10 @@ export function frontendArchives(archives, platform = process.platform) {
 
 export function frontendLlvmLibraries(llvmLibrary, platform = process.platform) {
   if (platform !== 'win32') return [llvmLibrary];
-  const foundation = path.join(path.dirname(llvmLibrary), 'libLLVM-Foundation-15.dll');
+  const base = path.win32.basename(llvmLibrary);
+  const match = /^libLLVM-(.+)\.dll$/i.exec(base);
+  const foundationName = match ? `libLLVM-Foundation-${match[1]}.dll` : 'libLLVM-Foundation-15.dll';
+  const foundation = path.join(path.dirname(llvmLibrary), foundationName);
   return fs.statSync(foundation, {throwIfNoEntry: false})?.isFile()
     ? [llvmLibrary, foundation]
     : [llvmLibrary];
