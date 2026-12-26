@@ -273,8 +273,9 @@ func startHttp(a: Analysis, requested: UInt16): Unit {
         try { candidate.bind(); server = candidate; break }
         catch (_: Exception) { candidate.close(); port++ }
     }
-    let socket = server ?? throw IllegalArgumentException("No available report port")
-    println("Access URL: http://localhost:${port}")
+    let socket = server ?? throw IllegalArgumentException(tr("No available report port",
+        "没有可用的报告端口"))
+    println(tr("Access URL: http://localhost:${port}", "访问地址：http://localhost:${port}"))
     getStdOut().flush()
     try {
         while (true) { let client = socket.accept(); spawn { => serveHttp(client, view) } }

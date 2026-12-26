@@ -41,14 +41,17 @@ func parseCli(args: Array<String>, specs: Array<CliSpec>): CliArgs {
                 if(spec.name.startsWith(parts[0])) { matches.add(spec) }
             }
             let spec=exact ?? if(matches.size==1) { matches[0] } else {
-                throw IllegalArgumentException("unknown or ambiguous option ${arg}")
+                throw IllegalArgumentException(tr("unknown or ambiguous option ${arg}",
+                    "未知或有歧义的选项 ${arg}"))
             }
             var value: Option<String>=None
             if(parts.size==2) {
-                if(spec.arity==0) { throw IllegalArgumentException("option --${spec.name} takes no argument") }
+                if(spec.arity==0) { throw IllegalArgumentException(tr("option --${spec.name} takes no argument",
+                    "选项 --${spec.name} 不接受参数")) }
                 value=parts[1]
             } else if(spec.arity==1) {
-                i++; if(i>=args.size) { throw IllegalArgumentException("missing argument for --${spec.name}") }
+                i++; if(i>=args.size) { throw IllegalArgumentException(tr("missing argument for --${spec.name}",
+                    "选项 --${spec.name} 缺少参数")) }
                 value=args[i]
             }
             result.options.add(CliArg(spec.name,value))
@@ -57,12 +60,14 @@ func parseCli(args: Array<String>, specs: Array<CliSpec>): CliArgs {
             while(at<arg.size) {
                 let letter=arg[at..at+1]; var selected: Option<CliSpec>=None
                 for(spec in specs where spec.abbrev==letter) { selected=spec; break }
-                let spec=selected ?? throw IllegalArgumentException("unsupported option -${letter}")
+                let spec=selected ?? throw IllegalArgumentException(tr("unsupported option -${letter}",
+                    "不支持的选项 -${letter}"))
                 var value: Option<String>=None
                 if(spec.arity!=0) {
                     if(at+1<arg.size) { value=arg[at+1..arg.size] }
                     else if(spec.arity==1) {
-                        i++; if(i>=args.size) { throw IllegalArgumentException("missing argument for -${letter}") }
+                        i++; if(i>=args.size) { throw IllegalArgumentException(tr("missing argument for -${letter}",
+                            "选项 -${letter} 缺少参数")) }
                         value=args[i]
                     }
                     at=arg.size
@@ -80,9 +85,12 @@ func cliPositive(text: String): UInt64 {
     let bytes=text.toArray(); var at: Int64=0
     while(at<bytes.size && (bytes[at]==32 || (bytes[at]>=9 && bytes[at]<=13))) { at++ }
     if(at<bytes.size && bytes[at]==43) { at++ }
-    if(at==bytes.size) { throw IllegalArgumentException("invalid positive integer") }
-    for(i in at..bytes.size where bytes[i]<48 || bytes[i]>57) { throw IllegalArgumentException("invalid positive integer") }
+    if(at==bytes.size) { throw IllegalArgumentException(tr("invalid positive integer",
+        "无效的正整数")) }
+    for(i in at..bytes.size where bytes[i]<48 || bytes[i]>57) { throw IllegalArgumentException(tr("invalid positive integer",
+        "无效的正整数")) }
     let value=UInt64.parse(String.fromUtf8(bytes[at..bytes.size]))
-    if(value==0 || value>UInt64(Int64.Max)) { throw IllegalArgumentException("positive integer outside signed long range") }
+    if(value==0 || value>UInt64(Int64.Max)) { throw IllegalArgumentException(tr("positive integer outside signed long range",
+        "正整数超出有符号长整型范围")) }
     return value
 }

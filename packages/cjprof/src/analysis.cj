@@ -200,7 +200,8 @@ class Analysis {
     func showReferences(names: String, depth: Int64, incoming: Bool): Unit {
         let selected = HashSet<String>()
         for (name in names.split(";") where !name.isEmpty()) { selected.add(name) }
-        for (name in selected where !groups.contains(name)) { println("No objects found matching: ${name}") }
+        for (name in selected where !groups.contains(name)) { println(tr("No objects found matching: ${name}",
+            "没有匹配的对象：${name}")) }
         println("Objects with " + if (incoming) { "incoming" } else { "outgoing" } + " references:")
         println("Object Type                                                       Shallow Heap   Retained Heap")
         for (i in 0..nodes.size where selected.isEmpty() || selected.contains(nodes[i].name)) {

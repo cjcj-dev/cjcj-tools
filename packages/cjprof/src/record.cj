@@ -204,8 +204,9 @@ class RecordSession {
             }
         }
         writer.write(config.output,config.frequency)
-        println("Sampled ${sampledThreads.size} of ${threadsStarted} traced threads.")
-        if(lost>0){println("warning: ${lost} perf samples lost")}
+        println(tr("Sampled ${sampledThreads.size} of ${threadsStarted} traced threads.",
+            "已采样 ${sampledThreads.size} 个线程，共跟踪 ${threadsStarted} 个线程。"))
+        if(lost>0){println(tr("warning: ${lost} perf samples lost", "警告：丢失 ${lost} 个 perf 样本"))}
     }
 }
 let recordSession=RecordSession()
@@ -213,7 +214,10 @@ let recordSession=RecordSession()
 func runRecordNative(_:CPointer<Unit>):CPointer<Unit>{
     try{recordSession.run()}catch(e:Exception){recordSession.error=e.message};CPointer<Unit>()
 }
-func recordHelp():Unit {println("Usage: cjprof record [options] [--] command [args]\n  -f, --freq FREQ  sample frequency or max (default 5000)\n  -p, --pid PID    attach to existing process\n  -o, --output FILE (default cjprof.data)")}
+func recordHelp():Unit {
+    println(tr("Usage: cjprof record [options] [--] command [args]\n  -f, --freq FREQ  sample frequency or max (default 5000)\n  -p, --pid PID    attach to existing process\n  -o, --output FILE (default cjprof.data)",
+        "用法：cjprof record [选项] [--] 命令 [参数]\n  -f, --freq FREQ  采样频率或 max（默认 5000）\n  -p, --pid PID    附加到已有进程\n  -o, --output FILE （默认 cjprof.data）"))
+}
 func record(args:Array<String>):Int64 {
     let cfg=RecordConfig();var maximum:Option<UInt64>=None
     try{
@@ -228,16 +232,21 @@ func record(args:Array<String>):Int64 {
             case "help" => recordHelp();return 0
             case "output" => cfg.output=value
             case "pid" =>
-                try{let id=cliPositive(value);if(id>2147483647){throw IllegalArgumentException("Invalid pid")};cfg.pid=Int32(id)}
-                catch(_:Exception){println("error: Invalid pid '${value}'.");return 1}
+                try{let id=cliPositive(value);if(id>2147483647){throw IllegalArgumentException(tr("Invalid pid",
+                    "无效的 pid"))};cfg.pid=Int32(id)}
+                catch(_:Exception){println(tr("error: Invalid pid '${value}'.", "错误：无效的 pid '${value}'。"));return 1}
             case "freq" =>
                 if(value.toAsciiLower()=="max"){
-                    let limit=maximum ?? throw IllegalArgumentException("Cannot read a valid frequency from /proc/sys/kernel/perf_event_max_sample_rate.")
-                    cfg.frequency=limit;println("info: Using a maximum frequency rate of ${limit} Hz.")
+                    let limit=maximum ?? throw IllegalArgumentException(tr("Cannot read a valid frequency from /proc/sys/kernel/perf_event_max_sample_rate.",
+                        "无法从 /proc/sys/kernel/perf_event_max_sample_rate 读取有效的频率。"))
+                    cfg.frequency=limit;println(tr("info: Using a maximum frequency rate of ${limit} Hz.",
+                        "信息：使用最大采样频率 ${limit} Hz。"))
                 }
                 else{
-                    try{let f=cliPositive(value);let limit=maximum ?? f;cfg.frequency=if(f>limit){println("warning: Maximum frequency rate (${limit} Hz) exceeded, throttling from ${f} Hz to ${limit} Hz.");limit}else{f}}
-                    catch(_:Exception){println("warning: Invalid frequency value, use the default value (${cfg.frequency} Hz).")}
+                    try{let f=cliPositive(value);let limit=maximum ?? f;cfg.frequency=if(f>limit){println(tr("warning: Maximum frequency rate (${limit} Hz) exceeded, throttling from ${f} Hz to ${limit} Hz.",
+                        "警告：超过最大采样频率（${limit} Hz），从 ${f} Hz 降至 ${limit} Hz。"));limit}else{f}}
+                    catch(_:Exception){println(tr("warning: Invalid frequency value, use the default value (${cfg.frequency} Hz).",
+                        "警告：无效的频率值，使用默认值（${cfg.frequency} Hz）。"))}
                 }
             case _ => throw IllegalArgumentException("unsupported record option ${option.name}")
         }

@@ -107,7 +107,7 @@ class Profile {
         let magic = String.fromUtf8(header[0..21].toArray())
         if (magic == "CANGJIE PROFILE 1.0.1") { version = 1 }
         else if (magic == "CANGJIE PROFILE 1.0.2") { version = 2 }
-        else { throw IllegalArgumentException("invalid profile magic") }
+        else { throw IllegalArgumentException(tr("invalid profile magic", "无效的剖析数据文件标识")) }
         let declared = c.count()
         if (declared != 4 && declared != 8) { throw IllegalArgumentException("invalid ID size ${declared}") }
         idSize = if (version == 1) { 8 } else { declared }
