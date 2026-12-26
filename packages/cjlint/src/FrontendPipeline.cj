@@ -81,6 +81,7 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
     let executable = options.executable
     arguments.add(executable)
     arguments.add("--output-type=staticlib")
+    for (option in options.frontendOptions) { arguments.add(option) }
     for (path in paths) { arguments.add(path) }
     if (!invocation.ParseArgs(arguments)) { fail("Frontend rejected compiler arguments") }
     let configuration = invocation.globalOptions
@@ -94,7 +95,7 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
     configuration.executablePath = if (exists(sdkCompiler)) { sdkCompiler } else { executable }
     configuration.compilePackage = true
     configuration.moduleSrcPath = options.source
-    configuration.implicitPrelude = true
+    configuration.implicitPrelude = !options.freestanding
     configuration.parseTest = true
     configuration.enableAddCommentToAst = true
     let directories = HashSet<String>()

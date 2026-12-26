@@ -32,7 +32,8 @@ public class RegionFormattingTracker {
     public func ExpandToInclude(node: Node): Unit {
         let begin = FormattingBegin(node)
         let selected = !(shouldFormatBegin > node.end || shouldFormatEnd < begin)
-        if (selected && (node.astKind == ASTKind.BINARY_EXPR || node.astKind == ASTKind.MACRO_EXPAND_DECL)) {
+        if (selected && (node.astKind == ASTKind.BINARY_EXPR || node.astKind == ASTKind.MACRO_EXPAND_DECL ||
+            node.astKind == ASTKind.INLINE_ASM_EXPR || node.astKind == ASTKind.GLOBAL_ASM_DECL)) {
             if (begin < shouldFormatBegin) { shouldFormatBegin = begin }
             if (node.end > shouldFormatEnd) { shouldFormatEnd = node.end }
         }

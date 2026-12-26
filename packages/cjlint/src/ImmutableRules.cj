@@ -186,6 +186,22 @@ class ImmutableCheck {
                     write(pkg, body, expr, address)
                 }
             }
+            if (kind == ExprKind.INLINE_ASM) {
+                // The translator emits explicit STORE nodes for non-wildcard
+                // outputs. Treat opaque asm memory effects as writes to its
+                // input addresses so immutable suggestions stay conservative.
+                let flags = body.WordAt(body.Payload(expr), 2)
+                let pure = (flags & INLINE_ASM_FLAG_PURE) != 0u64
+                let nomem = (flags & INLINE_ASM_FLAG_NOMEM) != 0u64
+                if (!pure || !nomem) {
+                    for (operand in 0..body.OperandCount(expr)) {
+                        let value = body.Operand(expr, UInt32(operand))
+                        if (ArenaValueTag(value) == ARENA_GLOBAL) { continue }
+                        let address = addresses.resolve(body, value, [])
+                        if (address.root.value != ARENA_INVALID_ID) { changed.add(FlowAddress(address.root, []).key()) }
+                    }
+                }
+            }
             let callee = flowCallee(body, expr)
             if (callee == ARENA_INVALID_ID) { return }
             let function = types.ReadFunction(callee)

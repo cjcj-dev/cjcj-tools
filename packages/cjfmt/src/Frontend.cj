@@ -213,6 +213,20 @@ class Syntax {
             if (let Some(pattern) <- (node as EnumPattern)) { addAngles(pattern.leftAnglePos, pattern.rightAnglePos) }
             if (let Some(expr) <- (node as NameReferenceExpr)) { addAngles(expr.leftAnglePos, expr.rightAnglePos) }
             if (let Some(generic) <- (node as Generic)) { addAngles(generic.leftAnglePos, generic.rightAnglePos) }
+            if (let Some(asm) <- (node as InlineAsmExpr)) {
+                if (asm.begin.line > 0 && asm.end.line > 0) {
+                    // Assembly templates, operand comments, options and
+                    // clobber clauses are source-preserving opaque regions.
+                    opaque[sourceOffset(source, asm.begin)] = sourceOffset(source, asm.end)
+                    return VisitAction.SKIP_CHILDREN
+                }
+            }
+            if (let Some(asm) <- (node as GlobalAsmDecl)) {
+                if (asm.begin.line > 0 && asm.end.line > 0) {
+                    opaque[sourceOffset(source, asm.begin)] = sourceOffset(source, asm.end)
+                    return VisitAction.SKIP_CHILDREN
+                }
+            }
             if ((node as QuoteExpr).isSome()) {
                 if (node.begin.line > 0 && node.end.line > 0) {
                     opaque[sourceOffset(source, node.begin)] = sourceOffset(source, node.end)

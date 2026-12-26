@@ -68,6 +68,13 @@ class MinimumScopeCheck {
                     collect(spawnExpr.futureObj, level: 2); collect(spawnExpr.arg, level: 2); collect(spawnExpr.task, level: 2)
                     return VisitAction.SKIP_CHILDREN
                 }
+                if (let Some(asm) <- (node as InlineAsmExpr)) {
+                    // OUT/LATEOUT operands are lvalues and participate in
+                    // scope collection even when a child table omits them.
+                    for (expression in asmOperandExpressions(asm, inputs: false, outputs: true)) {
+                        collect(Some(expression), level: level)
+                    }
+                }
                 return VisitAction.WALK_CHILDREN
             }, visitPost: { node: Node =>
                 if (node.astKind == ASTKind.SPAWN_EXPR) { spawnLevel-- }

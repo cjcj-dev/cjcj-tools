@@ -68,6 +68,13 @@ func flowDebugName(body: ChirBodyReader, expr: ExprId): String {
     flowString(body.Types(), UInt32(body.WordAt(body.Payload(expr), 0)))
 }
 
+func flowInlineAsmSideEffecting(body: ChirBodyReader, expr: ExprId): Bool {
+    if (flowKind(body, expr) != ExprKind.INLINE_ASM) { return false }
+    let flags = body.WordAt(body.Payload(expr), 2)
+    return (flags & INLINE_ASM_FLAG_SIDE_EFFECT) != 0u64 &&
+        (flags & INLINE_ASM_FLAG_PURE) == 0u64 && (flags & INLINE_ASM_FLAG_NOMEM) == 0u64
+}
+
 func flowCallee(body: ChirBodyReader, expr: ExprId): FuncId {
     match (flowKind(body, expr)) {
         case ExprKind.APPLY | ExprKind.TRY_APPLY | ExprKind.INVOKE | ExprKind.TRY_INVOKE |
@@ -79,6 +86,9 @@ func flowCallee(body: ChirBodyReader, expr: ExprId): FuncId {
 }
 
 func flowArgs(body: ChirBodyReader, expr: ExprId): Array<ValId> {
+    if (flowKind(body, expr) == ExprKind.INLINE_ASM) {
+        return Array<ValId>(Int64(body.OperandCount(expr)), { index => body.Operand(expr, UInt32(index)) })
+    }
     let first = match (flowKind(body, expr)) {
         case ExprKind.INVOKESTATIC | ExprKind.TRY_INVOKESTATIC => 2u32
         case _ => 1u32

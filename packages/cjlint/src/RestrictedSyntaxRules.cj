@@ -31,6 +31,13 @@ func restrictedSyntaxName(key: String): String {
     }
 }
 
+func ignoredSyntaxKeyword(key: String): Bool {
+    // Valid compiler-facing annotations and local-mode suffixes are not
+    // restricted-language categories.
+    ["RuntimeFn", "NoHeapAlloc", "NoStackGrow", "FastNative", "JS", "JSExport", "C", "local"]
+        .contains(key)
+}
+
 func restrictedNodeKeyword(node: Node): String {
     match (node.astKind) {
         case ASTKind.IMPORT_SPEC => "Import"
@@ -61,7 +68,8 @@ func emitRestrictedSyntax(engine: RuleEngine, selected: HashSet<String>, node: N
 func checkRestrictedSyntax(engine: RuleEngine, root: Node): Unit {
     let selected = HashSet<String>()
     for (keyword in settingStrings(ruleSettings(engine, "G_SYN_01"), "SyntaxKeyword")) {
-        if (restrictedSyntaxName(keyword).isEmpty() && keyword != "PrimitiveType" && keyword != "ContainerType") {
+        if (restrictedSyntaxName(keyword).isEmpty() && !ignoredSyntaxKeyword(keyword) &&
+            keyword != "PrimitiveType" && keyword != "ContainerType") {
             println("This syntax check '" + keyword + "' is not supported, please check whether the keyword is spelled correctly.")
         } else { selected.add(keyword) }
     }

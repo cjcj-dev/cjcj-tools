@@ -22,6 +22,11 @@ Usage: cjlint [options]
    -c <directory>        Directory containing config/
    -m <directory>        Analysis SDK root containing modules/
    --import-path <path>  Import search path
+   --target <triple>     Frontend target triple
+   --cfg <name[=value]>  Conditional-compilation setting (repeatable)
+   --target-features <f> Target feature list (repeatable)
+   --freestanding        Analyze without the implicit runtime/prelude
+   --compile-option <o>  Pass an additional compiler option through
 "#
 
 class Options {
@@ -33,6 +38,8 @@ class Options {
     var modules = ""
     var importPath = ""
     var exclusions = ""
+    let frontendOptions = ArrayList<String>()
+    var freestanding = false
     var executable = ""
     var applicationRoot = ""
     var showHelp = false
@@ -43,7 +50,14 @@ class Options {
             let name = args[index]
             if (name == "-h") { showHelp = true; return }
             if (name == "-v") { showVersion = true; return }
-            let valueOptions = ["-f", "-o", "-r", "-c", "-m", "-e", "--import-path"]
+            if (name == "--freestanding") {
+                freestanding = true
+                frontendOptions.add(name)
+                index++
+                continue
+            }
+            let valueOptions = ["-f", "-o", "-r", "-c", "-m", "-e", "--import-path",
+                "--target", "--cfg", "--target-features", "--compile-option"]
             if (!valueOptions.contains(name)) { fail("Illegal option: " + name) }
             if (index + 1 >= args.size || valueOptions.contains(args[index + 1])) { fail("Option requires an argument: " + name) }
             let value = args[index + 1]
@@ -55,6 +69,9 @@ class Options {
                 case "-m" => modules = value
                 case "-e" => exclusions = value
                 case "--import-path" => importPath = value
+                case "--target" | "--cfg" | "--target-features" =>
+                    frontendOptions.add(name); frontendOptions.add(value)
+                case "--compile-option" => frontendOptions.add(value)
                 case _ => fail("Illegal option: " + name)
             }
             index += 2

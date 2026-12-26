@@ -14,6 +14,20 @@ func hasModifier(decl: Decl, modifier: TokenKind): Bool {
     return false
 }
 
+// The compiler AST keeps asm inputs and outputs as operand-owned expressions.
+// Keep this helper local to the tools so rules do not depend on generated
+// walker child-dispatch details when an operand is a write-only lvalue.
+func asmOperandExpressions(asm: InlineAsmExpr, inputs!: Bool = true, outputs!: Bool = true): ArrayList<Expr> {
+    let expressions = ArrayList<Expr>()
+    for (operand in asm.operands) {
+        if (inputs && let Some(input) <- operand.inExpr) { expressions.add(input) }
+        if (outputs && let Some(output) <- operand.OutputExpr()) {
+            if (operand.inExpr.isNone() || operand.isSplitInOut) { expressions.add(output) }
+        }
+    }
+    return expressions
+}
+
 func validLowerCamel(name: String): Bool {
     let bytes = name.toArray()
     if (bytes.isEmpty() || bytes[0] < 97 || bytes[0] > 122) { return false }

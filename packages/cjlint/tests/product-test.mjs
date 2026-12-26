@@ -30,6 +30,12 @@ const cases=[
  {"name": "wrapper-multi", "rule": "G.CLS.01", "source": "open class Parent { protected open func act(): Unit {} }\nclass Child <: Parent { public func expose(): Unit { println(1); super.act() } }\n", "kinds": ["G_CLS_01_increase_the_accessibility_of_the_function_02"]},
  {"name": "pwd-key", "rule": "G.OTH.02", "source": "let pwd = \"synthetic\"\n", "kinds": ["G_OTH_02_hardcode_sensitivename_information"]},
  {"name": "lambda-unused", "rule": "G.FUN.02", "source": "let operation = { unused: Int64 => 1 }\n", "kinds": ["G_FUN_02_unused_param_information"]},
+ {"name": "asm-operands-r2g", "rule": "G.FUN.02", "source": "func demo(a: Int64, b: Int64): Int64 {\n    var outValue: Int64 = 0\n    unsafe {\n        asm!(\"mov {dst}, {src}\", dst = out(\"rax\") outValue, src = in(reg) b, options(nomem, nostack))\n    }\n    outValue\n}\n", "kinds": [], "frontendArgs": ["--target", "x86_64-unknown-linux-gnu"]},
+ {"name": "asm-output-immutable-r2g", "rule": "G.VAR.01", "source": "func demo(value: Int64): Int64 {\n    var output: Int64 = 0\n    unsafe { asm!(\"mov {dst}, {src}\", dst = out(\"rax\") output, src = in(reg) value, options(nomem, nostack)) }\n    output\n}\n", "kinds": [], "frontendArgs": ["--target", "x86_64-unknown-linux-gnu"]},
+ {"name": "compiler-annotations-r2g", "rule": "G.SYN.01", "source": "@RuntimeFn @NoHeapAlloc @NoStackGrow func leaf(value: Int64): Int64 { value }\n@C[align: 16] struct Aligned { var value: Int64 }\n@C[packed] struct Packed { var value: Int64 }\n", "config": {"structural_rule_G_SYN_01.json": {"SyntaxKeyword": ["RuntimeFn", "NoHeapAlloc", "NoStackGrow", "C", "local", "JS", "JSExport"]}}, "kinds": []},
+ {"name": "js-annotations-r2g", "rule": "G.SYN.01", "source": "@JS[module: \"./host.mjs\"] foreign func host(): Int64\n@JSExport public func exported(): Int64 { 1 }\n", "config": {"structural_rule_G_SYN_01.json": {"SyntaxKeyword": ["JS", "JSExport"]}}, "kinds": [], "frontendArgs": ["--target", "wasm32-js"]},
+ {"name": "local-modes-r2g", "rule": "G.SYN.01", "source": "class Cell { public func read(this @local?): Int64 { 1 } public exclave func write(this @local!): Unit {} }\n", "config": {"structural_rule_G_SYN_01.json": {"SyntaxKeyword": ["local"]}}, "kinds": [], "frontendArgs": ["--compile-option", "--experimental", "--compile-option", "--enable-local-mode"]},
+ {"name": "global-asm-r2g", "rule": "G.FMT.01", "source": "@When[arch == \"x86_64\"]\nglobal_asm!(\".text\", \"nop\", options(att_syntax))\n", "kinds": [], "frontendArgs": ["--target", "x86_64-unknown-linux-gnu"]},
  {"name": "shadowed-parameter", "rule": "G.FUN.02", "source": "func api(value: Int64): Unit { if (true) { let value = 1; println(value) } }\n", "kinds": ["G_FUN_02_unused_param_information"]},
  {"name": "shadow-function-by-variable", "rule": "G.DCL.01", "source": "func act(): Unit {}\nfunc api(): Unit { let act = 1 }\n", "kinds": ["G_DCL_01_avoid_shadow"]},
  {"name": "shadow-variable-by-function", "rule": "G.DCL.01", "source": "let act = 1\nfunc api(): Unit { func act(): Unit {} }\n", "kinds": ["G_DCL_01_avoid_shadow"]},
@@ -449,7 +455,7 @@ for(const c of cases){
   for(const [name,content] of Object.entries(c.files??{})){fs.mkdirSync(path.dirname(path.join(source,name)),{recursive:true});fs.writeFileSync(path.join(source,name),content);}
   const report=path.join(root,'report.json');
   if(c.dependencies)assert.ok(v['import-path'],'real dependency --import-path required');
-  const result=run(c.name,['-f',source,...(c.defaultConfig?[]:['-c',root]),'-o',report,
+  const result=run(c.name,['-f',source,...(c.frontendArgs??[]),...(c.defaultConfig?[]:['-c',root]),'-o',report,
     ...(c.dependencies?['--import-path',v['import-path']]:[])]);
   check(c.name,()=>{
     assert.equal(result.status,c.rc??0,`${c.name}: actual executable failed`);

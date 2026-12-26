@@ -68,6 +68,21 @@ func reorderedArguments(call: CallExpr): Bool {
 func checkEvaluationOrder(engine: RuleEngine, root: Node): Unit {
     let cache = HashMap<Decl, Bool>()
     Walker(root, visitPre: { node: Node =>
+        if (let Some(asm) <- (node as InlineAsmExpr)) {
+            // Visit output lvalues explicitly for older child-dispatch tables.
+            for (expression in asmOperandExpressions(asm, inputs: false, outputs: true)) {
+                Walker(expression, visitPre: { nested: Node =>
+                    if (let Some(assignment) <- (nested as AssignExpr)) {
+                        if (let Some(function) <- orderedSideEffect(assignment.leftValue, cache)) {
+                            if (let Some(value) <- assignment.leftValue) {
+                                engine.emit(value, "G_EXP_04_side_effect_depend_on_order", [function.identifier.Val()])
+                            }
+                        }
+                    }
+                    return VisitAction.WALK_CHILDREN
+                }).Walk()
+            }
+        }
         if (let Some(call) <- (node as CallExpr)) {
             let reordered = reorderedArguments(call)
             var hasNothing = false
