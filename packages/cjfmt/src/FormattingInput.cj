@@ -3,6 +3,7 @@
 package cjfmt
 
 import cjcj::parse.Parser
+import cjcj::option.GlobalOptions
 import cjcj::basic.{SourceManager, DiagnosticEngine}
 import cjcj::ast.File
 
@@ -21,6 +22,9 @@ public class FormattingInput {
         fileID = sourceManager.AddSource(name, source)
         diagnostics.SetSourceManager(sourceManager)
         parser = Parser(fileID, source, diagnostics, sourceManager)
+        let parseOpts = GlobalOptions()
+        parseOpts.enableLocalMode = true
+        parser.SetCompileOptions(parseOpts)
         file = parseFormattingFile(parser)
     }
 

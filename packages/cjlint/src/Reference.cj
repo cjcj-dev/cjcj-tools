@@ -10,7 +10,7 @@ func diagnosticMessage(kind: String): String {
         case "G_CHK_01_illegal_func_arg" => tr("G.CHK.01: In function '%s', %s", "G.CHK.01：在函数 '%s' 中，%s")
         case "G_CHK_01_illegal_return" => tr("G.CHK.01: The return value is untrusted, we can't deliver it outter.", "G.CHK.01：返回值不可信，无法将其传递到外部。")
         case "G_CHK_02_external_data_record_logs" => tr("G.CHK.02: '%s' is external data, it should not be used to record logs", "G.CHK.02：'%s' 是外部数据，不应将其用于记录日志")
-        case "G_CLS_01_override_super_func" => tr("G.CLS.01: Subclass function '%s' in class '%s' have more privileges than their super class", "G.CLS.01：子类 '%s' 中的函数相较于其父类 '%s' 拥有更高权限")
+        case "G_CLS_01_override_super_func" => tr("G.CLS.01: Subclass function '%s' in class '%s' have more privileges than their super class", "G.CLS.01：子类函数 '%s'（位于类 '%s'）相较于其父类拥有更高权限")
         case "G_CON_01_synchronized_object_modifier_information_0" => tr("G.CON.01: '%s' should not be used as modifier of synchronized object", "G.CON.01：'%s' 不应作为同步对象的修饰符")
         case "G_CON_01_synchronized_object_modifier_information_1" => tr("G.CON.01: '%s' should be used as modifier of synchronized object", "G.CON.01：'%s' 应作为同步对象的修饰符")
         case "G_CON_01_synchronized_object_modifier_information_2" => tr("G.CON.01: '%s' should not be defined at top-level", "G.CON.01：'%s' 不应定义在顶层")
