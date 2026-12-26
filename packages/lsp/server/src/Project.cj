@@ -7,6 +7,7 @@ import cjcj::option.{CreateOptionTable, ArgList, ArgInstanceType, Group, ID, Kin
 
 private func retainedSemanticOption(id: ID): Bool {
     return id == ID.TARGET || id == ID.TARGET_CPU || id == ID.TARGET_FEATURES ||
+        id == ID.SYSROOT || id == ID.COMPILE_TARGET ||
         id == ID.FREESTANDING || id == ID.RUNTIME_ABI || id == ID.WASM_ASYNC ||
         id == ID.WASM_JSPI || id == ID.WASM_STACK_SWITCHING ||
         id == ID.WASM_WIDE_ARITHMETIC || id == ID.WASM_FP16 ||
@@ -19,6 +20,10 @@ private func removeLangOptions(args: Array<String>): (Array<String>, Array<Strin
     var i: Int64 = 0
     while (i < args.size) {
         let arg = args[i]
+        if (arg == "--") {
+            while (i < args.size) { parsed.add(args[i]); i++ }
+            break
+        }
         if (arg == "--lang") {
             retained.add(arg)
             if (i + 1 >= args.size) { throw IllegalArgumentException("Missing --lang value") }

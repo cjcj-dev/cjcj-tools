@@ -8,7 +8,7 @@ import cjcj::ast.AnnotationKind as AstAnnotationKind
 import cjcj::ast.File as ASTFile
 import cjcj::lex.{Lexer, TokenKind}
 import cjcj::basic.SourceManager
-import cjcj::basic.{applyLocaleOption, DiagKindRefactorIndex, Diagnostic, errorData, errorDataZh, isZh, tr}
+import cjcj::basic.{applyLocaleOption, Diagnostic, isZh, tr}
 import cjcj::mangle.BaseMangler
 import cjcj::option.{CreateOptionTable, ArgList}
 import cjcj::basic.DiagnosticEngine as BasicDiagnosticEngine
@@ -45,84 +45,7 @@ private class ServerDiagnosticHandler <: DiagnosticHandler {
     }
 }
 
-private func diagnosticPlaceholderEnd(template: String, marker: Int64): Int64 {
-    if (marker + 1 >= template.size) { return marker + 1 }
-    if (template[marker + 1] == b'%') { return marker + 2 }
-    var end = marker + 1
-    while (end < template.size && template[end] >= b'0' && template[end] <= b'9') { end++ }
-    if (end > marker + 1 && end + 1 < template.size && template[end] == b'$' && template[end + 1] == b's') {
-        return end + 2
-    }
-    if (end == marker + 1 && template[end] == b's') { return end + 1 }
-    return marker + 1
-}
-
-private func diagnosticPlaceholderIndex(template: String, marker: Int64, sequential: Int64): (Int64, Int64) {
-    var cursor = marker + 1
-    var value: Int64 = 0
-    var explicit = false
-    while (cursor < template.size && template[cursor] >= b'0' && template[cursor] <= b'9') {
-        explicit = true
-        value = value * 10 + Int64(template[cursor] - b'0')
-        cursor++
-    }
-    if (explicit && cursor < template.size && template[cursor] == b'$') { return (value - 1, sequential) }
-    return (sequential, sequential + 1)
-}
-
-private func extractDiagnosticArguments(template: String, message: String): Option<Array<String>> {
-    let arguments = ArrayList<(Int64, String)>()
-    var templateCursor: Int64 = 0
-    var messageCursor: Int64 = 0
-    var sequential: Int64 = 0
-    var maxIndex: Int64 = -1
-    while (templateCursor < template.size) {
-        let markerOption = template.indexOf("%", templateCursor)
-        let marker = markerOption.getOrDefault({ => template.size })
-        let literal = template[templateCursor..marker]
-        if (!message[messageCursor..].startsWith(literal)) { return None }
-        messageCursor += literal.size
-        if (marker >= template.size) { break }
-        let end = diagnosticPlaceholderEnd(template, marker)
-        if (end == marker + 2 && template[marker + 1] == b'%') {
-            if (messageCursor >= message.size || message[messageCursor] != b'%') { return None }
-            messageCursor++
-            templateCursor = end
-            continue
-        }
-        if (end == marker + 1) { return None }
-        let nextMarker = template.indexOf("%", end).getOrDefault({ => template.size })
-        let nextLiteral = template[end..nextMarker]
-        var argumentEnd = message.size
-        if (!nextLiteral.isEmpty()) {
-            let argumentEndOption = message.indexOf(nextLiteral, messageCursor)
-            if (let None <- argumentEndOption) { return None }
-            argumentEnd = argumentEndOption.getOrThrow()
-        }
-        let slot = diagnosticPlaceholderIndex(template, marker, sequential)
-        if (slot[0] < 0) { return None }
-        arguments.add((slot[0], message[messageCursor..argumentEnd]))
-        if (slot[0] > maxIndex) { maxIndex = slot[0] }
-        sequential = slot[1]
-        messageCursor = argumentEnd
-        templateCursor = end
-    }
-    if (messageCursor != message.size) { return None }
-    if (maxIndex < 0) { return Some([]) }
-    let result = Array<String>(maxIndex + 1, repeat: "")
-    for ((index, value) in arguments) { result[index] = value }
-    return Some(result)
-}
-
 public func localizedDiagnosticMessage(diagnostic: Diagnostic): String {
-    if (isZh()) { return diagnostic.errorMessage }
-    let index = DiagKindRefactorIndex(diagnostic.rKind)
-    let localized = errorDataZh.Get()[index].message
-    let english = errorData.Get()[index].message
-    if (localized.isEmpty() || english.isEmpty()) { return diagnostic.errorMessage }
-    if (let Some(arguments) <- extractDiagnosticArguments(localized, diagnostic.errorMessage)) {
-        return Diagnostic.InsertArguments(english, arguments)
-    }
     return diagnostic.errorMessage
 }
 

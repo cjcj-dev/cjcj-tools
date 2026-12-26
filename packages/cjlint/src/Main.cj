@@ -55,6 +55,7 @@ func configureLocale(args: Array<String>): Unit {
     var index: Int64 = 0
     while (index < args.size) {
         let arg = args[index]
+        if (arg == "--") { break }
         if (arg == "--lang") {
             if (index + 1 >= args.size || args[index + 1].startsWith("-")) {
                 fail(tr("Option requires an argument: --lang", "选项 --lang 需要参数。"))

@@ -147,10 +147,8 @@ func applyRequestedLocale(raw: String): Bool {
 }
 func localeOption(value: JsonValue): Option<String> {
     let object = value.asObject()
-    for (key in ["lang", "locale"]) {
-        if (let Some(raw) <- object.get(key)) {
-            if (let Some(text) <- (raw as JsonString)) { return Some(text.getValue()) }
-        }
+    if (let Some(raw) <- object.get("lang")) {
+        if (let Some(text) <- (raw as JsonString)) { return Some(text.getValue()) }
     }
     return None
 }
@@ -174,6 +172,7 @@ func applyCliLocale(args: Array<String>): Option<String> {
     var index: Int64 = 0
     while (index < args.size) {
         let arg = args[index]
+        if (arg == "--") { break }
         if (arg == "--lang") {
             if (index + 1 >= args.size) {
                 throw IllegalArgumentException(tr("Option '--lang' requires a value.", "选项 '--lang' 需要一个值。"))
