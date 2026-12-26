@@ -79,6 +79,7 @@ OPTION:
   --import-path,   Cjo path to scan
   --macro-path,    Macro path to resolve the macro
   --exclude,       Config file describe files not to scan
+  --target,        Target triple of the package, e.g. wasm32-js (default: host)
   -h,              Print help
 ```
 

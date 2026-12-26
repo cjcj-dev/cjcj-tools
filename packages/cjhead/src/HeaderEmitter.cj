@@ -4,6 +4,8 @@ import std.collection.*
 import std.sort.*
 import cjcj::ast.*
 import cjcj::basic.{Position, SourceManager}
+import cjcj::lex.{Token, TokenKind}
+import cjcj::macro_pkg.LineToString
 import cjcj::sema.TypeManager as SemanticTypeManager
 
 func hasModifier(decl: Decl, name: String): Bool {
@@ -91,6 +93,8 @@ class HeaderEmitter {
     let sm: SourceManager
     let visibility: PackageVisibility
     let types: SemanticTypeManager
+    // Tokens of the innermost macro expansion around the current declaration.
+    var expandedTokens = ArrayList<Token>()
 
     init(sm: SourceManager, visibility: PackageVisibility, types: SemanticTypeManager) {
         this.sm = sm
@@ -102,7 +106,27 @@ class HeaderEmitter {
         if (begin.fileID != end.fileID || begin.fileID == 0) {
             throw Exception("Declaration source is unavailable: begin=" + begin.fileID.toString() + ":" + begin.toString() + ", end=" + end.fileID.toString() + ":" + end.toString())
         }
+        if (let Some(text) <- expandedSource(begin, end)) { return text }
         return sm.GetContentBetween(begin, end).trimAscii()
+    }
+
+    // Tokens returned by a macro are laid out from the invocation position. Those
+    // positions name the input file but not its text, unless the macro returned
+    // its input unchanged. Print the tokens when the file does not contain them.
+    func expandedSource(begin: Position, end: Position): Option<String> {
+        let line = ArrayList<Token>()
+        var inFile = true
+        for (token in expandedTokens) {
+            let at = token.Begin()
+            if (at < begin || at >= end) { continue }
+            if (token.kind == TokenKind.NL && line.isEmpty()) { continue }
+            line.add(token)
+            if (token.kind != TokenKind.NL && !sm.GetContentBetween(at, token.End()).contains(token.Value())) {
+                inFile = false
+            }
+        }
+        if (inFile) { return None }
+        return LineToString(line).trimAscii()
     }
 
     func start(decl: Decl): Position {
@@ -157,7 +181,21 @@ class HeaderEmitter {
     }
 
     func declaration(decl: Decl, depth: Int64): String {
+        // Module assembly is part of the implementation, not of the interface.
+        if (decl is GlobalAsmDecl) { return "" }
         if (decl.TestAttr(Attribute.COMPILER_ADD) || localSignature(decl)) { return "" }
+        let enclosing = expandedTokens
+        if (let Some(call) <- decl.curMacroCall) {
+            if (let Some(invocation) <- call.GetConstInvocation()) { expandedTokens = invocation.newTokens }
+        }
+        try {
+            return signature(decl, depth)
+        } finally {
+            expandedTokens = enclosing
+        }
+    }
+
+    func signature(decl: Decl, depth: Int64): String {
         if (let Some(expansion) <- (decl as MacroExpandDecl)) {
             let out = StringBuilder()
             for (node in expansion.invocation.nodes) {

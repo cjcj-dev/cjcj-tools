@@ -7,7 +7,7 @@ import std.sort.*
 import cjcj::ast.*
 import cjcj::frontend.{CompilerInvocation, CompilerInstance, CompileStage, DiagnosticEngine, ReadFileContent}
 import cjcj::utils.FileUtil
-import cjcj::option.OutputMode
+import cjcj::option.{OutputMode, ParseTargetTriple}
 
 func readText(path: String): (Bool, String, String) { return ReadFileContent(path) }
 
@@ -34,6 +34,11 @@ func compilePackage(path: String, options: HeadOptions): HeadPackage {
     let compilerName = "bin/cjc"
     opts.executablePath = FileUtil.JoinPath(home, compilerName)
     opts.enableLocalMode = options.localMode
+    // The target selects conditional declarations, the standard library modules and
+    // the JavaScript interop annotations, which the parser knows only for wasm32-js.
+    if (!options.target.isEmpty() && !ParseTargetTriple(opts, options.target)) {
+        throw Exception("Unsupported target: " + options.target)
+    }
     opts.compilePackage = true
     opts.outputMode = OutputMode.STATIC_LIB
     opts.enableOutputType = true

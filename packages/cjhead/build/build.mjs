@@ -47,20 +47,24 @@ if (command === 'build') {
     }
   }
   const product = path.join(build, exe);
-  const link = [...frontendArchives(libraries), ...frontendLlvmLibraries(path.resolve(v['llvm-lib'])), ...frontendCxxLibraries()];
+  // Current frontends split their native half over several files next to the LLVM shim. Older ones only have the shim.
+  const shim = path.resolve(v.shim), shimFiles = new Set(await fs.readdir(path.dirname(shim)));
+  const nativeSupport = ['cjc_llvm_backend.o', 'libcjcj-llvm-passes.a', 'libcjselfhost_support.a']
+    .filter(name => shimFiles.has(name)).map(name => path.join(path.dirname(shim), name));
+  const link = [...frontendArchives(libraries), ...nativeSupport, ...frontendLlvmLibraries(path.resolve(v['llvm-lib'])), ...frontendCxxLibraries()];
   if (process.platform !== 'win32') {
     link.push('-rpath', process.platform === 'darwin' ? '@executable_path/../lib' : '$ORIGIN/../lib');
   }
   const argv = [cjc, '-p', path.join(root, 'src'), '-o', product, '-j', String(jobs), ...imports,
     ...(v['runtime-config'] ? [path.resolve(v['runtime-config'])] : []),
-    path.resolve(v.shim), ...link.flatMap(option => [process.platform === 'win32' ? '--link-option' : '--link-options', option])];
+    shim, ...link.flatMap(option => [process.platform === 'win32' ? '--link-option' : '--link-options', option])];
   const result=spawnSync(argv[0],argv.slice(1),{cwd:root,encoding:'utf8',maxBuffer:32*1024*1024});
   if(result.error)throw result.error;
   await fs.writeFile(path.join(build, 'compile.stdout'), result.stdout);
   await fs.writeFile(path.join(build, 'compile.stderr'), result.stderr);
   const facts = {command: argv, rc: result.status, signal: result.signal ?? null,
     frontend: {commit: v['frontend-commit'], directory: frontend}, llvm: path.resolve(v['llvm-lib']),
-    cjc, runtimeConfig: v['runtime-config'] ? path.resolve(v['runtime-config']) : null,
+    nativeSupport, cjc, runtimeConfig: v['runtime-config'] ? path.resolve(v['runtime-config']) : null,
     platform: process.platform, architecture: process.arch,
     sourceCommit: v['source-commit'] ?? null, runtimeDirectory: v['runtime-dir'] ?? null};
   if (result.status === 0) facts.product = {path: product, sha256: await digest(product)};
