@@ -24,7 +24,8 @@ public class RegionFormattingTracker {
     public var shouldFormatBegin: Position
     public var shouldFormatEnd: Position
     public init(startLine: Int64, endLine: Int64) {
-        if (startLine < 1 || endLine < startLine) { throw IllegalArgumentException("Invalid format region") }
+        if (startLine < 1 || endLine < startLine) { throw IllegalArgumentException(tr("Invalid format region",
+            "无效的格式化区域")) }
         shouldFormatBegin = Position(startLine, 1)
         shouldFormatEnd = Position(endLine, 2147483647)
     }
