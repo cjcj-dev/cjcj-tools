@@ -6,17 +6,19 @@
 
 ## 构建与安装
 
-构建依赖已安装的 host 仓颉 SDK，以及固定编译器 `523a2dbec18cae73c83f1553d938f4eff0664508` 的仓颉 package 构建输出、既有原生 shim 与匹配 LLVM。SDK 和依赖库应由其各自生产入口准备；本构建不修改这些输入。
+构建依赖已安装的 host 仓颉 SDK，以及由 `--frontend` 指定的编译器源码树及其仓颉 package 构建输出、既有原生 shim 与匹配 LLVM。SDK 和依赖库应由其各自生产入口准备；本构建不修改这些输入。
 
 ```text
 zx cjcompat/build/build.mjs build --sdk <host-sdk> \
-  --compiler-source <fixed-compiler-source> --compiler-libs <cjpm-target/release> \
+  --frontend <compiler-source> --compiler-libs <cjpm-target/release> \
   --runtime-config /path/to/cjc_runtime_config.o --shim <existing-cjselfhost_llvmshim.o> --llvm <libLLVM-15.so> \
   --build-dir <component-build> --jobs 4
 zx cjcompat/build/build.mjs install --build-dir <component-build> --prefix <independent-install>
 zx cjcompat/build/build.mjs package --build-dir <component-build> \
   --prefix <independent-install> --output <outside-install>/cjcompat.tar.gz
 ```
+
+`--compiler-libs` 默认为 `<frontend>/target/release`，`--shim` 默认为 `<frontend>/runtime_shim/cjselfhost_llvmshim.o`；`--compiler-source` 是 `--frontend` 的别名。构建前检查源码树的 CJO schema、`hasSerializedBody` 与已编译的 package，不匹配时直接报错。`--frontend-ref <commit>` 可选，用于断言源码树的提交。
 
 默认构建类型为 `release`；`--type debug|release` 显式选择。默认输出目录为 `cjcompat/build/cangjie-build`。每次构建直接调用 `cjc`，不通过 CMake 或旧 C++ 工具，不依赖 `libcangjie-lsp`。安装布局为 `bin/cjcompat` 和 `share/cjcompat/build-inputs.json`。`build-commands.json` 保存实际编译器 argv、rc、signal 和执行器异常；打包命令另存 `package-commands.json`，保留原编译记录。`inputs.json` 记录显式输入与构型。
 
@@ -44,3 +46,12 @@ export CANGJIE_HOME=<sdk-directory>
 `tests/cjcompat-obligations.json` 导出固定 tools 基线 `271b2f4c20be309205eca5e58bb09ffa24727a64` 的全部 310 条规则描述、模式、309 条注册和规则源码锚；`export-cjcompat-obligations.mjs` 可从该 Git 对象重新导出。目录或注册完整不等于每条动态分支已实测。实际覆盖及未完成项以本轮执行原件和报告为准。
 
 `--runtime-config` selects the producer-owned runtime config object explicitly; the legacy source-relative default remains available. `inputs.json` records this object and every linked Cangjie archive. Frontend cache provenance must come from its producer, not from the current source HEAD.
+
+## 测试
+
+```text
+node cjcompat/tests/build.mjs --frontend <compiler-source>
+node cjcompat/tests/compare.mjs <cjcompat> <new-work-dir>
+```
+
+`build.mjs` 检查构建输入的校验；`compare.mjs` 需要设置 `CANGJIE_HOME`，用其中的 `cjc` 生成 CJO 并比较。

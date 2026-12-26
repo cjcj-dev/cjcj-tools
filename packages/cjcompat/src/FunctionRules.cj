@@ -15,19 +15,6 @@ func ConstOrFrozenInit(d: Decl): Bool {
     return false
 }
 
-
-
-func HasImplementation(d: Decl): Bool {
-    if (let Some(f) <- (d as FuncDecl)) {
-        if (let Some(body) <- f.funcBody) { return body.body.isSome() }
-    }
-    if (let Some(p) <- (d as PropDecl)) {
-        for (g in p.getters) { if (HasImplementation(g)) { return true } }
-        for (s in p.setters) { if (HasImplementation(s)) { return true } }
-    }
-    return false
-}
-
 func SameCallable(a: Decl, b: Decl): Bool {
     if (a.astKind != b.astKind || a.identifier != b.identifier ||
         a.TestAttr(Attribute.STATIC) != b.TestAttr(Attribute.STATIC)) { return false }

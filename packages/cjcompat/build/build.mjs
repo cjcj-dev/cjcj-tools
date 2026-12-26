@@ -7,7 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {parseArgs} from 'node:util';
 import {createHash} from 'node:crypto';
 const tool=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const {positionals,values:v}=parseArgs({allowPositionals:true,options:{sdk:{type:'string'},'compiler-source':{type:'string'},'frontend-ref':{type:'string'},'compiler-libs':{type:'string'},'tools-revision':{type:'string'},'runtime-config':{type:'string'},shim:{type:'string'},llvm:{type:'string'},'build-dir':{type:'string'},prefix:{type:'string'},output:{type:'string'},type:{type:'string',default:'release'},jobs:{type:'string',default:'4'}}});
+const {positionals,values:v}=parseArgs({allowPositionals:true,options:{sdk:{type:'string'},frontend:{type:'string'},'compiler-source':{type:'string'},'frontend-ref':{type:'string'},'compiler-libs':{type:'string'},'tools-revision':{type:'string'},'runtime-config':{type:'string'},shim:{type:'string'},llvm:{type:'string'},'build-dir':{type:'string'},prefix:{type:'string'},output:{type:'string'},type:{type:'string',default:'release'},jobs:{type:'string',default:'4'}}});
 const command=positionals[0],build=path.resolve(v['build-dir']??path.join(tool,'build/cangjie-build'));
 fs.mkdirSync(build,{recursive:true});
 const records=[];
@@ -18,13 +18,39 @@ function run(argv,cwd=tool,env=process.env){
  if(p.error||p.signal||p.status!==0)process.exit(p.status??1);
 }
 function required(name){if(!v[name])throw Error('--'+name+' is required');return path.resolve(v[name]);}
+// cjcompat reads CJOs only through the frontend, so the checkout must have the versioned
+// CJO schema and the serialized-body marker, and its libraries must be built.
+function inspectFrontend(source,libs){
+ const need=(file,pattern,what)=>{
+  const full=path.join(source,file);
+  if(!fs.existsSync(full))throw Error('unsupported frontend: missing '+file+' in '+source);
+  const text=fs.readFileSync(full,'utf8');
+  if(!pattern.test(text))throw Error('unsupported frontend: '+file+' has no '+what);
+  return text;
+ };
+ const schema=need('schema/CjoFormat.fbs',/\bstruct\s+CjoVersion\b/,'CjoVersion');
+ need('packages/ast/src/DeclNodes.cj',/\bhasSerializedBody\b/,'FuncBody.hasSerializedBody');
+ for(const name of ['ast','basic','frontend','mangle','modules','sema','utils']){
+  const cjo=path.join(libs,name+'@cjcj',name+'@cjcj.cjo');
+  if(!fs.existsSync(cjo))throw Error('frontend library is not built: '+cjo);
+ }
+ return createHash('sha256').update(schema).digest('hex');
+}
 if(command==='build'){
- const sdk=required('sdk'),source=required('compiler-source'),libs=required('compiler-libs'),shim=required('shim'),llvm=required('llvm');
+ if(v.frontend&&v['compiler-source']&&path.resolve(v.frontend)!==path.resolve(v['compiler-source']))throw Error('--frontend and --compiler-source name different trees');
+ v.frontend??=v['compiler-source'];
+ const sdk=required('sdk'),source=required('frontend'),llvm=required('llvm');
+ const libs=path.resolve(v['compiler-libs']??path.join(source,'target/release')),shim=path.resolve(v.shim??path.join(source,'runtime_shim/cjselfhost_llvmshim.o'));
  if(!['release','debug'].includes(v.type)||!/^\d+$/.test(v.jobs)||Number(v.jobs)<1)throw Error('invalid build type/jobs');
- const frontendRef=v['frontend-ref']??'523a2dbec18cae73c83f1553d938f4eff0664508';
- if(!/^[0-9a-f]{40}$/.test(frontendRef))throw Error('frontend-ref must be a full source commit');
- const revision=spawnSync('git',['rev-parse','HEAD'],{cwd:source,encoding:'utf8'});
- if(revision.status!==0||revision.signal||revision.stdout.trim()!==frontendRef)throw Error('compiler source must be fixed '+frontendRef);
+ // The supplied tree selects the frontend. --frontend-ref only asserts its revision.
+ const revision=spawnSync('git',['rev-parse','HEAD'],{cwd:source,encoding:'utf8'}),frontendRevision=revision.stdout?.trim()??'';
+ if(revision.status!==0||!/^[0-9a-f]{40}$/.test(frontendRevision))throw Error('frontend must be a Git checkout: '+source);
+ if(v['frontend-ref']!==undefined){
+  if(!/^[0-9a-f]{40}$/.test(v['frontend-ref']))throw Error('frontend-ref must be a full source commit');
+  if(frontendRevision!==v['frontend-ref'])throw Error('frontend revision mismatch: expected '+v['frontend-ref']+', found '+frontendRevision);
+ }
+ const cjoSchema=inspectFrontend(source,libs);
+ for(const input of [shim,llvm])if(!fs.existsSync(input))throw Error('missing build input: '+input);
  const env={...buildEnv(sdk),TMPDIR:process.env.TMPDIR??build,
  ...loaderEnv([path.join(sdk,'runtime/lib',tuple),path.join(sdk,'tools/lib'),path.dirname(llvm)])};
  delete env.LD_PRELOAD;delete env.LD_AUDIT;
@@ -42,13 +68,14 @@ if(command==='build'){
   }
  }
  const runtime=path.resolve(v['runtime-config']??path.join(source,'runtime_shim/cjc_runtime_config.o'));
- const links=[...frontendArchives(archives),runtime,shim,...frontendLlvmLibraries(llvm),...frontendCxxLibraries()];
+ const nativeSupport=['cjc_llvm_backend.o','libcjcj-llvm-passes.a','libcjselfhost_support.a'].map(name=>path.join(path.dirname(shim),name)).filter(file=>fs.existsSync(file));
+ const links=[...frontendArchives(archives),runtime,shim,...nativeSupport,...frontendLlvmLibraries(llvm),...frontendCxxLibraries()];
  for(const input of links)argv.push('--link-option',input);
  argv.push('-o',exe(path.join(build,'cjcompat')));
  const ownRevision=spawnSync('git',['rev-parse','HEAD'],{cwd:tool,encoding:'utf8'});
  const toolsRevision=v['tools-revision']??(ownRevision.status===0?ownRevision.stdout.trim():null);
  if(toolsRevision!==null&&!/^[0-9a-f]{40}$/.test(toolsRevision))throw Error('tools revision must be a full Git SHA');
- const inputs={toolsRevision,compilerSource:source,compilerRevision:revision.stdout.trim(),libs,sdk,runtime,shim,llvm,archives,type:v.type,jobs:Number(v.jobs),scope:'host; target runtime rebuild separate'};
+ const inputs={toolsRevision,compilerSource:source,compilerRevision:frontendRevision,cjoSchema,libs,sdk,runtime,shim,nativeSupport,llvm,archives,type:v.type,jobs:Number(v.jobs),scope:'host; target runtime rebuild separate'};
  fs.writeFileSync(path.join(build,'inputs.json'),JSON.stringify(inputs,null,2)+'\n');
  run(argv,tool,env);
  const executable=exe(path.join(build,'cjcompat'));
@@ -65,4 +92,4 @@ if(command==='build'){
  const prefix=required('prefix'),output=required('output');
  if(output===prefix||output.startsWith(prefix+path.sep))throw Error('archive must be outside installation');
  run(['tar','-czf',output,'-C',prefix,'.']);
-}else{throw Error('usage: build.mjs build|install|package --sdk ... --compiler-source ... --compiler-libs ... --shim ... --llvm ... --build-dir ... --prefix ... --output ...');}
+}else{throw Error('usage: build.mjs build|install|package --sdk ... --frontend ... [--frontend-ref SHA] [--compiler-libs ...] [--shim ...] --llvm ... --build-dir ... --prefix ... --output ...');}
