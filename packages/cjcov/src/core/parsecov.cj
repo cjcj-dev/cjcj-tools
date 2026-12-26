@@ -96,7 +96,8 @@ public class CoverageData {
         try {
             RelSrcFileName = getRelPath(this.srcFileName, basePath)
         } catch (e: Exception) {
-            eprintln("get relative path for ${this.srcFileName} failed, base path: ${basePath}.")
+            eprintln(tr("get relative path for ${this.srcFileName} failed, base path: ${basePath}.",
+                "获取 ${this.srcFileName} 的相对路径失败，基准路径：${basePath}。"))
             return ""
         }
         return RelSrcFileName
@@ -119,7 +120,8 @@ func calculateCoverage(cover: Int64, total: Int64, defaultValue!: Float64 = 0.0)
 public func processDatafile(dataPath: String, options: Command, logger: SimpleLogger): Bool {
     var dataPathc = canonicalize(dataPath).toString();
     if (existSpecificSymbol(dataPathc)) {
-        eprintln("path check failed. ${dataPathc} contains injecting relevant special characters.")
+        eprintln(tr("path check failed. ${dataPathc} contains injecting relevant special characters.",
+            "路径检查失败，${dataPathc} 包含可能导致注入的特殊字符。"))
         return false
     }
     let (dirname, fname) = segmentFileNameAndPath(dataPath)
@@ -213,13 +215,15 @@ func processGcovBranch(lineno: Int64, line: String, branches: HashMap<Int64, Has
 func foundSourceFile(srcFileNameOrigin: String, gcovFile: String, options: Command, logger: SimpleLogger): String {
     // If it is an absolute path, just check if the file exists.
     if (srcFileNameOrigin.isEmpty()) {
-        logger.log(LogLevel.WARN, "${srcFileNameOrigin} does not exist, it is read from ${gcovFile}")
+        logger.log(LogLevel.WARN, tr("${srcFileNameOrigin} does not exist, it is read from ${gcovFile}",
+            "${srcFileNameOrigin} 不存在，该路径读取自 ${gcovFile}"))
         return ""
     }
 
     if (Path(srcFileNameOrigin).isAbsolute()) {
         if (!exists(srcFileNameOrigin)) {
-            logger.log(LogLevel.WARN, "${srcFileNameOrigin} does not exist, it is read from ${gcovFile}")
+            logger.log(LogLevel.WARN, tr("${srcFileNameOrigin} does not exist, it is read from ${gcovFile}",
+                "${srcFileNameOrigin} 不存在，该路径读取自 ${gcovFile}"))
             return ""
         }
 
@@ -271,7 +275,7 @@ func parseGcovHead(gcovFile: String, options: Command, logger: SimpleLogger): (B
     // if it is not in this format, it means that it is not a gcov file, return error
     if (segments.size != GCOV_SPLIT_NUM ||
         !segments[GCOV_SOURCE_SEGMENT_NUM].toAsciiLower().trimAscii().startsWith("source")) {
-        eprintln("Fatal error parsing gcov file, line 1:${firstLine}")
+        eprintln(tr("Fatal error parsing gcov file, line 1:${firstLine}", "解析 gcov 文件时发生致命错误，第 1 行：${firstLine}"))
         return (false, "", fileLines)
     }
 
@@ -335,7 +339,7 @@ func processGcovBody(lines: Array<String>): (Bool, GcovData) {
         if (segments.size > 1) {
             lineno = Int64.tryParse(segments[1].trimAscii()) ?? -1
             if (lineno == -1) {
-                eprintln("can not get line number, line: ${line}}")
+                eprintln(tr("can not get line number, line: ${line}}", "无法获取行号，行内容：${line}}"))
                 return (false, gcovData)
             }
         }
@@ -354,11 +358,11 @@ func processGcovBody(lines: Array<String>): (Bool, GcovData) {
         } else if (first.startsWith("branch")) {
             var ret = processGcovBranch(lineno, line, gcovData.branches)
             if (!ret) {
-                eprintln("process branches info failed.")
+                eprintln(tr("process branches info failed.", "处理分支信息失败。"))
                 return (false, gcovData)
             }
         } else {
-            eprintln("unrecognized gcov output, linestr: ${line}")
+            eprintln(tr("unrecognized gcov output, linestr: ${line}", "无法识别的 gcov 输出，行内容：${line}"))
             return (false, gcovData)
         }
     }
@@ -396,7 +400,8 @@ public func processAllGcov(gcovFiles: HashSet<String>, options: Command): HashMa
     for (gcovFile in gcovFiles) {
         var (ret_head, srcFileName, lines) = parseGcovHead(gcovFile, options, logger)
         if (!ret_head) {
-            logger.log(LogLevel.WARN, "parse gcov file header failed, gcov file: ${gcovFile}")
+            logger.log(LogLevel.WARN, tr("parse gcov file header failed, gcov file: ${gcovFile}",
+                "解析 gcov 文件头失败，gcov 文件：${gcovFile}"))
             continue
         }
 
@@ -411,7 +416,8 @@ public func processAllGcov(gcovFiles: HashSet<String>, options: Command): HashMa
         // Cangjie does not support usage such as (xx, yy) = functionxxx(), which (xx, yy) are declared before
         var (retBody, gcovData) = processGcovBody(lines)
         if (!retBody) {
-            logger.log(LogLevel.WARN, "process gcov body failed, gcov file: ${gcovFile}")
+            logger.log(LogLevel.WARN, tr("process gcov body failed, gcov file: ${gcovFile}",
+                "处理 gcov 文件内容失败，gcov 文件：${gcovFile}"))
             continue
         }
 

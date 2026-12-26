@@ -375,7 +375,7 @@ func appendBranchInfo(data: HashMap<String, String>, branchCovered: Int64, branc
 
 func writeHtml(strWrite: String, fpath: String): Bool {
     if (strWrite == "") {
-        eprintln("get a empty string, generate html: ${fpath} failed.")
+        eprintln(tr("get a empty string, generate html: ${fpath} failed.", "内容为空，生成 html 失败：${fpath}。"))
         return false
     }
 
@@ -420,7 +420,7 @@ public func genHtmlReport(covdata: HashMap<String, CoverageData>, options: Comma
     htmlCls.replaceRootPage()
 
     if (!writeHtml(htmlCls.getRootPage(), rootHtmlName)) {
-        eprintln("write root html:${rootHtmlName} failed")
+        eprintln(tr("write root html:${rootHtmlName} failed", "写入根 html 失败：${rootHtmlName}"))
         return false
     }
 
@@ -436,7 +436,7 @@ public func genHtmlReport(covdata: HashMap<String, CoverageData>, options: Comma
 
         var sourceHtmlName = getHtmlPath(options.output, sourceName: relSrcFileName)
         if (!writeHtml(newSourcePage, sourceHtmlName)) {
-            eprintln("write source html:${sourceHtmlName} failed")
+            eprintln(tr("write source html:${sourceHtmlName} failed", "写入源码 html 失败：${sourceHtmlName}"))
             return false
         }
     }
