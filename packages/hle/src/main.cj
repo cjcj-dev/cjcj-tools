@@ -52,6 +52,7 @@ Options:
   -j <file>             The absolute path of the d.ts or d.ets file analyzer (optional)
   --module-name <name>  Customize the generated Cangjie package name (optional)
   --lib                 Generate bindings for third-party library (optional)
+  --lang <auto|zh|en>   Language of messages (default: auto)
   --help                Display this help information
 
 Examples:
@@ -62,12 +63,42 @@ Examples:
   main -d /path/to/input/folder -o /path/to/output -j /path/to/analysis.js --module-name=ohos.hilog
         Process the d.ts or d.ets file in the specified folder, use the d.ts file analyzer, customize the package name, and output to the specified directory
 """
+let HELP_INFO_ZH = """
+用法：main [选项]
+
+说明：
+    此工具用于为 .d.ts 或 .d.ets 文件生成仓颉绑定代码。
+
+选项：
+  -i <file>             输入的 d.ts 或 d.ets 文件的绝对路径（未使用 -d 时必需）
+  -r <file>             typescript 编译器源码的绝对路径
+  -d <directory>        d.ts 或 d.ets 文件所在目录的绝对路径（未使用 -i 时必需）
+  -o <directory>        保存绑定代码的目录（可选，默认为当前目录）
+  -c                    生成 C 到仓颉的绑定代码
+  --clang-args          直接传递给 clang 的参数
+  --no-detect-include-path  禁用自动检测 include 路径
+  -b <file>             绑定文件的绝对路径
+  -j <file>             d.ts 或 d.ets 文件分析器的绝对路径（可选）
+  --module-name <name>  自定义生成的仓颉包名（可选）
+  --lib                 为三方库生成绑定代码（可选）
+  --lang <auto|zh|en>   消息的语言（默认：auto）
+  --help                显示此帮助信息
+
+示例：
+  main -i /path/to/input.d.ts -o /path/to/output -j /path/to/analysis.js
+        处理指定的 d.ts 文件，使用 d.ts 文件分析器，并输出到指定目录
+  main -d /path/to/input/folder -o /path/to/output -j /path/to/analysis.js
+        处理指定目录中的 d.ts 或 d.ets 文件，使用 d.ts 文件分析器，并输出到指定目录
+  main -d /path/to/input/folder -o /path/to/output -j /path/to/analysis.js --module-name=ohos.hilog
+        处理指定目录中的 d.ts 或 d.ets 文件，使用 d.ts 文件分析器，自定义包名，并输出到指定目录
+"""
 
 func printHelp(): Unit {
-    println(HELP_INFO)
+    println(tr(HELP_INFO, HELP_INFO_ZH))
 }
 
-main(args: Array<String>) {
+main(arguments: Array<String>): Int64 {
+    let args = extractLocaleOption(arguments) ?? return 1
     let start = MonoTime.now()
 
     let argSpecs = [
@@ -91,26 +122,28 @@ main(args: Array<String>) {
         return 0
     }
     if (!pa.nonOptions.isEmpty()) {
-        println("Error: Unknown option: '${pa.nonOptions}'\n")
+        println(tr("Error: Unknown option: '${pa.nonOptions}'\n", "错误：未知选项：'${pa.nonOptions}'\n"))
         return 1
     }
     parseCommandLine(pa)
 
     if (!cla.cjModuleName.isEmpty()) {
         if (!isValidCJPackageName(cla.cjModuleName)) {
-            println("Error: invalid module name '${cla.cjModuleName}', expected a Cangjie package name like 'a.b.c'")
+            println(tr("Error: invalid module name '${cla.cjModuleName}', expected a Cangjie package name like 'a.b.c'",
+                "错误：无效的模块名 '${cla.cjModuleName}'，应为仓颉包名，例如 'a.b.c'"))
             return 1
         }
     }
 
     if (cla.bindings2C) {
-        println("========Generate C to cangjie bindings Begins!========")
+        println(tr("========Generate C to cangjie bindings Begins!========", "========开始生成 C 到仓颉的绑定代码！========"))
         let dir = Path(cla.outDir)
-        println("The out dir is:" + dir.toString())
+        println(tr("The out dir is:", "输出目录为：") + dir.toString())
 
         // check whether cjbind exists
         if (!(exists(cla.bindingsPath) && FileInfo(cla.bindingsPath).isRegular())) {
-            println("Error: generation failed! cjbind file ${cla.bindingsPath} does not exist, please download cjbind or build it first!")
+            println(tr("Error: generation failed! cjbind file ${cla.bindingsPath} does not exist, please download cjbind or build it first!",
+                "错误：生成失败！cjbind 文件 ${cla.bindingsPath} 不存在，请先下载或构建 cjbind！"))
             return 1
         }
 
@@ -122,7 +155,8 @@ main(args: Array<String>) {
             let inputDir = Path(cla.directoryPath)
             getFiles(fileInfos, inputDir, inputType: InputType.C)
             if (fileInfos.isEmpty()) {
-                println("Error: generation failed! Not found .h file under ${cla.directoryPath}")
+                println(tr("Error: generation failed! Not found .h file under ${cla.directoryPath}",
+                    "错误：生成失败！在 ${cla.directoryPath} 下找不到 .h 文件"))
                 return 1
             }
 
@@ -143,9 +177,9 @@ main(args: Array<String>) {
                 }
             }
         }
-        println("========Generate C to cangjie bindings end!========")
+        println(tr("========Generate C to cangjie bindings end!========", "========C 到仓颉的绑定代码生成结束！========"))
         let end = MonoTime.now()
-        println("total cost of hle: ${end - start}")
+        println(tr("total cost of hle: ${end - start}", "hle 总耗时：${end - start}"))
         return status
     }
 
@@ -181,13 +215,13 @@ main(args: Array<String>) {
     }
 
     let end = MonoTime.now()
-    println("total cost of hle: ${end - start}")
+    println(tr("total cost of hle: ${end - start}", "hle 总耗时：${end - start}"))
     return 0
 }
 
 func generateCangjieBindingsForC(moduleName: String, filePath: String, outDir: String): Int64 {
     if (!filePath.endsWith(".h")) {
-        println("Error: The input file is not a .h file: " + filePath)
+        println(tr("Error: The input file is not a .h file: ", "错误：输入文件不是 .h 文件：") + filePath)
         return 1
     }
 
@@ -209,7 +243,8 @@ func generateCangjieBindingsForC(moduleName: String, filePath: String, outDir: S
     try {
         let returnCode = execute(cla.bindingsPath, cjbindArguments.toArray())
         if (returnCode != 0) {
-            println("Error: cjbind generate failed, return code is ${returnCode}.")
+            println(tr("Error: cjbind generate failed, return code is ${returnCode}.",
+                "错误：cjbind 生成失败，返回码为 ${returnCode}。"))
         }
         return returnCode
     } catch (e: Exception) {
@@ -264,7 +299,8 @@ func parseMultipleFiles(moduleNameTemp: String): Bool {
     let dir = Path(cla.directoryPath)
     getFiles(fileInfos, dir, inputType: InputType.ARKTS)
     if (fileInfos.isEmpty()) {
-        println("Error: generation failed! Not found .d.ts or .d.ets file under ${cla.directoryPath}")
+        println(tr("Error: generation failed! Not found .d.ts or .d.ets file under ${cla.directoryPath}",
+            "错误：生成失败！在 ${cla.directoryPath} 下找不到 .d.ts 或 .d.ets 文件"))
         return false
     }
 
@@ -386,7 +422,7 @@ func parseFile(arkpath: String, outDir: String, jsASTPath: String, gconfig: Glob
     moduleNameTemp!: String = "", thirdpartyName!: ?String = None, relativePathName!: String = "", tsPath!: String = "") {
     let isInvalid = !exists(arkpath) || (!arkpath.endsWith(".d.ts") && !arkpath.endsWith(".d.ets"))
     if (isInvalid) {
-        throw IllegalArgumentException("Invalid arkts input: ${arkpath}")
+        throw IllegalArgumentException(tr("Invalid arkts input: ${arkpath}", "无效的 arkts 输入：${arkpath}"))
     }
 
     let arkFileName = getFileName(arkpath)
@@ -416,7 +452,7 @@ func parseFile(arkpath: String, outDir: String, jsASTPath: String, gconfig: Glob
         ""
     }
 
-    println("========Analyzing ${arkFileName} Begins!========")
+    println(tr("========Analyzing ${arkFileName} Begins!========", "========开始分析 ${arkFileName}！========"))
     let bundledNode = installedHlePath(if (OS == OS_WINDOWS) { "bin/node.exe" } else { "bin/node" })
     // SDK retained entries provide their selected Node through PATH. Standalone
     // packages carry Node beside hle; both use the existing Node CLI contract.
@@ -439,7 +475,8 @@ func parseFile(arkpath: String, outDir: String, jsASTPath: String, gconfig: Glob
     fileName = sanitizeIdentifierPart(fileName)
 
     if (!exists(arkJson)) {
-        println("Warning: ${arkJson} generation failed! ${arkFileName} is skipped.\n")
+        println(tr("Warning: ${arkJson} generation failed! ${arkFileName} is skipped.\n",
+            "警告：${arkJson} 生成失败！已跳过 ${arkFileName}。\n"))
         return
     }
 
