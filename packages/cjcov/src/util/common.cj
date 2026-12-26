@@ -22,6 +22,7 @@ Usage: cjcov [options]
 A tool used to summarize the coverage in html reports.
 
 Options:
+  --lang <auto|zh|en>           Language of messages, defaults to auto.
   -v, --version                 Print the version number, then exit.
   -h, --help                    Show this help message, then exit.
   -r ROOT, --root=ROOT          The root directories of your source files, defaults to '.', the current directory.
@@ -40,7 +41,32 @@ Options:
                                 The cangjie source files starts with INCLUDE will be showed in coverage reports.
 """
 
-    return helpStr
+    let helpStrZh = """
+用法：cjcov [选项]
+
+以 html 报告的形式汇总覆盖率的工具。
+
+选项：
+  --lang <auto|zh|en>           消息的语言，默认为 auto。
+  -v, --version                 打印版本号并退出。
+  -h, --help                    显示此帮助信息并退出。
+  -r ROOT, --root=ROOT          源文件的根目录，默认为当前目录 '.'。
+                                报告中的文件名相对于此根目录。
+  -o OUTPUT, --output=OUTPUT    html 报告的输出目录，默认为当前目录 '.'。
+  -b, --branches                报告分支覆盖率。（实验性功能，生成的分支覆盖率可能不精确。）
+  --verbose                     打印详细信息，包括 gcov 文件的解析数据。
+  --html-details                为每个源文件生成 html 报告。
+  -x, --xml                     生成 xml 报告。
+  -j, --json                    生成 json 报告。
+  -k, --keep                    处理完成后保留 gcov 文件。
+  -s SOURCE, --source=SOURCE    仓颉源文件所在的目录。
+  -e EXCLUDE, --exclude=EXCLUDE
+                                覆盖率报告中不显示以 EXCLUDE 开头的仓颉源文件。
+  -i INCLUDE, --include=INCLUDE
+                                覆盖率报告中显示以 INCLUDE 开头的仓颉源文件。
+"""
+
+    return tr(helpStr, helpStrZh)
 }
 
 public func getSimpleUsage(): String {
@@ -49,7 +75,12 @@ Usage: cjcov [options]
 
 Try 'cjcov -h| --help' for more information.
 """
-    return usage
+    let usageZh = """
+用法：cjcov [选项]
+
+使用 'cjcov -h | --help' 查看详细信息。
+"""
+    return tr(usage, usageZh)
 }
 
 public func segmentFileNameAndPath(path: String): (String, String) {
@@ -80,14 +111,14 @@ public func deleteFileWithSuffix(path: String, suffix: String, recursive: Bool):
 public func getFileLines(fpath: String): Array<String> {
     var fileLines: Array<String> = Array<String>()
     if (!fileExists(fpath)) {
-        println("${fpath} does not exist, get file lines failed.")
+        println(tr("${fpath} does not exist, get file lines failed.", "${fpath} 不存在，读取文件内容失败。"))
         return fileLines
     }
     var bufStr: String = ""
     try {
         bufStr = String.fromUtf8(File.readFrom(fpath))
     } catch (e: Exception) {
-        println("open file: ${fpath} failed, exception: ${e.toString()}")
+        println(tr("open file: ${fpath} failed, exception: ${e.toString()}", "打开文件 ${fpath} 失败，异常：${e.toString()}"))
         return fileLines
     }
     fileLines = bufStr.split("\n")
@@ -108,7 +139,7 @@ public func clearFiles(files: Array<String>): Bool {
             remove(file)
         } catch (e: Exception) {
             ret = false
-            eprintln("delete file: ${file} failed, exception: ${e.toString()}")
+            eprintln(tr("delete file: ${file} failed, exception: ${e.toString()}", "删除文件 ${file} 失败，异常：${e.toString()}"))
         }
     }
 

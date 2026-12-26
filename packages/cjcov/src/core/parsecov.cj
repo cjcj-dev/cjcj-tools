@@ -140,7 +140,8 @@ public func processDatafile(dataPath: String, options: Command, logger: SimpleLo
 
     let (flag, outStr, errStr) = subprocessCallWithOutput(execTool, arguments, workingDirectory: Path(dirname))
     if (!flag) {
-        eprintln("llvm-cov gcov failed, datafile: ${dataPath}, output:\n${errStr}${outStr}")
+        eprintln(tr("llvm-cov gcov failed, datafile: ${dataPath}, output:\n${errStr}${outStr}",
+            "llvm-cov gcov 执行失败，数据文件：${dataPath}，输出：\n${errStr}${outStr}"))
         return false
     }
 
@@ -501,7 +502,8 @@ public func generateGcovFiles(options: Command): Bool {
         gcnoFiles.add(all: HashSet<String>(getAllFilesWithSuffix(path, ".gcno", true)))
     }
     if (gcnoFiles.size == 0) {
-        println("There are no *.gcno files, coverage reports will not be generated.")
+        println(tr("There are no *.gcno files, coverage reports will not be generated.",
+            "没有 *.gcno 文件，不会生成覆盖率报告。"))
         return false
     }
 
@@ -512,7 +514,7 @@ public func generateGcovFiles(options: Command): Bool {
     for (gcnoFile in gcnoFiles) {
         var ret = processDatafile(gcnoFile, options, logger)
         if (!ret) {
-            eprintln("process gcdafile: ${gcnoFile} failed.")
+            eprintln(tr("process gcdafile: ${gcnoFile} failed.", "处理 gcda 文件 ${gcnoFile} 失败。"))
             logger.close()
             fs.close()
             return false

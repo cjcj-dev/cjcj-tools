@@ -60,7 +60,7 @@ func checkRootOption(options: Command, curPath: String): Bool {
             var root = options.rootArr[i].removeSuffix(getSep())
             root = convertPath(root)
             if (!directoryExists(root)) {
-                eprintln("path: ${root} does not exist.")
+                eprintln(tr("path: ${root} does not exist.", "路径 ${root} 不存在。"))
                 return false
             }
             options.rootArr[i] = toCanonical(root)
@@ -76,7 +76,7 @@ func checkSourceOption(options: Command): Bool {
         var source = options.sourceArr[i].removeSuffix(getSep())
         source = convertPath(source)
         if (!directoryExists(source)) {
-            eprintln("path: ${source} does not exist.")
+            eprintln(tr("path: ${source} does not exist.", "路径 ${source} 不存在。"))
             return false
         }
         options.sourceArr[i] = toCanonical(source)
@@ -91,7 +91,8 @@ func checkIncludeAndExclude(options: Command): Bool {
 
     var duplicateElements = getDuplicateElements(options.excludeArr, options.includeArr)
     if (duplicateElements.size != 0) {
-        eprintln("--exclude and --include have duplicate paths, duplicate elements: ${duplicateElements}")
+        eprintln(tr("--exclude and --include have duplicate paths, duplicate elements: ${duplicateElements}",
+            "--exclude 与 --include 包含重复的路径：${duplicateElements}"))
         return false
     }
 
@@ -119,13 +120,15 @@ func checkOutputOption(options: Command, curPath: String): Bool {
                 throw FSException(errorInfo)
             }
             if (!directoryExists(parent.toString())) {
-                eprintln("parent path: ${parent} which is assigned by --output does not exist.")
+                eprintln(tr("parent path: ${parent} which is assigned by --output does not exist.",
+                    "--output 指定的路径的父目录 ${parent} 不存在。"))
                 return false
             }
             try {
                 Directory.create(optionOutput)
             } catch (e: FSException) {
-                eprintln("create outputpath: ${optionOutput} failed.\nException: ${e.toString()}")
+                eprintln(tr("create outputpath: ${optionOutput} failed.\nException: ${e.toString()}",
+                    "创建输出路径 ${optionOutput} 失败。\n异常：${e.toString()}"))
                 return false
             }
         }
@@ -154,7 +157,8 @@ public func initCmdOptions(options: Command): (Bool, Command) {
     try {
         Directory.create(logDir)
     } catch (e: FSException) {
-        eprintln("create log directory: ${logDir} failed.\nException: ${e.toString()}")
+        eprintln(tr("create log directory: ${logDir} failed.\nException: ${e.toString()}",
+            "创建日志目录 ${logDir} 失败。\n异常：${e.toString()}"))
         return (false, options)
     }
     return (true, options)
@@ -199,7 +203,8 @@ func covBuild(options: Command): Bool {
     }
 
     if (allGcovFiles.size == 0) {
-        println("There are no *.gcov files, coverage reports will not be generated.")
+        println(tr("There are no *.gcov files, coverage reports will not be generated.",
+            "没有 *.gcov 文件，不会生成覆盖率报告。"))
         return false
     }
 
@@ -212,7 +217,7 @@ func covBuild(options: Command): Bool {
     }
 
     if (covdata.size == 0) {
-        eprintln("generate html failed.")
+        eprintln(tr("generate html failed.", "生成 html 失败。"))
         return false
     }
 
@@ -226,16 +231,16 @@ func covBuild(options: Command): Bool {
 
     ret = genHtmlReport(covdata, options)
     if (!ret) {
-        eprintln("generate html failed.")
+        eprintln(tr("generate html failed.", "生成 html 失败。"))
         return false
     }
 
-    println("generate html success.")
+    println(tr("generate html success.", "生成 html 成功。"))
 
     if (!options.keep) {
         ret = clearFiles(allGcovFiles.toArray())
         if (!ret) {
-            eprintln("delete gcov files: ${allGcovFiles} failed.")
+            eprintln(tr("delete gcov files: ${allGcovFiles} failed.", "删除 gcov 文件 ${allGcovFiles} 失败。"))
             return false
         }
     }
@@ -248,13 +253,14 @@ func checkLLVMCov(): Int64 {
     setCjcovEnv()
     let (flag, _, _) = subprocessCallWithOutput("llvm-cov", ArrayList<String>.of("--version"))
     if (!flag) {
-        eprintln("llvm-cov not found, please set CANGJIE_HOME or install llvm.")
+        eprintln(tr("llvm-cov not found, please set CANGJIE_HOME or install llvm.", "找不到 llvm-cov，请设置 CANGJIE_HOME 或安装 llvm。"))
         return 1
     }
     return 0
 }
 
-main(sysArgs: Array<String>): Int64 {
+main(args: Array<String>): Int64 {
+    let sysArgs = extractLocaleOption(args) ?? return 1
     var argMap: HashMap<String, String> = HashMap<String, String>()
 
     // If only one system parameter gived, return a default Command class.
@@ -289,7 +295,7 @@ main(sysArgs: Array<String>): Int64 {
 
     var (ret, options) = initCmdOptions(optionsOrigin)
     if (!ret) {
-        eprintln("parse cmd failed, input args: ${sysArgs} ")
+        eprintln(tr("parse cmd failed, input args: ${sysArgs} ", "解析命令行失败，输入参数：${sysArgs} "))
         return 1
     }
 

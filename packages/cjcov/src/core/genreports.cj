@@ -503,7 +503,7 @@ public func genJsonReport(covdata: HashMap<String, CoverageData>, options: Comma
     var file = try {
         File(jsonPath, Write)
     } catch (e: Exception) {
-        eprintln("Error: create '${jsonPath}' failed")
+        eprintln(tr("Error: create '${jsonPath}' failed", "错误：创建 '${jsonPath}' 失败"))
         return
     }
     file.write(unsafe { fileStr.rawData() })
