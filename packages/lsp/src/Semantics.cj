@@ -4,10 +4,12 @@ import std.collection.*
 import std.fs.exists
 import cangjie_lsp_protocol.*
 import cjcj::ast.*
+import cjcj::ast.AnnotationKind as AstAnnotationKind
 import cjcj::ast.File as ASTFile
 import cjcj::lex.{Lexer, TokenKind}
 import cjcj::basic.SourceManager
 import cjcj::mangle.BaseMangler
+import cjcj::option.{CreateOptionTable, ArgList}
 import cjcj::basic.DiagnosticEngine as BasicDiagnosticEngine
 import cjcj::basic.{Diagnostic, DiagnosticHandler, DiagHandlerKind, DiagSeverity}
 import cjcj::frontend.{CompilerInvocation, CompilerInstance, CompileStage, DiagnosticEngine, SrcCodeCacheInfo}
@@ -87,6 +89,7 @@ public class SemanticDocument {
     private let occurrences = ArrayList<BoundOccurrence>()
     private let unsupportedImports = HashSet<Decl>()
     private let sourceDeclarations = HashMap<Decl, Decl>()
+    private let annotationHovers = ArrayList<SemanticHover>()
 
     public init(snapshot: DocumentSnapshot, targetSdk: String, importPaths!: Array<String> = [], companions!: Array<DocumentSnapshot> = [], compilerArguments!: Array<String> = [], noSubpackages!: Bool = false) {
         this.snapshot = snapshot
@@ -100,7 +103,17 @@ public class SemanticDocument {
             if (exists(snapshot.uri)) { args.add(snapshot.uri) }
             for (peer in companions) { if (peer.uri != snapshot.uri && exists(peer.uri)) { args.add(peer.uri) } }
         }
-        if (!invocation.ParseArgs(args)) { throw IllegalArgumentException("Invalid frontend arguments") }
+        // The compilation database is a driver command. Parse it with the
+        // driver table, then apply the same ordered options to FrontendOptions;
+        // this keeps driver-group semantic settings such as --target-features,
+        // --wasm-wit and --target while avoiding the frontend table's group
+        // rejection.
+        let parsedArgs = ArgList()
+        if (!CreateOptionTable().ParseArgs(args.toArray(), parsedArgs)) { throw IllegalArgumentException("Invalid frontend arguments") }
+        invocation.frontendOptions.SetFrontendMode()
+        if (!invocation.frontendOptions.ParseFromArgs(parsedArgs)) { throw IllegalArgumentException("Invalid frontend arguments") }
+        invocation.frontendOptions.SetCompilationCachedPath()
+        invocation.globalOptions = invocation.frontendOptions
         // Option parsing validates physical source paths. Register any selected
         // editor-only source with the same URI used by the compiler buffer cache.
         let inputs = invocation.globalOptions.srcFiles
@@ -173,6 +186,22 @@ public class SemanticDocument {
             if (let Some(lowered) <- entry.desugarDecl) { sourceDeclarations[lowered] = entry }
         }
         if (let Some(declaration) <- (node as Decl)) { add(declaration, declaration.identifier, true, declaration.GetTy()) }
+        if (let Some(annotation) <- (node as Annotation)) {
+            if (let Some(found) <- location(annotation.identifier)) {
+                let description = match (annotation.kind) {
+                    case AstAnnotationKind.RUNTIME_FN => "@RuntimeFn: runtime function with a GC-leaf body"
+                    case AstAnnotationKind.NO_HEAP_ALLOC => "@NoHeapAlloc: function does not allocate on the heap"
+                    case AstAnnotationKind.NO_STACK_GROW => "@NoStackGrow: function does not grow the stack"
+                    case AstAnnotationKind.FASTNATIVE => "@FastNative: native fast-call annotation"
+                    case AstAnnotationKind.JS => "@JS: JavaScript import annotation"
+                    case AstAnnotationKind.JS_EXPORT => "@JSExport: JavaScript export annotation"
+                    case AstAnnotationKind.C => "@C: C ABI layout or calling convention annotation"
+                    case AstAnnotationKind.WHEN => "@When: conditional compilation annotation"
+                    case _ => "@" + annotation.identifier.Val() + ": Cangjie annotation"
+                }
+                annotationHovers.add(SemanticHover(description, found))
+            }
+        }
         if (let Some(reference) <- (node as RefExpr)) {
             if (let Some(target) <- reference.ref.target) {
                 if (target.TestAttr(Attribute.CONSTRUCTOR) && target.outerDecl.isSome()) {
@@ -298,6 +327,11 @@ public class SemanticDocument {
 
     public func Hover(position: ProtocolPosition): Option<SemanticHover> {
         if (!succeeded) { return None }
+        for (found in annotationHovers) {
+            if (found.location.path == snapshot.uri && position.line == found.location.start.line &&
+                position.line == found.location.end.line && position.character >= found.location.start.character &&
+                position.character < found.location.end.character) { return Some(found) }
+        }
         for (item in occurrences) {
             let found = item.location
             if (found.path != snapshot.uri || position.line != found.start.line ||

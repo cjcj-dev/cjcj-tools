@@ -92,6 +92,7 @@ class CompletionRequest {
         }
     }
     func result(): JsonValue {
+        if (let Some(items) <- syntaxItems()) { return finish(items) }
         let probeText = changed(marker)
         let probe = compile(probeText)
         let (outsideError, discovered) = try {
@@ -136,6 +137,73 @@ class CompletionRequest {
         // only after a semantic witness. Never hide unrelated compilation errors.
         if (!witnessed) { throw IllegalArgumentException("No semantically validated completion for this snapshot") }
         return finish(items.toArray())
+    }
+
+    private func syntaxItems(): Option<Array<JsonValue>> {
+        let before = original.text[0..span.first]
+        let prefix = span.prefix
+        let candidates = ArrayList<(String, String)>()
+        let bytes = before.toArray()
+        var at: Int64 = -1
+        var i: Int64 = 0
+        while (i < bytes.size) {
+            if (bytes[i] == 64) { at = i }
+            if (bytes[i] == 10) { at = -1 }
+            i++
+        }
+        if (at >= 0) {
+            for (entry in [
+                ("RuntimeFn", "runtime function annotation"),
+                ("NoHeapAlloc", "no-heap-allocation annotation"),
+                ("NoStackGrow", "no-stack-growth annotation"),
+                ("FastNative", "native fast-call annotation"),
+                ("JS", "JavaScript import annotation"),
+                ("JSExport", "JavaScript export annotation"),
+                ("C", "C ABI annotation"),
+                ("When", "conditional compilation annotation"),
+                ("local", "local-mode annotation"),
+                ("local!", "local-mode force annotation"),
+                ("local?", "local-mode optional annotation")]) { candidates.add(entry) }
+            if (before[at..].contains("@C[")) {
+                candidates.add(("align", "C layout alignment option"))
+                candidates.add(("packed", "C packed layout option"))
+            }
+            if (before[at..].contains("@When[")) {
+                candidates.add(("os == \"JS\"", "JavaScript conditional"))
+                candidates.add(("wasm32_wasip2", "WASI 0.2 conditional"))
+                candidates.add(("wasm32_wasip3", "WASI 0.3 conditional"))
+                candidates.add(("wasm_stack_switching", "Wasm stack-switching conditional"))
+            }
+        }
+        if (prefix == "asm" || prefix == "global_asm") {
+            candidates.add(("asm!", "inline assembly expression"))
+            candidates.add(("global_asm!", "global assembly declaration"))
+        }
+        if (before.contains("asm!(") || before.contains("global_asm!(")) {
+            for (entry in [
+                ("in", "inline assembly input operand"),
+                ("out", "inline assembly output operand"),
+                ("lateout", "inline assembly late output operand"),
+                ("inout", "inline assembly input/output operand"),
+                ("inlateout", "inline assembly late input/output operand"),
+                ("const", "inline assembly constant operand"),
+                ("sym", "inline assembly symbol operand"),
+                ("options", "inline assembly options clause"),
+                ("clobber_abi", "inline assembly ABI clobber clause")]) { candidates.add(entry) }
+            if (before.contains("options(")) {
+                for (entry in [
+                    ("pure", "assembly option"), ("nomem", "assembly option"),
+                    ("readonly", "assembly option"), ("preserves_flags", "assembly option"),
+                    ("nostack", "assembly option"), ("noreturn", "assembly option"),
+                    ("att_syntax", "assembly option")]) { candidates.add(entry) }
+            }
+        }
+        let items = ArrayList<JsonValue>()
+        let seen = HashSet<String>()
+        for ((name, detail) in candidates where name.startsWith(prefix) && seen.add(name)) {
+            items.add(item(name, detail))
+        }
+        return if (items.isEmpty()) { None } else { Some(items.toArray()) }
     }
 
     private func projectImportItems(probe: SemanticDocument): Option<Array<JsonValue>> {

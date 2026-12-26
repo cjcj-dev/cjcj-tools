@@ -5,6 +5,31 @@ import std.fs.*
 import stdx.encoding.json.*
 import cjcj::option.{CreateOptionTable, ArgList, ArgInstanceType, Group, ID, Kind}
 
+private func retainedSemanticOption(id: ID): Bool {
+    return id == ID.TARGET || id == ID.TARGET_CPU || id == ID.TARGET_FEATURES ||
+        id == ID.FREESTANDING || id == ID.RUNTIME_ABI || id == ID.WASM_ASYNC ||
+        id == ID.WASM_JSPI || id == ID.WASM_STACK_SWITCHING ||
+        id == ID.WASM_WIDE_ARITHMETIC || id == ID.WASM_FP16 ||
+        id == ID.WASM_WIT || id == ID.WASM_WORLD || id == ID.WASM_ADAPTER ||
+        id == ID.CONDITIONAL_COMPILATION_CONFIG
+}
+
+private func removeLangOptions(args: Array<String>): (Array<String>, Array<String>) {
+    let parsed = ArrayList<String>(); let retained = ArrayList<String>()
+    var i: Int64 = 0
+    while (i < args.size) {
+        let arg = args[i]
+        if (arg == "--lang") {
+            retained.add(arg)
+            if (i + 1 >= args.size) { throw IllegalArgumentException("Missing --lang value") }
+            retained.add(args[i + 1]); i += 2; continue
+        }
+        if (arg.startsWith("--lang=")) { retained.add(arg); i++; continue }
+        parsed.add(arg); i++
+    }
+    return (parsed.toArray(), retained.toArray())
+}
+
 // A standard arguments-based compilation database is the selected project.
 // No workspace scan, build history, or package-name heuristic participates.
 class ProjectCommand {
@@ -23,6 +48,10 @@ class ProjectCommand {
     private static func readModuleName(arguments: Array<String>): String {
         let parsed = ArgList()
         if (!CreateOptionTable().ParseArgs(arguments, parsed)) {
+            for (i in 0..arguments.size) {
+                if (arguments[i] == "--module-name" && i + 1 < arguments.size) { return arguments[i + 1] }
+                if (arguments[i].startsWith("--module-name=")) { return arguments[i][14..] }
+            }
             throw IllegalArgumentException("Invalid project module arguments")
         }
         for (option in parsed.optionArgs where option.info.GetID() == ID.MODULE_NAME) {
@@ -59,10 +88,11 @@ class ProjectCommand {
         if (!hasSubpackages) { result.add("--no-sub-pkg") }
         for (file in files where exists(file)) { result.add(file) }
         // The database is a driver command. Use its real option metadata for
-        // the same DRIVER/GLOBAL split as GenerateFrontendOptions; do not send
-        // library/linker options to frontend-only CompilerInvocation.ParseArgs.
+        // the same DRIVER/GLOBAL split as GenerateFrontendOptions, retaining
+        // driver-owned semantic options for frontend-only CompilerInvocation.
+        let (parseable, retained) = removeLangOptions(result.toArray())
         let parsed = ArgList()
-        if (!CreateOptionTable().ParseArgs(result.toArray(), parsed)) {
+        if (!CreateOptionTable().ParseArgs(parseable, parsed)) {
             throw IllegalArgumentException("Invalid project driver arguments")
         }
         let frontend = ArrayList<String>([result[0]])
@@ -72,11 +102,13 @@ class ProjectCommand {
                 if (!value.endsWith(".a") && !value.endsWith(".o")) { frontend.add(value) }
             } else {
                 let option = parsed.optionArgs[entry.index]
-                if (option.info.GetID() == ID.OUTPUT_FILE || option.info.BelongsGroup(Group.DRIVER)) { continue }
+                if (option.info.GetID() == ID.OUTPUT_FILE ||
+                    (option.info.BelongsGroup(Group.DRIVER) && !retainedSemanticOption(option.info.GetID()))) { continue }
                 frontend.add(option.name)
                 if (option.info.GetKind() == Kind.SEPARATED) { frontend.add(option.value) }
             }
         }
+        for (arg in retained) { frontend.add(arg) }
         return frontend.toArray()
     }
 }
