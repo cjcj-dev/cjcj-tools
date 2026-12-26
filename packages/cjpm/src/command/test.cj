@@ -26,6 +26,7 @@ Usage:
 
 Available options:
   -h, --help                              help for test
+  --lang <auto|zh|en>                     language of cjpm messages (default: auto)
   -j, --jobs <N>                          the number of jobs to spawn in parallel during the test process
   -V, --verbose                           enable verbose
   -g                                      enable compile debug version tests
@@ -59,6 +60,49 @@ Available options:
   --progress-brief                        display brief progress report instead of detailed one
   --progress-entries-limit                limit the entries amount displayed in the progress report."""
 
+let TEST_USAGE_ZH: String = """
+构建并运行当前模块中所有包的单元测试。
+如果指定了包路径，则只测试这些包。
+
+用法：
+  cjpm test [选项] [路径1 路径2 ...]
+
+可用选项：
+  -h, --help                              显示 test 的帮助信息
+  --lang <auto|zh|en>                     cjpm 消息的语言（默认：auto）
+  -j, --jobs <N>                          测试过程中并行执行的任务数
+  -V, --verbose                           启用详细输出
+  -g                                      编译调试版本的测试
+  -i, --incremental                       启用增量编译
+  --no-run                                只编译，不运行测试
+  --skip-build                            跳过编译，只运行测试
+  --coverage                              启用覆盖率统计
+  --cfg                                   启用自定义选项 'cfg'
+  --module <value|"value1 value2">        指定要测试的模块，默认为当前模块
+  -m, --member <value>                    指定工作空间的成员模块
+  --target <value>                        针对指定的目标平台执行单元测试
+  --wasm-threads                          向目标编译器传递 Wasm 线程特性
+  --target-dir <value>                    指定目标目录
+  --dry-run                               只打印测试，不执行
+  --enable-features <value>               显式指定要启用的特性列表，以逗号分隔
+  --no-feature-deduce                     禁止根据其他选项、机器属性等自动启用特性
+  --filter <value>                        启用测试过滤
+  --include-tags <value>                  运行带有指定标签的测试
+  --exclude-tags <value>                  运行不带指定标签的测试
+  --no-color                              以无颜色方式输出结果
+  --random-seed <N>                       指定随机种子
+  --timeout-each=%d[millis|s|m|h]         指定测试用例的默认超时时间
+  --parallel <N>                          指定运行测试的工作进程数
+  --show-tags                             在文本报告中打印标签
+  --show-all-output                       打印所有测试用例的输出，包括已通过的用例
+  --no-capture-output                     不捕获测试输出，测试执行时立即打印
+  --report-path <value>                   指定报告所在目录
+  --report-format <value>                 指定报告格式
+  --skip-script                           禁用脚本 'build.cj'
+  --no-progress                           禁用进度报告
+  --progress-brief                        显示简要进度报告，而不是详细报告
+  --progress-entries-limit                限制进度报告中显示的条目数量。"""
+
 // TestCommand represents the test command
 class TestCommand <: Handle {
     init(args: Array<String>) {
@@ -69,7 +113,7 @@ class TestCommand <: Handle {
     }
 
     public override func printHelp(): Unit {
-        println(TEST_USAGE)
+        println(tr(TEST_USAGE, TEST_USAGE_ZH))
         return
     }
 
@@ -79,8 +123,9 @@ class TestCommand <: Handle {
         }
 
         if (unparseArgs.contains("-j") || unparseArgs.contains("--jobs")) {
-            eprintln("Error: the '-j/--jobs' option requires a positive integer argument, " +
-                "its valid range is (0, 2147483647]")
+            eprintln(tr("Error: the '-j/--jobs' option requires a positive integer argument, " +
+                "its valid range is (0, 2147483647]",
+                "错误：选项 '-j/--jobs' 需要一个正整数参数，有效范围为 (0, 2147483647]"))
             return false
         }
 
@@ -89,7 +134,7 @@ class TestCommand <: Handle {
             "--progress-brief", "--progress-entries-limit"]
         for (val in options) {
             if (unparseArgs.contains(val)) {
-                eprintln("Error: the '${val}' option needs a value")
+                eprintln(tr("Error: the '${val}' option needs a value", "错误：选项 '${val}' 需要一个值"))
                 return false
             }
         }
@@ -122,7 +167,8 @@ class TestCommand <: Handle {
         let noFeatureDeduce = getBoolOption(argMap, "--no-feature-deduce")
 
         if (!state.isExperimental && noFeatureDeduce) {
-            eprintln("Error: `--no-feature-deduce` is part of experimental Cangjie Multiplatform feature, please enable `experimental = true` in cjpm.toml of this project")
+            eprintln(tr("Error: `--no-feature-deduce` is part of experimental Cangjie Multiplatform feature, please enable `experimental = true` in cjpm.toml of this project",
+                "错误：`--no-feature-deduce` 属于实验性的仓颉多平台特性，请在本项目的 cjpm.toml 中设置 `experimental = true`"))
             return None
         }
 
@@ -134,7 +180,7 @@ class TestCommand <: Handle {
         let (testModule, hasTestModule) = getArgValue(argMap, "--module")
         if (hasTestModule) {
             if (testModule.isEmpty()) {
-                eprintln("Error: the '--module' option can't be empty")
+                eprintln(tr("Error: the '--module' option can't be empty", "错误：选项 '--module' 不能为空"))
                 return None
             }
             testConfig.testModule = HashSet<String>(testModule.split(" "))
@@ -172,7 +218,8 @@ class TestCommand <: Handle {
         testConfig.wasmThreads = handleWasmThreads(argMap, testConfig.isCrossCompile) ?? return None
         testConfig.memberModule = handleMemberOption(argMap) ?? return None
         if (!testConfig.memberModule.isEmpty() && !testConfig.testModule.isEmpty()) {
-            eprintln("Error: -m/--member option option conflicts with module test by '--module'")
+            eprintln(tr("Error: -m/--member option option conflicts with module test by '--module'",
+                "错误：选项 -m/--member 与 '--module' 指定的模块测试冲突"))
             return None
         }
 
@@ -191,8 +238,9 @@ class TestCommand <: Handle {
                 let limit = Int64.parse(progressReportEntriesLimit)
                 testConfig.progressReportEntriesLimit = limit
             } catch (e: Exception) {
-                eprintln("Error: the '--progress-entries-limit' option requires a positive integer argument " +
-                    "or 0 if there is no limit (default)")
+                eprintln(tr("Error: the '--progress-entries-limit' option requires a positive integer argument " +
+                    "or 0 if there is no limit (default)",
+                    "错误：选项 '--progress-entries-limit' 需要一个正整数参数，0 表示不限制（默认）"))
                 return None
             }
         }

@@ -98,12 +98,13 @@ public class DepInfo <: Serializable<DepInfo> & Equatable<DepInfo> {
             let sameGitSpecified = this.git.isSome() && checkGitUrl(this.git, other.git) && sameCommitSpecified &&
                 sameBranchSpecified && sameTagSpecified
             if (this.isGitDep() && !sameGitSpecified) {
-                return "  - incompatible git dependency"
+                return tr("  - incompatible git dependency", "  - git 依赖不兼容")
             }
             return ""
         } else {
             if (this.version != other.version) {
-                return "  - incompatible central repository dependency"
+                return tr("  - incompatible central repository dependency",
+                    "  - 中心仓依赖不兼容")
             }
             return ""
         }
@@ -123,7 +124,7 @@ public class DepInfo <: Serializable<DepInfo> & Equatable<DepInfo> {
     // Arguments: (isReplaced, errInfo)
     public func isAlternative(other: DepInfo): (Bool, String) {
         if (this.outputType.isSome() && other.outputType.isSome() && this.outputType != other.outputType) {
-            return (false, "  - incompatible output type")
+            return (false, tr("  - incompatible output type", "  - 输出类型不兼容"))
         }
 
         if (this.isPathDep()) {
@@ -224,8 +225,9 @@ public func verifyDependencyConfig(requires: HashMap<String, DepInfo>, errLoc: S
 
         if (let Some(val) <- v.outputType) {
             if (!val.isLib) {
-                eprintln("Error: field 'output-type' in dependency '${name}' can only be 'static' or 'dynamic', " +
-                    "please check ${errLoc}")
+                eprintln(tr("Error: field 'output-type' in dependency '${name}' can only be 'static' or 'dynamic', " +
+                    "please check ${errLoc}",
+                    "错误：依赖 '${name}' 的 'output-type' 字段只能是 'static' 或 'dynamic'，请检查 ${errLoc}"))
                 checkFlag = false
             }
         }

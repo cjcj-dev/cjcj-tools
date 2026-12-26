@@ -6,6 +6,7 @@
 
 package cjpm.command
 
+import cjpm.config.tr
 import cjpm.implement.*
 
 let CHECK_SHORT_OPTION: String = "m:"
@@ -21,8 +22,22 @@ Usage:
 Available option:
   -m, --member <value>    specify a member module of the workspace
   -h, --help              help for check
+  --lang <auto|zh|en>     language of cjpm messages (default: auto)
   --no-tests              exclude the test-dependencies
   --skip-script           disable script 'build.cj'."""
+
+    private let CHECK_USAGE_ZH: String = """
+检查当前项目的依赖。
+
+用法：
+  cjpm check [选项]
+
+可用选项：
+  -m, --member <value>    指定工作空间的成员模块
+  -h, --help              显示 check 的帮助信息
+  --lang <auto|zh|en>     cjpm 消息的语言（默认：auto）
+  --no-tests              排除测试依赖 test-dependencies
+  --skip-script           禁用脚本 'build.cj'。"""
 
     init(args: Array<String>) {
         this.cmdName = args[0]
@@ -32,7 +47,7 @@ Available option:
     }
 
     public override func printHelp(): Unit {
-        println(CHECK_USAGE)
+        println(tr(CHECK_USAGE, CHECK_USAGE_ZH))
         return
     }
 
@@ -57,12 +72,13 @@ func parseOptions(arguments: Array<String>): (Bool, String, Bool) {
     let options = ["-m", "--member"]
     for (val in options) {
         if (unparseArgs.contains(val)) {
-            eprintln("Error: the '${val}' option needs a value")
+            eprintln(tr("Error: the '${val}' option needs a value", "错误：选项 '${val}' 需要一个值"))
             return (false, memberModule, testCheck)
         }
     }
     if (unparseArgs.size != 0) {
-        eprintln("Error: unknown command '${unparseArgs[0]}' for cjpm check")
+        eprintln(tr("Error: unknown command '${unparseArgs[0]}' for cjpm check",
+            "错误：cjpm check 不支持命令 '${unparseArgs[0]}'"))
         return (false, memberModule, testCheck)
     }
     testCheck = !getBoolOption(argMap, "--no-tests")

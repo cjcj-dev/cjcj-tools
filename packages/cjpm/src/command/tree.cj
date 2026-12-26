@@ -23,6 +23,7 @@ Usage:
 
 Available options:
   -h, --help                  help for tree
+  --lang <auto|zh|en>         language of cjpm messages (default: auto)
   -V, --verbose               enable verbose
   --depth <N>                 maximum display depth of the dependency tree
   -p, --package <value>       package to be used as the root of the tree
@@ -30,6 +31,23 @@ Available options:
   --target <value>            display dependencies for the given target platform
   --no-tests                  exclude the test-dependencies
   --skip-script               disable script 'build.cj'."""
+
+let TREE_USAGE_ZH: String = """
+以树形结构显示依赖关系图
+
+用法：
+  cjpm tree [选项]
+
+可用选项：
+  -h, --help                  显示 tree 的帮助信息
+  --lang <auto|zh|en>         cjpm 消息的语言（默认：auto）
+  -V, --verbose               启用详细输出
+  --depth <N>                 依赖树的最大显示深度
+  -p, --package <value>       作为依赖树根节点的包
+  --invert <value>            反转依赖树方向，并以指定的包为中心
+  --target <value>            显示指定目标平台的依赖
+  --no-tests                  排除测试依赖 test-dependencies
+  --skip-script               禁用脚本 'build.cj'。"""
 
 class TreeCommand <: Handle {
     init(args: Array<String>) {
@@ -40,7 +58,7 @@ class TreeCommand <: Handle {
     }
 
     public override func printHelp(): Unit {
-        println(TREE_USAGE)
+        println(tr(TREE_USAGE, TREE_USAGE_ZH))
         return
     }
 
@@ -54,14 +72,16 @@ class TreeCommand <: Handle {
         try {
             depth = Int32.parse(depthStr)
         } catch (e: Exception) {
-            eprintln("Error: the 'depth' option requires a nonnegative integer argument, " +
-                "its valid range is [0, 2147483647]")
+            eprintln(tr("Error: the 'depth' option requires a nonnegative integer argument, " +
+                "its valid range is [0, 2147483647]",
+                "错误：选项 'depth' 需要一个非负整数参数，有效范围为 [0, 2147483647]"))
             return false
         }
 
         if (depth < 0) {
-            eprintln("Error: the 'depth' option requires a nonnegative integer argument, " +
-                "its valid range is [0, 2147483647]")
+            eprintln(tr("Error: the 'depth' option requires a nonnegative integer argument, " +
+                "its valid range is [0, 2147483647]",
+                "错误：选项 'depth' 需要一个非负整数参数，有效范围为 [0, 2147483647]"))
             return false
         } else {
             treeConfig.depth = depth
@@ -86,11 +106,13 @@ class TreeCommand <: Handle {
         if (unparseArgs.size != 0) {
             for (val in TREE_VALUE_OPTIONS) {
                 if (unparseArgs.contains(val)) {
-                    eprintln("Error: the '${val}' option needs a value")
+                    eprintln(tr("Error: the '${val}' option needs a value",
+                        "错误：选项 '${val}' 需要一个值"))
                     return false
                 }
             }
-            eprintln("Error: unknown command '${unparseArgs[0]}' for cjpm tree")
+            eprintln(tr("Error: unknown command '${unparseArgs[0]}' for cjpm tree",
+                "错误：cjpm tree 不支持命令 '${unparseArgs[0]}'"))
             return false
         }
 

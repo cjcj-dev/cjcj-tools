@@ -61,7 +61,8 @@ public func doUpdate(): Bool {
         }
         let tomlInfo = loadModuleFile(finalDep.sourcePath) ?? return false
         if (tomlInfo.isWorkSpaceConfig) { // always not
-            eprintln("Error: dependency '${finalDep.name}' from central repository cannot be a workspace")
+            eprintln(tr("Error: dependency '${finalDep.name}' from central repository cannot be a workspace",
+                "错误：中心仓依赖 '${finalDep.name}' 不能是工作空间"))
             return false
         }
         if (!tomlInfo.pkg.organization.isEmpty()) {
@@ -82,7 +83,7 @@ public func doUpdate(): Bool {
 
 func updateDepMap(path: String, preName: String, prePath: String, requires: ?DepInfo): Bool {
     if (!directoryExists(path)) {
-        eprintln("Error: the path '${path}' does not exist")
+        eprintln(tr("Error: the path '${path}' does not exist", "错误：路径 '${path}' 不存在"))
         return false
     }
 
@@ -96,7 +97,8 @@ func updateDepMap(path: String, preName: String, prePath: String, requires: ?Dep
         if (tomlInfo.isWorkSpaceConfig) {
             let memPath = searchModuleFromWorkspace(tomlInfo, preName, curModulePath)
             if (memPath.isEmpty()) {
-                eprintln("Error: the member module '${preName}' does not exist in the workspace of '${path}'")
+                eprintln(tr("Error: the member module '${preName}' does not exist in the workspace of '${path}'",
+                    "错误：'${path}' 工作空间中不存在成员模块 '${preName}'"))
                 return false
             }
             tomlInfo = loadModuleFile(memPath) ?? return false
@@ -112,7 +114,8 @@ func updateDepMap(path: String, preName: String, prePath: String, requires: ?Dep
     if (let Some(depInfo) <- requires) {
         // verify that `requires` block that added this module is compatible with its medatada
         if (preName != tomlInfo.pkg.name) {
-            eprintln("Error: the require name '${preName}' is different to name '${tomlInfo.pkg.name}'")
+            eprintln(tr("Error: the require name '${preName}' is different to name '${tomlInfo.pkg.name}'",
+                "错误：依赖名 '${preName}' 与模块名 '${tomlInfo.pkg.name}' 不一致"))
             eprintln("  - ${Path(getCanonicalPath(prePath)).join(CONFIG_FILE_NAME).toString()}")
             eprintln("  - ${Path(curModulePath).join(CONFIG_FILE_NAME).toString()}")
             return false
@@ -147,15 +150,17 @@ func updateDepModule(requires: HashMap<String, DepInfo>, prePath: String, preNam
             }
             let newPath = replaceEnvVars(vpath)
             if (newPath.isEmpty()) {
-                eprintln("Error: the path can't be empty which is listed in '${fieldName}' field" +
-                    " at ${Path(prePath).join(CONFIG_FILE_NAME).toString()}")
+                eprintln(tr("Error: the path can't be empty which is listed in '${fieldName}' field" +
+                    " at ${Path(prePath).join(CONFIG_FILE_NAME).toString()}",
+                    "错误：${Path(prePath).join(CONFIG_FILE_NAME).toString()} 的 '${fieldName}' 字段中列出的路径不能为空"))
                 updateCheckFlag = false
                 continue
             }
             let depPath: String = getPath(prePath, newPath)
             if (!directoryExists(depPath)) {
-                eprintln("Error: the path '${newPath}' does not exist which is listed in '${fieldName}' field" +
-                    " at ${Path(prePath).join(CONFIG_FILE_NAME).toString()}")
+                eprintln(tr("Error: the path '${newPath}' does not exist which is listed in '${fieldName}' field" +
+                    " at ${Path(prePath).join(CONFIG_FILE_NAME).toString()}",
+                    "错误：${Path(prePath).join(CONFIG_FILE_NAME).toString()} 的 '${fieldName}' 字段中列出的路径 '${newPath}' 不存在"))
                 return false
             }
             v.path = depPath
@@ -166,8 +171,9 @@ func updateDepModule(requires: HashMap<String, DepInfo>, prePath: String, preNam
             let (isAlternative, errInfo) = current.isAlternative(v)
             let isGitLocalDep = checkGitLocalDep(name, current, v)
             if (!errInfo.isEmpty() && !isGitLocalDep) {
-                eprintln("Error: modules with name '${name}' in dependency tree are conflicted. " +
-                    "If existing dependency was updated in cjpm.toml then do `cjpm update`")
+                eprintln(tr("Error: modules with name '${name}' in dependency tree are conflicted. " +
+                    "If existing dependency was updated in cjpm.toml then do `cjpm update`",
+                    "错误：依赖树中名为 '${name}' 的模块存在冲突。如果在 cjpm.toml 中更新过已有依赖，请执行 `cjpm update`"))
                 eprintln(errInfo)
                 updateCheckFlag = false
             }
@@ -195,7 +201,7 @@ func updateDepModule(requires: HashMap<String, DepInfo>, prePath: String, preNam
         }
 
         if (isOnlineDep && !UPDATE_GLOBAL_CONFIG.gitStack.pop()) {
-            eprintln("Error: failed to analyse online dependencies")
+            eprintln(tr("Error: failed to analyse online dependencies", "错误：分析在线依赖失败"))
             updateCheckFlag = false
         }
     }
@@ -266,16 +272,18 @@ func logDownloadErrors(downloadErrorLogs: ArrayList<String>): Unit {
     var hasConnectError = false
     let unknownErrors = HashSet<String>() 
 
-    eprintln("Warning: cannot update some index files due to following reason:")
+    eprintln(tr("Warning: cannot update some index files due to following reason:",
+        "警告：由于以下原因，部分索引文件无法更新："))
 
     for (output in downloadErrorLogs) {
         if (output.contains("Can not load openssl library") && !hasOpenSSLError) {
             eprintln("Warning: ${output}")
-            eprintln("Warning: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+            eprintln(tr("Warning: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+                "警告：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
             hasOpenSSLError = true
         } else if (output.contains("HttpEngine1#connect") && !hasConnectError) {
             eprintln("Warning: ${output}")
-            eprintln("Warning: unable to connect to https server.")
+            eprintln(tr("Warning: unable to connect to https server.", "警告：无法连接到 https 服务器。"))
             hasConnectError = true
         } else {
             unknownErrors.add(output)

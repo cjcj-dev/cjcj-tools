@@ -126,7 +126,8 @@ public func checkForWorkspace(rootPath: String, tomlInfo: TomlInfo, memberModule
     isTest!: Bool = false, checkWorkspaceDir!: Bool = true, requireCLibs!: Bool = true): Bool {
     if (tomlInfo.isPkgConfig) {
         if (!memberModule.isEmpty()) {
-            eprintln("Error: the -m/--member option can only be used in a workspace")
+            eprintln(tr("Error: the -m/--member option can only be used in a workspace",
+                "错误：选项 -m/--member 只能在工作空间中使用"))
             return false
         }
         COMMON_INFO.singleModuleName = tomlInfo.pkg.name
@@ -167,12 +168,14 @@ public func checkForWorkspace(rootPath: String, tomlInfo: TomlInfo, memberModule
     if (!memberModule.isEmpty()) {
         let memberPath = getPath(rootPath, memberModule)
         if (!directoryExists(memberPath)) {
-            eprintln("Error: the member module path '${memberModule}' does not exist")
+            eprintln(tr("Error: the member module path '${memberModule}' does not exist",
+                "错误：成员模块路径 '${memberModule}' 不存在"))
             return false
         }
         COMMON_INFO.memberModule = getCanonicalPath(memberPath)
         if (!COMMON_INFO.members.contains(COMMON_INFO.memberModule)) {
-            eprintln("Error: the member module path '${memberModule}' does not exist in the members field")
+            eprintln(tr("Error: the member module path '${memberModule}' does not exist in the members field",
+                "错误：成员模块路径 '${memberModule}' 不在 members 字段中"))
             return false
         }
     }
@@ -204,7 +207,8 @@ public func verifyMembers(rootPath: String, members: ArrayList<String>, buildMem
     testMembers: ArrayList<String>, checkWorkspaceDir: Bool): Bool {
     let tomlDir = Path(rootPath).join(CONFIG_FILE_NAME).toString()
     if (members.isEmpty()) {
-        eprintln("Error: the members field contains at least one member module at ${tomlDir}")
+        eprintln(tr("Error: the members field contains at least one member module at ${tomlDir}",
+            "错误：${tomlDir} 中的 members 字段至少需要包含一个成员模块"))
         return false
     }
     let currentPath = getCanonicalPath(rootPath)
@@ -216,12 +220,14 @@ public func verifyMembers(rootPath: String, members: ArrayList<String>, buildMem
         }
         let realPath = getPath(rootPath, mem)
         if (!directoryExists(realPath)) {
-            eprintln("Error: the path '${mem}' of members field does not exist at ${tomlDir}")
+            eprintln(tr("Error: the path '${mem}' of members field does not exist at ${tomlDir}",
+                "错误：${tomlDir} 中 members 字段的路径 '${mem}' 不存在"))
             return false
         }
         let absoluteMemberPath = getCanonicalPath(realPath)
         if (checkWorkspaceDir && (absoluteMemberPath == currentPath || !checkParentDir(currentPath, absoluteMemberPath))) {
-            eprintln("Error: the member module '${realPath}' must be in a subdirectory of the workspace at ${tomlDir}")
+            eprintln(tr("Error: the member module '${realPath}' must be in a subdirectory of the workspace at ${tomlDir}",
+                "错误：成员模块 '${realPath}' 必须位于 ${tomlDir} 工作空间的子目录中"))
             return false
         }
         COMMON_INFO.members.add(absoluteMemberPath)
@@ -234,7 +240,8 @@ public func verifyMembers(rootPath: String, members: ArrayList<String>, buildMem
                 continue
             }
             if (checkParentDir(COMMON_INFO.members[k], COMMON_INFO.members[v])) {
-                eprintln("Error: member modules are not allowed to be nested at ${tomlDir}")
+                eprintln(tr("Error: member modules are not allowed to be nested at ${tomlDir}",
+                    "错误：${tomlDir} 中的成员模块不允许嵌套"))
                 eprintln("    ${COMMON_INFO.members[k]}")
                 eprintln("    ${COMMON_INFO.members[v]}")
                 return false
@@ -251,8 +258,9 @@ public func verifyMembers(rootPath: String, members: ArrayList<String>, buildMem
 
     for (mem in COMMON_INFO.testMembers) {
         if (!COMMON_INFO.buildMembers.contains(mem)) {
-            eprintln("Error: the member module '${mem}' of the test-members field " +
-                "must appear in the build-members field")
+            eprintln(tr("Error: the member module '${mem}' of the test-members field " +
+                "must appear in the build-members field",
+                "错误：test-members 字段中的成员模块 '${mem}' 必须出现在 build-members 字段中"))
             return false
         }
     }
@@ -271,13 +279,15 @@ public func verifyBuildMembers(rootPath: String, buildMembers: ArrayList<String>
         for (mem in buildMembers) {
             let memberPath = getPath(rootPath, mem)
             if (!directoryExists(memberPath)) {
-                eprintln("Error: the path '${mem}' of build-members field does not exist at ${tomlDir}")
+                eprintln(tr("Error: the path '${mem}' of build-members field does not exist at ${tomlDir}",
+                    "错误：${tomlDir} 中 build-members 字段的路径 '${mem}' 不存在"))
                 return false
             }
             let absolutePath = getCanonicalPath(memberPath)
             if (!COMMON_INFO.members.contains(absolutePath)) {
-                eprintln("Error: the member module '${mem}' of the build-members field " +
-                    "must appear in the members field")
+                eprintln(tr("Error: the member module '${mem}' of the build-members field " +
+                    "must appear in the members field",
+                    "错误：build-members 字段中的成员模块 '${mem}' 必须出现在 members 字段中"))
                 return false
             }
             COMMON_INFO.buildMembers.add(absolutePath)
@@ -293,13 +303,15 @@ public func verifyTestMembers(rootPath: String, testMembers: ArrayList<String>, 
         for (mem in testMembers) {
             let memberPath = getPath(rootPath, mem)
             if (!directoryExists(memberPath)) {
-                eprintln("Error: the path '${mem}' of test-members field does not exist at ${tomlDir}")
+                eprintln(tr("Error: the path '${mem}' of test-members field does not exist at ${tomlDir}",
+                    "错误：${tomlDir} 中 test-members 字段的路径 '${mem}' 不存在"))
                 return false
             }
             let absolutePath = getCanonicalPath(memberPath)
             if (!COMMON_INFO.members.contains(absolutePath)) {
-                eprintln("Error: the member module '${mem}' of the test-members field " +
-                    "must appear in the members field")
+                eprintln(tr("Error: the member module '${mem}' of the test-members field " +
+                    "must appear in the members field",
+                    "错误：test-members 字段中的成员模块 '${mem}' 必须出现在 members 字段中"))
                 return false
             }
             COMMON_INFO.testMembers.add(absolutePath)

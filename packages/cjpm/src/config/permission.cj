@@ -15,13 +15,15 @@ public func modifyFilePermission(filePath: String): Bool {
     try {
         let fileInfo: FileInfo = FileInfo(filePath)
         if (!fileInfo.setReadable(true) || !fileInfo.setWritable(true) || !fileInfo.setExecutable(false)) {
-            eprintln("Error: failed to change permission of file '${filePath}'")
+            eprintln(tr("Error: failed to change permission of file '${filePath}'",
+                "错误：修改文件 '${filePath}' 的权限失败"))
             return false
         }
         return true
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: failed to change permission of file '${filePath}'")
+        eprintln(tr("Error: failed to change permission of file '${filePath}'",
+            "错误：修改文件 '${filePath}' 的权限失败"))
         return false
     }
 }

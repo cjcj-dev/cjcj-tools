@@ -8,6 +8,7 @@ package cjpm
 
 import std.env.*
 import cjpm.command.*
+import cjpm.config.extractLocaleOption
 import cjpm.implement.finishCommandLocks
 import cjpm.util.CliFailError
 
@@ -16,7 +17,8 @@ func getCommandArgs(): Array<String> {
 }
 
 main(): Int64 {
-    let args = getCommandArgs()
+    // The language must be known before help and command line errors are printed.
+    let args = extractLocaleOption(getCommandArgs()) ?? return 1
 
     let factory = CommandFactory()
     let cmdHandler = factory.createCommandHandler(args)

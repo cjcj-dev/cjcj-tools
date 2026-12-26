@@ -22,7 +22,22 @@ Arguments:
 
 Available option:
   -h, --help                help for uninstall
+  --lang <auto|zh|en>       language of cjpm messages (default: auto)
   --root <value>            specify path of uninstalled binary"""
+
+let UNINSTALL_USAGE_ZH: String = """
+卸载仓颉二进制。
+
+用法：
+  cjpm uninstall 名称 [选项]
+
+参数：
+  名称                      选择要卸载的二进制
+
+可用选项：
+  -h, --help                显示 uninstall 的帮助信息
+  --lang <auto|zh|en>       cjpm 消息的语言（默认：auto）
+  --root <value>            指定要卸载的二进制所在路径"""
 let UNINSTALL_LONG_OPTION: Array<String> = ["root="]
 
 class UninstallCommand <: Handle {
@@ -36,13 +51,14 @@ class UninstallCommand <: Handle {
     }
 
     public override func printHelp(): Unit {
-        println(UNINSTALL_USAGE)
+        println(tr(UNINSTALL_USAGE, UNINSTALL_USAGE_ZH))
         return
     }
 
     func handleUnparseArgs(unparseArgs: Array<String>): Bool {
         if (unparseArgs.size == 0) {
-            eprintln("Error: need at least one binary to uninstall, but receive 0")
+            eprintln(tr("Error: need at least one binary to uninstall, but receive 0",
+                "错误：至少需要指定一个要卸载的二进制，实际为 0 个"))
             return false
         }
 
@@ -55,7 +71,7 @@ class UninstallCommand <: Handle {
         let (rootPath, rootFlag) = getArgValue(argMap, "--root")
         if (rootFlag) {
             if (rootPath.isEmpty()) {
-                eprintln("Error: the '--root' option cannot be empty")
+                eprintln(tr("Error: the '--root' option cannot be empty", "错误：选项 '--root' 不能为空"))
                 return false
             }
             root = rootPath

@@ -12,8 +12,9 @@ import cjpm.config.*
 
 public func doTree(treeConfig: TreeConfig): Bool {
     if (!treeConfig.defaultPkg.isEmpty() && !treeConfig.invertPkg.isEmpty()) {
-        eprintln("Error: the '-p/--package' option and '--invert' option " +
-            "are not allowed to be specified at the same time")
+        eprintln(tr("Error: the '-p/--package' option and '--invert' option " +
+            "are not allowed to be specified at the same time",
+            "错误：不允许同时指定选项 '-p/--package' 和 '--invert'"))
         return false
     }
 
@@ -71,7 +72,8 @@ func startTree(treeConfig: TreeConfig): Bool {
 
     if (!treeConfig.defaultPkg.isEmpty()) {
         if (!packageOrder.contains(treeConfig.defaultPkg)) {
-            eprintln("Error: the package '${treeConfig.defaultPkg}' does not exist")
+            eprintln(tr("Error: the package '${treeConfig.defaultPkg}' does not exist",
+                "错误：包 '${treeConfig.defaultPkg}' 不存在"))
             return false
         }
         printDependencyTree(treeConfig, treeConfig.defaultPkg, 0)
@@ -81,7 +83,8 @@ func startTree(treeConfig: TreeConfig): Bool {
 
     if (!treeConfig.invertPkg.isEmpty()) {
         if (!packageOrder.contains(treeConfig.invertPkg)) {
-            eprintln("Error: the package '${treeConfig.invertPkg}' does not exist")
+            eprintln(tr("Error: the package '${treeConfig.invertPkg}' does not exist",
+                "错误：包 '${treeConfig.invertPkg}' 不存在"))
             return false
         }
         printInvertTree(treeConfig, treeConfig.invertPkg, 0)

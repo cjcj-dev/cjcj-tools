@@ -233,7 +233,8 @@ public class Depot {
             }
         } catch (e: CryptoException) {
             eprintln("Error: ${e.message}")
-            eprintln("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+            eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+                "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
             return (false, "failed to check sha256 check-sum due to missing OpenSSL")
         } catch (e: Exception) {
             return (false, "failed to check sha256 check-sum while downloading ${name}-${version} ${orgStr}, please try 'cjpm update'")
@@ -347,7 +348,7 @@ public class Depot {
                 }
             }
         } catch (e: Exception) {
-            eprintln("Warning: failed to parse response: ${e.message}")
+            eprintln(tr("Warning: failed to parse response: ${e.message}", "警告：解析响应失败：${e.message}"))
         }
         return respMsg
     }

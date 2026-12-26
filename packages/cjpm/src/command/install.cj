@@ -22,6 +22,7 @@ Arguments:
 
 Available option:
   -h, --help                help for install
+  --lang <auto|zh|en>       language of cjpm messages (default: auto)
   -V, --verbose             enable verbose
   -m, --member <value>      specify a member module of the workspace
   -g                        enable install debug version target
@@ -39,10 +40,40 @@ Available option:
   --list                    list all installed modules and their versions
   --skip-script             disable script 'build.cj'."""
 
+let INSTALL_USAGE_ZH: String = """
+安装仓颉二进制。
+
+用法：
+  cjpm install [选项] [名称-版本]
+
+参数：
+  名称-版本                 从仓颉仓库中选择指定名称和版本的模块，例如 aoo-1.0.0
+
+可用选项：
+  -h, --help                显示 install 的帮助信息
+  --lang <auto|zh|en>       cjpm 消息的语言（默认：auto）
+  -V, --verbose             启用详细输出
+  -m, --member <value>      指定工作空间的成员模块
+  -g                        安装调试版本的目标产物
+  --path <value>            指定源模块的路径，默认为当前路径
+  --root <value>            指定二进制的安装路径
+  --git <value>             指定要安装的 git 模块的 URL
+  --branch <value>          指定要安装的 git 模块的分支
+  --tag <value>             指定要安装的 git 模块的标签
+  --commit <value>          指定要安装的 git 模块的提交 ID
+  -j, --jobs <N>            构建过程中并行执行的任务数
+  --cfg                     启用自定义选项 'cfg'
+  --target-dir <value>      指定目标目录
+  --name <value>            指定要安装的产物名称，默认安装所有产物
+  --skip-build              不构建，直接安装目标目录中的二进制
+  --list                    列出所有已安装的模块及其版本
+  --skip-script             禁用脚本 'build.cj'。"""
+
 let SKIP_BUILD_WARNING = "Warning: cannot skip building while installing binary from Git or repository, " +
     "--skip-build will be ignored"
 let INSTALL_TYPE_CONFLICT = "Error: cjpm install can have at most one type of configuration " +
     "between name-version(from repository), --git(from git) and --path(local project)"
+let INSTALL_TYPE_CONFLICT_ZH = "错误：cjpm install 只能在名称-版本（来自仓库）、--git（来自 git）和 --path（本地项目）中选择一种配置"
 let INSTALL_SHORT_OPTION: String = "Vm:gj:"
 let INSTALL_LONG_OPTION: Array<String> = ["verbose", "member=", "path=", "root=", "git=", "branch=", "tag=",
     "commit=", "jobs=", "target-dir=", "skip-build", "list", "name=", "skip-script"]
@@ -58,13 +89,13 @@ class InstallCommand <: Handle {
     }
 
     public override func printHelp(): Unit {
-        println(INSTALL_USAGE)
+        println(tr(INSTALL_USAGE, INSTALL_USAGE_ZH))
         return
     }
 
     public override func printPass(): Unit {
         if (!this.installConfig.list) {
-            println("cjpm install success")
+            println(tr("cjpm install success", "cjpm install 成功"))
         }
     }
 
@@ -74,8 +105,9 @@ class InstallCommand <: Handle {
         }
 
         if (unparseArgs.contains("-j") || unparseArgs.contains("--jobs")) {
-            eprintln("Error: the '-j/--jobs' option requires a positive integer argument, " +
-                "its valid range is (0, 2147483647]")
+            eprintln(tr("Error: the '-j/--jobs' option requires a positive integer argument, " +
+                "its valid range is (0, 2147483647]",
+                "错误：选项 '-j/--jobs' 需要一个正整数参数，有效范围为 (0, 2147483647]"))
             return false
         }
 
@@ -83,7 +115,7 @@ class InstallCommand <: Handle {
             "--git", "--branch", "--tag", "--commit", "--name"]
         for (val in options) {
             if (unparseArgs.contains(val)) {
-                eprintln("Error: the '${val}' option needs a value")
+                eprintln(tr("Error: the '${val}' option needs a value", "错误：选项 '${val}' 需要一个值"))
                 return false
             }
         }
@@ -107,13 +139,13 @@ class InstallCommand <: Handle {
 
     func handleRoot(argMap: HashMap<String, String>, unparseArgs: Array<String>): Bool {
         if (unparseArgs.contains("--root")) {
-            eprintln("Error: the '--root' option needs a value")
+            eprintln(tr("Error: the '--root' option needs a value", "错误：选项 '--root' 需要一个值"))
             return false
         }
         let (rootPath, rootFlag) = getArgValue(argMap, "--root")
         if (rootFlag) {
             if (rootPath.isEmpty()) {
-                eprintln("Error: the '--root' option cannot be empty")
+                eprintln(tr("Error: the '--root' option cannot be empty", "错误：选项 '--root' 不能为空"))
                 return false
             }
             this.installConfig.root = rootPath
@@ -141,7 +173,8 @@ class InstallCommand <: Handle {
         }
 
         if (!gitFlag && (branchFlag || tagFlag || commitFlag)) {
-            eprintln("Warning: --branch, --tag and --commit will be ignored without --git")
+            eprintln(tr("Warning: --branch, --tag and --commit will be ignored without --git",
+                "警告：未指定 --git 时，--branch、--tag 和 --commit 将被忽略"))
         }
 
         handleSkipBuild(jobsFlag)
@@ -165,7 +198,7 @@ class InstallCommand <: Handle {
         match (this.installConfig.installType) {
             case InstallType.Default =>
                 if (pathFlag && gitFlag) {
-                    eprintln(INSTALL_TYPE_CONFLICT)
+                    eprintln(tr(INSTALL_TYPE_CONFLICT, INSTALL_TYPE_CONFLICT_ZH))
                     return false
                 }
                 if (gitFlag) {
@@ -175,7 +208,7 @@ class InstallCommand <: Handle {
                 }
             case InstallType.Repo =>
                 if (pathFlag || gitFlag) {
-                    eprintln(INSTALL_TYPE_CONFLICT)
+                    eprintln(tr(INSTALL_TYPE_CONFLICT, INSTALL_TYPE_CONFLICT_ZH))
                     return false
                 }
             case _ => ()
@@ -188,11 +221,13 @@ class InstallCommand <: Handle {
             match (this.installConfig.installType) {
                 case InstallType.Local =>
                     if (jobsFlag || !this.installConfig.customizedOption.isEmpty()) {
-                        eprintln("Warning: configuration of building will be ignored with --skip-build")
+                        eprintln(tr("Warning: configuration of building will be ignored with --skip-build",
+                            "警告：使用 --skip-build 时，构建配置将被忽略"))
                     }
                 case InstallType.Default => ()
                 case _ =>
-                    eprintln(SKIP_BUILD_WARNING)
+                    eprintln(tr(SKIP_BUILD_WARNING,
+                        "警告：从 Git 或仓库安装二进制时无法跳过构建，--skip-build 将被忽略"))
                     this.installConfig.skipBuild = false
             }
         }
@@ -239,11 +274,13 @@ class InstallCommand <: Handle {
                 }
             case InstallType.Git =>
                 if (targetDirFlag) {
-                    eprintln("Warning: --target-dir will be ignored with --git")
+                    eprintln(tr("Warning: --target-dir will be ignored with --git",
+                        "警告：使用 --git 时，--target-dir 将被忽略"))
                 }
             case InstallType.Repo =>
                 if (targetDirFlag) {
-                    eprintln("Warning: --target-dir will be ignored when installing central repository modules")
+                    eprintln(tr("Warning: --target-dir will be ignored when installing central repository modules",
+                        "警告：安装中心仓模块时，--target-dir 将被忽略"))
                 }
             case _ => ()
         }
@@ -259,9 +296,10 @@ func handleNameVersion(installConfig: InstallConfig, arg: String): Bool {
         return true
     }
     if (arg.contains("-")) {
-        eprintln("Error: repo argument ${arg} is wrong, the example is '${EXAMPLE_NAME_VERSION}'")
+        eprintln(tr("Error: repo argument ${arg} is wrong, the example is '${EXAMPLE_NAME_VERSION}'",
+            "错误：仓库参数 ${arg} 不正确，示例：'${EXAMPLE_NAME_VERSION}'"))
         return false
     }
-    eprintln("Error: unknown command '${arg}' for cjpm install")
+    eprintln(tr("Error: unknown command '${arg}' for cjpm install", "错误：cjpm install 不支持命令 '${arg}'"))
     return false
 }

@@ -44,12 +44,14 @@ public func doRun(runConfig: RunConfig): Bool {
     runConfig.filePath = Path(binPath).join(exeName).toString()
 
     if (!fileExists(runConfig.filePath)) {
-        eprintln("Error: can not find the '${runConfig.filePath}' file")
+        eprintln(tr("Error: can not find the '${runConfig.filePath}' file",
+            "错误：找不到文件 '${runConfig.filePath}'"))
         return false
     }
     runConfig.filePath = getCanonicalPath(runConfig.filePath)
     if (isWasmJsTarget(runConfig.target) && !fileExists(wasmJsAdapterPath(runConfig.filePath))) {
-        eprintln("Error: can not find the '${wasmJsAdapterPath(runConfig.filePath)}' file")
+        eprintln(tr("Error: can not find the '${wasmJsAdapterPath(runConfig.filePath)}' file",
+            "错误：找不到文件 '${wasmJsAdapterPath(runConfig.filePath)}'"))
         return false
     }
 
@@ -122,10 +124,12 @@ func startRun(runConfig: RunConfig): Bool {
     var exeTool = runConfig.filePath
     var args = ArrayList<String>()
     if (!runConfig.runArgs.isEmpty() && runConfig.newRunArgs.isEmpty()) {
-        println("Warning: option '--run-args' will be removed in the future, prefer to use '--' instead")
+        println(tr("Warning: option '--run-args' will be removed in the future, prefer to use '--' instead",
+            "警告：选项 '--run-args' 将在未来移除，建议改用 '--'"))
         args.add(all: extractOptionByString(runConfig.runArgs))
     } else if (!runConfig.runArgs.isEmpty() && !runConfig.newRunArgs.isEmpty()) {
-        println("Warning: option '--run-args' will be ignored while using '--' at the same time")
+        println(tr("Warning: option '--run-args' will be ignored while using '--' at the same time",
+            "警告：同时使用 '--' 时，选项 '--run-args' 将被忽略"))
         args.add(all: runConfig.newRunArgs)
     } else {
         args.add(all: runConfig.newRunArgs)

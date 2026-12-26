@@ -25,7 +25,22 @@ Available options:
   -g                     clean debug version in target directory
   --target-dir <value>   specify target directory
   -h, --help             help for clean
+  --lang <auto|zh|en>    language of cjpm messages (default: auto)
   --skip-script          disable script 'build.cj'."""
+
+    private let CLEAN_USAGE_ZH: String = """
+清理目标目录中的文件。
+不会清理当前模块的配置文件 "cjpm.toml" 和 "cjpm.lock"。
+
+用法：
+  cjpm clean [选项]
+
+可用选项：
+  -g                     清理目标目录中的调试版本
+  --target-dir <value>   指定目标目录
+  -h, --help             显示 clean 的帮助信息
+  --lang <auto|zh|en>    cjpm 消息的语言（默认：auto）
+  --skip-script          禁用脚本 'build.cj'。"""
 
     init(args: Array<String>) {
         this.cmdName = args[0]
@@ -35,7 +50,7 @@ Available options:
     }
 
     public override func printHelp(): Unit {
-        println(CLEAN_USAGE)
+        println(tr(CLEAN_USAGE, CLEAN_USAGE_ZH))
         return
     }
 
@@ -44,10 +59,12 @@ Available options:
 
         if (unparseArgs.size != 0) {
             if (unparseArgs.contains("--target-dir")) {
-                eprintln("Error: the '--target-dir' option needs a value")
+                eprintln(tr("Error: the '--target-dir' option needs a value",
+                    "错误：选项 '--target-dir' 需要一个值"))
                 return false
             }
-            eprintln("Error: unknown command '${unparseArgs[0]}' for cjpm clean")
+            eprintln(tr("Error: unknown command '${unparseArgs[0]}' for cjpm clean",
+                "错误：cjpm clean 不支持命令 '${unparseArgs[0]}'"))
             return false
         }
 

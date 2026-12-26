@@ -106,7 +106,7 @@ public func loadLockFile(rootPath: String): (Bool, ModuleLock) {
         res = ModuleLock.deserialize(DataModel.fromToml(to))
     } catch (e: Exception) {
         eprintln("Error: ${e.message}")
-        eprintln("Error: parse the '${LOCK_FILE_NAME}' file failed")
+        eprintln(tr("Error: parse the '${LOCK_FILE_NAME}' file failed", "错误：解析文件 '${LOCK_FILE_NAME}' 失败"))
         return (false, res)
     }
 
@@ -116,7 +116,8 @@ public func loadLockFile(rootPath: String): (Bool, ModuleLock) {
 public func creatLockFile(rootPath: String, lockFile: ModuleLock): Bool {
     var lockFilePath: String = Path(rootPath).join(LOCK_FILE_NAME).toString()
     if (directoryExists(lockFilePath)) {
-        eprintln("Error: failed to create '${LOCK_FILE_NAME}', because a directory with the same name already exists")
+        eprintln(tr("Error: failed to create '${LOCK_FILE_NAME}', because a directory with the same name already exists",
+            "错误：无法创建 '${LOCK_FILE_NAME}'，已存在同名目录"))
         return false
     }
 
@@ -135,7 +136,7 @@ public func creatLockFile(rootPath: String, lockFile: ModuleLock): Bool {
         }
     } catch (e: Exception) {
         eprintln("Error: ${e.message}")
-        eprintln("Error: generate the '${LOCK_FILE_NAME}' file failed")
+        eprintln(tr("Error: generate the '${LOCK_FILE_NAME}' file failed", "错误：生成文件 '${LOCK_FILE_NAME}' 失败"))
         return false
     }
 

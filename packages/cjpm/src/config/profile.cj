@@ -395,7 +395,8 @@ func verifyCustomizedOption(customizedOption: HashMap<String, String>, path: Str
         }
         let ownOptions = ["jobs", "coverage", "verbose", "incremental", "help", "lint", "mock", "bench"]
         if (ownOptions.contains(k)) {
-            eprintln("Error: '${k}' is an option used by cjpm, it does not allow to be used as a customized key")
+            eprintln(tr("Error: '${k}' is an option used by cjpm, it does not allow to be used as a customized key",
+                "错误：'${k}' 是 cjpm 使用的选项，不允许作为自定义键"))
             return false
         }
         if (!safeCheck(v, path)) {
@@ -412,9 +413,10 @@ public func verifyEnvConfig(envConfig: HashMap<String, EnvInfo>, cmd: String, co
             return false
         }
         if (let Unknown(_) <- envInfo.spliceType) {
-            eprintln("Error: splice type of environment variable '${envName}' in profile '${cmd}' " +
+            eprintln(tr("Error: splice type of environment variable '${envName}' in profile '${cmd}' " +
                 "in ${configFilePath} can be only '${SpliceType.ABSENT}', '${SpliceType.REPLACE}', " +
-                "'${SpliceType.PREPEND}' or '${SpliceType.APPEND}'")
+                "'${SpliceType.PREPEND}' or '${SpliceType.APPEND}'",
+                "错误：${configFilePath} 中 profile '${cmd}' 的环境变量 '${envName}' 的拼接方式只能是 '${SpliceType.ABSENT}'、'${SpliceType.REPLACE}'、'${SpliceType.PREPEND}' 或 '${SpliceType.APPEND}'"))
             return false
         }
     }
@@ -617,7 +619,7 @@ public func getCoreCompilerMemInfo(): Float64 {
     let (ok, outInfo, errInfo) = execWithOutput("tasklist", args)
 
     if (!ok) {
-        eprintln("Error: tasklist failed: ${errInfo}")
+        eprintln(tr("Error: tasklist failed: ${errInfo}", "错误：tasklist 执行失败：${errInfo}"))
         return 0.0
     }
 
@@ -683,12 +685,13 @@ public func getCoreCompilerMemInfo(): Float64 {
             } catch (e: Exception) {
                 // A short-lived compiler or linker may exit between enumeration and sampling.
                 if (!exists(entry.path)) { continue }
-                eprintln("Warning: failed to read /proc/${dirName}: ${e}")
+                eprintln(tr("Warning: failed to read /proc/${dirName}: ${e}",
+                    "警告：读取 /proc/${dirName} 失败：${e}"))
                 continue
             }
         }
     } catch (e: Exception) {
-        eprintln("Warning: failed to read /proc: ${e}")
+        eprintln(tr("Warning: failed to read /proc: ${e}", "警告：读取 /proc 失败：${e}"))
     }
 
     return Float64(totalRSSBytes) / K_BYTE / K_BYTE

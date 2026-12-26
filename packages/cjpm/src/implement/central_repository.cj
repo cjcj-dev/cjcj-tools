@@ -13,8 +13,9 @@ import stdx.net.tls.common.TlsException
 
 func processRepoDependencyModule(name: String, version: String, modulePath: String): (Bool, String) {
     if (version.isEmpty()) {
-        eprintln("Error: the version can't be empty which is listed in 'dependencies' field " +
-            "at ${Path(modulePath).join(CONFIG_FILE_NAME).toString()}")
+        eprintln(tr("Error: the version can't be empty which is listed in 'dependencies' field " +
+            "at ${Path(modulePath).join(CONFIG_FILE_NAME).toString()}",
+            "错误：${Path(modulePath).join(CONFIG_FILE_NAME).toString()} 的 'dependencies' 字段中列出的版本不能为空"))
         return (false, "")
     }
     let (result, output) = loadModuleFromRepo(name, version)
@@ -29,7 +30,8 @@ func processRepoDependencyModule(name: String, version: String, modulePath: Stri
 
 public func setRepoRoot(installConfig: InstallConfig, artifact: String): Bool {
     if (installConfig.verbose) {
-        println("cjpm install: installing ${artifact} from central repository")
+        println(tr("cjpm install: installing ${artifact} from central repository",
+            "cjpm install：正在从中心仓安装 ${artifact}"))
     }
     let params = artifact.split("-")
     let nameArr = params[0].split("::")
@@ -47,7 +49,8 @@ public func setRepoRoot(installConfig: InstallConfig, artifact: String): Bool {
                 .toString()
             if (directoryExists(installConfig.globalConfig.rootPath)) {
                 if (installConfig.verbose) {
-                    println("cjpm install skip downloading ${artifact}: local files exist")
+                    println(tr("cjpm install skip downloading ${artifact}: local files exist",
+                        "cjpm install：本地文件已存在，跳过下载 ${artifact}"))
                 }
                 installConfig.globalConfig.targetDir = getPath(installConfig.globalConfig.rootPath, TARGET)
                 return true
@@ -62,14 +65,16 @@ public func setRepoRoot(installConfig: InstallConfig, artifact: String): Bool {
         }
     } catch (e: CryptoException | TlsException) {
         eprintln("Error: ${e.message}")
-        eprintln("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+        eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+            "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
         return false
     } catch (e: Exception) {
         eprintln("Error: ${e.message}")
         if (e.message.contains("HttpEngine1#connect")) {
-            eprintln("Error: unable to connect to https server.") 
+            eprintln(tr("Error: unable to connect to https server.", "错误：无法连接到 https 服务器。"))
         } else {
-            eprintln("Error: load module failed with network connection error") 
+            eprintln(tr("Error: load module failed with network connection error",
+                "错误：网络连接错误，加载模块失败"))
         }
         return false
     }
@@ -119,12 +124,13 @@ func loadModuleFromRepo(fullName: String, version: String, depot: Depot): (Bool,
         return (true, dependencyPath)
     } catch (e: CryptoException | TlsException) {
         eprintln("Error: ${e.message}")
-        eprintln("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+        eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+            "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
         return (false, "catch exception while downloading ${name}-${version} from central repository")
     } catch (e: Exception) {
         eprintln("Error: ${e.message}")
         if (e.message.contains("HttpEngine1#connect")) {
-            eprintln("Error: unable to connect to https server.")
+            eprintln(tr("Error: unable to connect to https server.", "错误：无法连接到 https 服务器。"))
         }
         return (false, "catch exception while downloading ${name}-${version} from central repository")
     }

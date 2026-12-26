@@ -16,7 +16,8 @@ public func doUninstall(root: String, uninstallList: ArrayList<String>): Bool {
     if (let Some(val) <- loadInstallList(root)) {
         installedBinList = val
     } else {
-        eprintln("Error: The uninstall root path `${root}` does not exist or nothing is installed here")
+        eprintln(tr("Error: The uninstall root path `${root}` does not exist or nothing is installed here",
+            "错误：卸载根路径 `${root}` 不存在，或该路径下没有已安装的内容"))
         return res
     }
     var isSuccessedUninstall = false
@@ -24,7 +25,7 @@ public func doUninstall(root: String, uninstallList: ArrayList<String>): Bool {
         var uninstallRes = uninstallBinary(root, binName)
         res ||= uninstallRes
         if (!uninstallRes) {
-            eprintln("Error: failed to uninstall ${binName}")
+            eprintln(tr("Error: failed to uninstall ${binName}", "错误：卸载 ${binName} 失败"))
         } else {
             isSuccessedUninstall = true
         }
@@ -37,7 +38,7 @@ public func doUninstall(root: String, uninstallList: ArrayList<String>): Bool {
 
 func uninstallBinary(root: String, binName: String): Bool {
     if (!installedBinList.contains(binName)) {
-        eprintln("Error: ${binName} is not installed")
+        eprintln(tr("Error: ${binName} is not installed", "错误：${binName} 未安装"))
         return false
     }
     let binPath = Path(root).join(BIN).toString()
@@ -47,6 +48,6 @@ func uninstallBinary(root: String, binName: String): Bool {
         return false
     }
     installedBinList.remove(binName)
-    println("successfully uninstalled ${binName}")
+    println(tr("successfully uninstalled ${binName}", "已成功卸载 ${binName}"))
     return true
 }

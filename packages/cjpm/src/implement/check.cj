@@ -83,7 +83,7 @@ public func doCheck(memberModule: String, testCheck: Bool): Bool {
         return false
     }
     let res: String = String.join(dataModel.readyPkgs.toArray(), delimiter: " -> ")
-    println("The valid serial compilation order is:\n    ${res}")
+    println(tr("The valid serial compilation order is:\n    ${res}", "有效的串行编译顺序为：\n    ${res}"))
     return true
 }
 
@@ -119,7 +119,8 @@ func checkParentChildPkg(parentPkg: String, parentLevel: String, subPkg: String,
         (parentLevel == "internal" && subLevel != "internal")
 
     if (leverErr) {
-        eprintln("Error: the access level of child package can't be higher than that of parent package")
+        eprintln(tr("Error: the access level of child package can't be higher than that of parent package",
+            "错误：子包的访问级别不能高于父包"))
         eprintln("    parent package '${parentPkg}' access level: '${parentLevel}'")
         eprintln("    child package '${subPkg}' access level: '${subLevel}'")
         return false

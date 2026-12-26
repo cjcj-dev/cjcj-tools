@@ -36,7 +36,7 @@ func getArgList(cmdName: String, args: Array<String>): (Bool, ScriptArgs) {
 
     let (argMap, unparseArgs) = getParseOption(args, shortOption, longOption.toArray())
     if (unparseArgs.contains("--target")) {
-        eprintln("Error: the '--target' option needs a value")
+        eprintln(tr("Error: the '--target' option needs a value", "错误：选项 '--target' 需要一个值"))
         return (false, ScriptArgs(false, false, false, false))
     }
 
@@ -97,7 +97,8 @@ public func postCommandScript(): Bool {
         }
         return true
     } catch (e: Exception) {
-        eprintln("${e.message}\nError: failed to restore build.cj, please check permission")
+        eprintln(tr("${e.message}\nError: failed to restore build.cj, please check permission",
+            "${e.message}\n错误：无法恢复 build.cj，请检查权限"))
         return false
     }
 }

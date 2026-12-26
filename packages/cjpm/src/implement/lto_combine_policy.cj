@@ -57,16 +57,19 @@ func checkProjectCombineAtDepResolve(globalConfig: GlobalConfig, tomlInfo: TomlI
         return true
     }
     if (tomlInfo.profile.build.combined.isEmpty()) {
-        eprintln("Error: field ${combineAllDepsField(globalConfig.rootName)} " +
-            "is invalid when field 'profile.build.combined' is empty")
+        eprintln(tr("Error: field ${combineAllDepsField(globalConfig.rootName)} " +
+            "is invalid when field 'profile.build.combined' is empty",
+            "错误：'profile.build.combined' 字段为空时，字段 ${combineAllDepsField(globalConfig.rootName)} 无效"))
         return false
     }
     if (globalConfig.isForScript) {
-        println("Warning: module '${tomlInfo.pkg.name}' will not be compiled as " +
-            "combine-all-deps module when depended by build.cj")
+        println(tr("Warning: module '${tomlInfo.pkg.name}' will not be compiled as " +
+            "combine-all-deps module when depended by build.cj",
+            "警告：模块 '${tomlInfo.pkg.name}' 被 build.cj 依赖时不会编译为 combine-all-deps 模块"))
     } else if (globalConfig.isTest) {
-        println("Warning: module '${tomlInfo.pkg.name}' will not be compiled as " +
-            "combine-all-deps module for test")
+        println(tr("Warning: module '${tomlInfo.pkg.name}' will not be compiled as " +
+            "combine-all-deps module for test",
+            "警告：测试时模块 '${tomlInfo.pkg.name}' 不会编译为 combine-all-deps 模块"))
     } else {
         globalConfig.isProjectCombine = true
     }
@@ -78,13 +81,15 @@ func configureLtoAndCombineBuild(buildConfig: BuildConfig, tomlInfo: TomlInfo): 
     let rootName = buildConfig.globalConfig.rootName
     if (buildConfig.globalConfig.isProjectCombine &&
         buildConfig.packageList.isMacro(rootName)) {
-        eprintln("Error: field ${combineAllDepsField(rootName)} " +
-            "is not support for macro root package '${rootName}'")
+        eprintln(tr("Error: field ${combineAllDepsField(rootName)} " +
+            "is not support for macro root package '${rootName}'",
+            "错误：宏根包 '${rootName}' 不支持字段 ${combineAllDepsField(rootName)}"))
         return false
     }
 
     if (!isLtoConfiguredInToml(tomlInfo) && tomlInfo.profile.build.lto.keepPkgVisibility.isSome()) {
-        eprintln("Error: field 'keep-pkg-visibility' of '[profile.build.lto]' is not supported when lto is disabled")
+        eprintln(tr("Error: field 'keep-pkg-visibility' of '[profile.build.lto]' is not supported when lto is disabled",
+            "错误：未启用 LTO 时，不支持 '[profile.build.lto]' 的 'keep-pkg-visibility' 字段"))
         return false
     }
 
@@ -95,12 +100,14 @@ func configureLtoAndCombineBuild(buildConfig: BuildConfig, tomlInfo: TomlInfo): 
         }
         buildConfig.isLto = supportLtoForCurrentTarget()
         if (!buildConfig.isLto) {
-            println("Warning: configuration failed, field 'profile.build.lto' " +
-                "settings only support compilation for ${LTO_SUPPORTED_PLATFORMS}")
+            println(tr("Warning: configuration failed, field 'profile.build.lto' " +
+                "settings only support compilation for ${LTO_SUPPORTED_PLATFORMS}",
+                "警告：配置失败，'profile.build.lto' 字段的设置仅支持以下平台的编译：${LTO_SUPPORTED_PLATFORMS}"))
         }
         if (!tomlInfo.profile.build.ltoValue.isEmpty()) {
-            println("Warning: The string-type 'lto' under 'profile.build' will be deprecated. " +
-                "Please use the struct-type 'lto' to enable LTO functionality. For details, refer to the user guide.")
+            println(tr("Warning: The string-type 'lto' under 'profile.build' will be deprecated. " +
+                "Please use the struct-type 'lto' to enable LTO functionality. For details, refer to the user guide.",
+                "警告：'profile.build' 下字符串类型的 'lto' 即将废弃，请使用结构体类型的 'lto' 启用 LTO 功能。详情请参阅用户指南。"))
         }
         buildConfig.ltoValue = resolveLtoLevelFromToml(tomlInfo)
         buildConfig.keepPkgVisibility = tomlInfo.profile.build.lto.keepPkgVisibility
@@ -115,12 +122,14 @@ func configureLtoAndCombineBuild(buildConfig: BuildConfig, tomlInfo: TomlInfo): 
 
     if (supportLtoForCurrentTarget() && buildConfig.globalConfig.isProjectCombine &&
         buildConfig.ltoValue.isEmpty()) {
-        eprintln("Error: field ${combineAllDepsField(rootName)} " +
-            "is invalid when field 'profile.build.lto' is empty")
+        eprintln(tr("Error: field ${combineAllDepsField(rootName)} " +
+            "is invalid when field 'profile.build.lto' is empty",
+            "错误：'profile.build.lto' 字段为空时，字段 ${combineAllDepsField(rootName)} 无效"))
         return false
     } else if (!supportLtoForCurrentTarget() && buildConfig.globalConfig.isProjectCombine) {
-        eprintln("Error: field ${combineAllDepsField(rootName)} " +
-            "only supports compilation to ${LTO_SUPPORTED_PLATFORMS}")
+        eprintln(tr("Error: field ${combineAllDepsField(rootName)} " +
+            "only supports compilation to ${LTO_SUPPORTED_PLATFORMS}",
+            "错误：字段 ${combineAllDepsField(rootName)} 仅支持编译到 ${LTO_SUPPORTED_PLATFORMS}"))
         return false
     }
 
@@ -140,8 +149,9 @@ func validateProjectCombineRootDependency(buildConfig: BuildConfig, depPkgName: 
     }
     let rootName = buildConfig.globalConfig.rootName
     if (depRequires.contains(rootName)) {
-        eprintln("Error: root package '${rootName}' is depended by package ${depPkgName}, " +
-            "it cannot be depended by any package when field 'combine-all-deps = true' is valid")
+        eprintln(tr("Error: root package '${rootName}' is depended by package ${depPkgName}, " +
+            "it cannot be depended by any package when field 'combine-all-deps = true' is valid",
+            "错误：根包 '${rootName}' 被包 ${depPkgName} 依赖；'combine-all-deps = true' 生效时，根包不能被任何包依赖"))
         return false
     }
     true
@@ -154,13 +164,15 @@ func validateIosLtoCombineRootOutputType(superPkgName: String, outputType: Outpu
         return true
     }
     if (isProjectCombine) {
-        eprintln("Error: output-type of combined root package '${superPkgName}' in " +
+        eprintln(tr("Error: output-type of combined root package '${superPkgName}' in " +
             "${configFilePath} is not 'static' for iOS " +
-            "when field 'combine-all-deps = true' is valid")
+            "when field 'combine-all-deps = true' is valid",
+            "错误：'combine-all-deps = true' 生效时，${configFilePath} 中合并根包 '${superPkgName}' 的 output-type 在 iOS 上必须为 'static'"))
     } else {
-        eprintln("Error: output-type of combined root package '${superPkgName}' in " +
+        eprintln(tr("Error: output-type of combined root package '${superPkgName}' in " +
             "${configFilePath} is not 'static' for iOS " +
-            "when field 'profile.build.combined' is valid with LTO enabled")
+            "when field 'profile.build.combined' is valid with LTO enabled",
+            "错误：启用 LTO 且 'profile.build.combined' 生效时，${configFilePath} 中合并根包 '${superPkgName}' 的 output-type 在 iOS 上必须为 'static'"))
     }
     false
 }
@@ -171,24 +183,28 @@ func validateIosProjectCombineRootOutputType(superPkgName: String, outputType: O
 }
 
 func validateCombinedRootHasSource(superPkgName: String): Bool {
-    eprintln("Error: field 'profile.build.combined' is not supported for root package '${superPkgName}' " +
-        "which contain no source code for compilation")
+    eprintln(tr("Error: field 'profile.build.combined' is not supported for root package '${superPkgName}' " +
+        "which contain no source code for compilation",
+        "错误：根包 '${superPkgName}' 没有可编译的源码，不支持 'profile.build.combined' 字段"))
     false
 }
 
 func warnCombinedMacroRoot(superPkgName: String): Unit {
-    println("Warning: field 'profile.build.combined' is not supported for macro root package '${superPkgName}'")
+    println(tr("Warning: field 'profile.build.combined' is not supported for macro root package '${superPkgName}'",
+        "警告：宏根包 '${superPkgName}' 不支持 'profile.build.combined' 字段"))
 }
 
 func warnCombinedPlatformUnsupported(superPkgName: String): Unit {
-    println("Warning: field 'profile.build.combined' only supports '${MODULE_COMBINE_SUPPORTED_PLATFORMS}', " +
-        "so output targeted for module '${superPkgName}' will not be combined")
+    println(tr("Warning: field 'profile.build.combined' only supports '${MODULE_COMBINE_SUPPORTED_PLATFORMS}', " +
+        "so output targeted for module '${superPkgName}' will not be combined",
+        "警告：'profile.build.combined' 字段仅支持 '${MODULE_COMBINE_SUPPORTED_PLATFORMS}'，模块 '${superPkgName}' 的输出不会合并"))
 }
 
 func warnCombinedRootOutputTypeNotDynamic(superPkgName: String, configFilePath: String): Unit {
-    println("Warning: output-type of combined root package '${superPkgName}' in " +
+    println(tr("Warning: output-type of combined root package '${superPkgName}' in " +
         "${configFilePath} is not 'dynamic', " +
-        "final output will be dynamic library")
+        "final output will be dynamic library",
+        "警告：${configFilePath} 中合并根包 '${superPkgName}' 的 output-type 不是 'dynamic'，最终输出将为动态库"))
 }
 
 func isValidCombinedEntry(dm: DepModel, pkgName: String): Bool {
@@ -207,12 +223,14 @@ func isValidCombinedEntry(dm: DepModel, pkgName: String): Bool {
 
 func reportInvalidCombinedEntry(dm: DepModel, pkgName: String): Unit {
     if (!dm.packageDepMap.contains(pkgName)) {
-        eprintln("Error: field 'profile.build.combined' is not supported for root package '${pkgName}' " +
-            "which contain no source code for compilation")
+        eprintln(tr("Error: field 'profile.build.combined' is not supported for root package '${pkgName}' " +
+            "which contain no source code for compilation",
+            "错误：根包 '${pkgName}' 没有可编译的源码，不支持 'profile.build.combined' 字段"))
         return
     }
     if (dm.packageDepMap[pkgName].isMacroPackage) {
-        eprintln("Error: field 'profile.build.combined' is not supported for macro root package '${pkgName}'")
+        eprintln(tr("Error: field 'profile.build.combined' is not supported for macro root package '${pkgName}'",
+            "错误：宏根包 '${pkgName}' 不支持 'profile.build.combined' 字段"))
         return
     }
     let hasLto = isBuildLtoConfigured(dm)
@@ -221,8 +239,9 @@ func reportInvalidCombinedEntry(dm: DepModel, pkgName: String): Unit {
         return
     }
     if (!supportModuleCombineForCurrentTarget(hasLto)) {
-        eprintln("Error: field 'profile.build.combined' only supports '${MODULE_COMBINE_SUPPORTED_PLATFORMS}', " +
-            "so output targeted for module '${pkgName}' cannot be combined")
+        eprintln(tr("Error: field 'profile.build.combined' only supports '${MODULE_COMBINE_SUPPORTED_PLATFORMS}', " +
+            "so output targeted for module '${pkgName}' cannot be combined",
+            "错误：'profile.build.combined' 字段仅支持 '${MODULE_COMBINE_SUPPORTED_PLATFORMS}'，模块 '${pkgName}' 的输出无法合并"))
         return
     }
 }

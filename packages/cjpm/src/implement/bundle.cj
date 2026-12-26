@@ -98,19 +98,21 @@ public func doBundle(bundleConfig: BundleConfig): Bool {
  */
 func verifyBundleToml(tomlInfo: TomlInfo): Bool {
     if (tomlInfo.isWorkSpaceConfig) {
-        eprintln("Error: cannot bundle a workspace")
+        eprintln(tr("Error: cannot bundle a workspace", "错误：无法打包工作空间"))
         return false
     }
 
     // check readme
     if (!verifyReadme()) {
-        eprintln("Error: a valid artifact should contain a README.md or README_zh.md in root directory")
+        eprintln(tr("Error: a valid artifact should contain a README.md or README_zh.md in root directory",
+            "错误：有效的制品应在根目录包含 README.md 或 README_zh.md"))
         return false
     }
 
     // check description
     if (tomlInfo.pkg.description.isEmpty()) {
-        println("Error: a valid artifact should have a description in field 'package.description'")
+        println(tr("Error: a valid artifact should have a description in field 'package.description'",
+            "错误：有效的制品应在 'package.description' 字段中提供描述"))
         return false
     }
 
@@ -134,7 +136,7 @@ func checkBuildTest(bundleConfig: BundleConfig, tomlInfo: TomlInfo): Bool {
         let testConfig = TestConfig()
         testConfig.isVerbose = bundleConfig.isVerbose
         if (!doTest(Array<String>(), testConfig)) {
-            eprintln("Error: running 'cjpm test' failed")
+            eprintln(tr("Error: running 'cjpm test' failed", "错误：运行 'cjpm test' 失败"))
             return false
         }
     }
@@ -146,7 +148,7 @@ func checkBuildTest(bundleConfig: BundleConfig, tomlInfo: TomlInfo): Bool {
         buildConfig.isIncremental = true
         buildConfig.globalConfig.isPureBuild = true
         if (!doBuild(buildConfig)) {
-            eprintln("Error: running 'cjpm build -i' failed")
+            eprintln(tr("Error: running 'cjpm build -i' failed", "错误：运行 'cjpm build -i' 失败"))
             return false
         }
     }
@@ -179,7 +181,7 @@ func makeTarball(bundleConfig: BundleConfig, tomlInfo: TomlInfo, metaData: MetaD
         File.writeTo(Path(bundleConfig.targetDir).join(META_DATA_FILE), metaDataJson.toArray())
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: failed to make ${META_DATA_FILE}")
+        eprintln(tr("Error: failed to make ${META_DATA_FILE}", "错误：生成 ${META_DATA_FILE} 失败"))
         return false
     }
 
@@ -212,7 +214,7 @@ func compressCjp(bundleConfig: BundleConfig, tomlInfo: TomlInfo, metaData: MetaD
         )
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: failed to make tarball for current module")
+        eprintln(tr("Error: failed to make tarball for current module", "错误：为当前模块生成压缩包失败"))
         return false
     } finally {
         deleteDirectory(targetCopyDir)
@@ -226,7 +228,8 @@ func compressCjp(bundleConfig: BundleConfig, tomlInfo: TomlInfo, metaData: MetaD
         }
     } catch (e: CryptoException) { 
         eprintln("Error: ${e.message}")
-        eprintln("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+        eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+            "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
         return false
     } catch (e: Exception) {
         eprintln("Error: ${e.message}")
@@ -498,14 +501,15 @@ func uncompressCjp(org: String, name: String, version: String, buffer: Array<UIn
             return (false, "${finalDirName} load failed with incorrect content in cjp package")
         }
         if ((dirList.size > 1) || getFileList(repositoryTempPath).size > 1) {
-            eprint("Warning: extra contents will be ignored in package '${finalDirName}'")
+            eprint(tr("Warning: extra contents will be ignored in package '${finalDirName}'",
+                "警告：包 '${finalDirName}' 中的多余内容将被忽略"))
             if (!org.isEmpty()) {
                 eprint(" from org '${org}'")
             }
             eprintln(", please report to cangjie team")
         }
 
-        return (true, "${finalDirName} load success")
+        return (true, tr("${finalDirName} load success", "${finalDirName} 加载成功"))
     } catch (e: Exception) {
         eprintln(e.message)
         return (false, "${finalDirName} load failed with error while uncompressing and saving repository cache")

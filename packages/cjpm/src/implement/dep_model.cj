@@ -270,7 +270,7 @@ class DepModel {
         rootTomlDocument!: ?ModuleTomlDocument = None): BuildCheckResult {
         // Check the path exists.
         if (!directoryExists(path)) {
-            eprintln("Error: the path '${path}' does not exist")
+            eprintln(tr("Error: the path '${path}' does not exist", "错误：路径 '${path}' 不存在"))
             return FAILED_BUILD_CHECK_RESULT
         }
 
@@ -292,7 +292,8 @@ class DepModel {
                 if (let Some(version) <- replaceModule.version) {
                     let versionReq = RequireVersion(name, version)
                     if (!versionReq.isSingleVersion()) {
-                        eprintln("Error: dependencies in 'replace' from central repository should be a single version, not a version range")
+                        eprintln(tr("Error: dependencies in 'replace' from central repository should be a single version, not a version range",
+                            "错误：'replace' 中的中心仓依赖应为单个版本，不能是版本范围"))
                         return FAILED_BUILD_CHECK_RESULT
                     }
                 }
@@ -305,8 +306,9 @@ class DepModel {
 
         if (!tomlInfo.profile.build.combined.isEmpty() && !this.globalConfig.isProjectCombine) {
             if (this.globalConfig.isForScript) {
-                println("Warning: module '${tomlInfo.pkg.name}' will not be compiled as " +
-                    "combined module when depended by build.cj")
+                println(tr("Warning: module '${tomlInfo.pkg.name}' will not be compiled as " +
+                    "combined module when depended by build.cj",
+                    "警告：模块 '${tomlInfo.pkg.name}' 被 build.cj 依赖时不会编译为合并模块"))
             } else if (!COMMON_INFO.inWorkspace && (this.globalConfig.rootName == tomlInfo.pkg.name)) {
                 this.rootConfiguredCombined = true
             } else if (COMMON_INFO.inWorkspace &&
@@ -324,7 +326,8 @@ class DepModel {
             }
             // verify that `requires` block that added this module is compatible with its medatada
             if (preName != tomlInfo.pkg.name) {
-                eprintln("Error: the require name '${preName}' is different to name '${tomlInfo.pkg.name}'")
+                eprintln(tr("Error: the require name '${preName}' is different to name '${tomlInfo.pkg.name}'",
+                    "错误：依赖名 '${preName}' 与模块名 '${tomlInfo.pkg.name}' 不一致"))
                 eprintln("  - ${Path(getCanonicalPath(prePath)).join(CONFIG_FILE_NAME).toString()}")
                 eprintln("  - ${Path(curModulePath).join(CONFIG_FILE_NAME).toString()}")
                 return FAILED_BUILD_CHECK_RESULT
@@ -335,8 +338,9 @@ class DepModel {
             if (this.depAnalysisEngine.finalDepMap.contains(tomlInfo.pkg.name)) {
                 let (isAlternative, errInfo) = this.depAnalysisEngine.finalDepMap[tomlInfo.pkg.name].sourceInfo.isAlternative(curDepInfo)
                 if (!errInfo.isEmpty()) {
-                    eprintln("Error: modules with name '${tomlInfo.pkg.name}' in dependency tree are conflicted. " +
-                        "If existing dependency was updated in cjpm.toml then do `cjpm update`")
+                    eprintln(tr("Error: modules with name '${tomlInfo.pkg.name}' in dependency tree are conflicted. " +
+                        "If existing dependency was updated in cjpm.toml then do `cjpm update`",
+                        "错误：依赖树中名为 '${tomlInfo.pkg.name}' 的模块存在冲突。如果在 cjpm.toml 中更新过已有依赖，请执行 `cjpm update`"))
                     eprintln(errInfo)
                     return FAILED_BUILD_CHECK_RESULT
                 }
@@ -358,12 +362,14 @@ class DepModel {
         let finalVersion = finalDep.sourceInfo.version ?? return false
         if (let Some(locked) <- this.depAnalysisEngine.lockRepoDepMap.get(finalDep.name) &&
             locked.source.isNone() && locked.version != Some(finalVersion)) {
-            eprintln("Warning: locked version '${locked.version.getOrThrow()}' of module '${finalDep.name}' " +
-                "caused conflictions during dependency-analysis, use version '${finalVersion}' instead")
+            eprintln(tr("Warning: locked version '${locked.version.getOrThrow()}' of module '${finalDep.name}' " +
+                "caused conflictions during dependency-analysis, use version '${finalVersion}' instead",
+                "警告：模块 '${finalDep.name}' 的锁定版本 '${locked.version.getOrThrow()}' 在依赖分析时产生冲突，改用版本 '${finalVersion}'"))
         }
         let tomlInfo = loadModuleFile(finalDep.sourcePath) ?? return false
         if (tomlInfo.isWorkSpaceConfig) { // always not
-            eprintln("Error: dependency '${finalDep.name}' from central repository cannot be a workspace")
+            eprintln(tr("Error: dependency '${finalDep.name}' from central repository cannot be a workspace",
+                "错误：中心仓依赖 '${finalDep.name}' 不能是工作空间"))
             return false
         }
         if (!tomlInfo.pkg.organization.isEmpty()) {
@@ -383,8 +389,9 @@ class DepModel {
         // only script-deps get a warning to match depCheck behavior.
         if (this.globalConfig.isForScript && !tomlInfo.profile.build.combined.isEmpty() &&
             !this.globalConfig.isProjectCombine) {
-            println("Warning: module '${tomlInfo.pkg.name}' will not be compiled as " +
-                "combined module when depended by build.cj")
+            println(tr("Warning: module '${tomlInfo.pkg.name}' will not be compiled as " +
+                "combined module when depended by build.cj",
+                "警告：模块 '${tomlInfo.pkg.name}' 被 build.cj 依赖时不会编译为合并模块"))
         }
 
         finalDep.tomlInfo = tomlInfo
@@ -410,7 +417,8 @@ class DepModel {
             if (tomlInfo.isWorkSpaceConfig) {
                 let memPath = searchModuleFromWorkspace(tomlInfo, preName, curModulePath)
                 if (memPath.isEmpty()) {
-                    eprintln("Error: the member module '${preName}' does not exist in the workspace of '${path}'")
+                    eprintln(tr("Error: the member module '${preName}' does not exist in the workspace of '${path}'",
+                        "错误：'${path}' 工作空间中不存在成员模块 '${preName}'"))
                     return Option.None
                 }
                 tomlInfo = loadModuleFile(memPath) ?? return Option.None
@@ -419,8 +427,9 @@ class DepModel {
             }
         } else {
             if (this.globalConfig.isInstall && tomlInfo.isPkgConfig && tomlInfo.pkg.outputType != Exe) {
-                eprintln("Error: output-type in ${Path(path).join(CONFIG_FILE_NAME).toString()} " +
-                    "must be '${Exe}' for cjpm install")
+                eprintln(tr("Error: output-type in ${Path(path).join(CONFIG_FILE_NAME).toString()} " +
+                    "must be '${Exe}' for cjpm install",
+                    "错误：执行 cjpm install 时，${Path(path).join(CONFIG_FILE_NAME).toString()} 中的 output-type 必须为 '${Exe}'"))
                 return Option.None
             }
             if (tomlInfo.pkg.organization.isEmpty()) {
@@ -567,8 +576,9 @@ class DepModel {
             }
             for ((fullName, v) in commonMap) {
                 if (pkgMap.contains(fullName)) {
-                    eprintln("Warning: the package '${fullName}' is imported multiple times, " +
-                        "the path '${pkgMap[fullName].libPath}' is chosen")
+                    eprintln(tr("Warning: the package '${fullName}' is imported multiple times, " +
+                        "the path '${pkgMap[fullName].libPath}' is chosen",
+                        "警告：包 '${fullName}' 被多次导入，已选择路径 '${pkgMap[fullName].libPath}'"))
                 } else {
                     pkgMap[fullName] = v
                 }
@@ -726,8 +736,9 @@ class DepModel {
         pkgInfo.stdRequires = cjoInfo.stdDependencies
         synchronized(this.packageMtx) {
             if (pkgMap.contains(cjoInfo.packageName)) {
-                eprintln("Warning: the package '${cjoInfo.packageName}' is imported multiple times, " +
-                    "the path '${pkgMap[cjoInfo.packageName].libPath}' is chosen")
+                eprintln(tr("Warning: the package '${cjoInfo.packageName}' is imported multiple times, " +
+                    "the path '${pkgMap[cjoInfo.packageName].libPath}' is chosen",
+                    "警告：包 '${cjoInfo.packageName}' 被多次导入，已选择路径 '${pkgMap[cjoInfo.packageName].libPath}'"))
             } else {
                 pkgMap[cjoInfo.packageName] = pkgInfo
             }
@@ -753,7 +764,8 @@ class DepModel {
         var (scanFlag, outInfo, errInfo) = execWithOutput(COMPILE_TOOL, arguments)
         if (!scanFlag) {
             eprintln(errInfo)
-            eprintln("Error: failed to obtain package import information of '${cjoPath}'")
+            eprintln(tr("Error: failed to obtain package import information of '${cjoPath}'",
+                "错误：获取 '${cjoPath}' 的包导入信息失败"))
             return None
         }
 
@@ -761,7 +773,8 @@ class DepModel {
             RequiresPackages.deserialize(DataModel.fromJson(JsonValue.fromStr(outInfo)))
         } catch (e: Exception) {
             eprintln(e.toString())
-            eprintln("Error: failed to parse package import information of '${cjoPath}'")
+            eprintln(tr("Error: failed to parse package import information of '${cjoPath}'",
+                "错误：解析 '${cjoPath}' 的包导入信息失败"))
             println(outInfo)
             return None
         }
@@ -770,7 +783,8 @@ class DepModel {
         let rootPkgName: String = swapOrgName(getRootPkgName(p.packageName))
         let (_, rootPath) = makePackagePath(cjoPath)
         if (!Path(rootPath).normalize().toString().endsWith(Path(rootPkgName).normalize().toString())) {
-            eprintln("Error: the file '${cjoPath}' must be placed in the '${rootPkgName}' folder")
+            eprintln(tr("Error: the file '${cjoPath}' must be placed in the '${rootPkgName}' folder",
+                "错误：文件 '${cjoPath}' 必须放在 '${rootPkgName}' 目录中"))
             return None
         }
 
@@ -884,7 +898,7 @@ class DepModel {
 
         let target = getCompileTarget()
         let triple = Triple.fromString(target).getOrThrow { err =>
-            CliFailError("Error: invalid target '${target}': ${err}")
+            CliFailError(tr("Error: invalid target '${target}': ${err}", "错误：无效的目标平台 '${target}'：${err}"))
         }
         var changed = true
         while (changed) {
@@ -955,16 +969,18 @@ class DepModel {
         var checkFlag = true
         for ((fullName, v) in pkg.packageConfiguration) {
             if (!this.packageDepMap.contains(fullName)) {
-                eprintln("Error: can not find the package '${fullName}' which is listed " +
-                    "in 'package-configuration' field at ${getPath(pkg.path, CONFIG_FILE_NAME)}")
+                eprintln(tr("Error: can not find the package '${fullName}' which is listed " +
+                    "in 'package-configuration' field at ${getPath(pkg.path, CONFIG_FILE_NAME)}",
+                    "错误：找不到 ${getPath(pkg.path, CONFIG_FILE_NAME)} 的 'package-configuration' 字段中列出的包 '${fullName}'"))
                 checkFlag = false
                 continue
             }
 
             if(!v.outputType.isValid) {
                 if (let str <- v.outputType.toString() && !str.isEmpty()) {
-                    eprintln("Error: the output-type '${str}' is invalid which is listed" +
-                        " in 'package-configuration' field at ${getPath(pkg.path, CONFIG_FILE_NAME)}")
+                    eprintln(tr("Error: the output-type '${str}' is invalid which is listed" +
+                        " in 'package-configuration' field at ${getPath(pkg.path, CONFIG_FILE_NAME)}",
+                        "错误：${getPath(pkg.path, CONFIG_FILE_NAME)} 的 'package-configuration' 字段中列出的 output-type '${str}' 无效"))
                     checkFlag = false
                 }
             } else {
@@ -997,8 +1013,9 @@ class DepModel {
         }
         if (!allTargetMacros.isEmpty()) {
             if (allTargetMacros != "all") {
-                eprintln("Error: the 'target.${crossCompileTarget}.${COMPILE_TARGET_MACROS}' field " +
-                    "'${allTargetMacros}' in ${getPath(pkg.path, CONFIG_FILE_NAME)} is wrong, optional value is 'all'")
+                eprintln(tr("Error: the 'target.${crossCompileTarget}.${COMPILE_TARGET_MACROS}' field " +
+                    "'${allTargetMacros}' in ${getPath(pkg.path, CONFIG_FILE_NAME)} is wrong, optional value is 'all'",
+                    "错误：${getPath(pkg.path, CONFIG_FILE_NAME)} 中的 'target.${crossCompileTarget}.${COMPILE_TARGET_MACROS}' 字段 '${allTargetMacros}' 不正确，可选值为 'all'"))
                 return false
             }
             this.targetMacroMods.add(pkg.name)
@@ -1010,15 +1027,17 @@ class DepModel {
             var checkFlag = true
             for (fullName in someTargetMacros) {
                 if (!this.packageDepMap.contains(fullName)) {
-                    eprintln("Error: can not find the package '${fullName}' which is listed in " +
-                        "'${COMPILE_TARGET_MACROS}' field at ${getPath(pkg.path, CONFIG_FILE_NAME)}")
+                    eprintln(tr("Error: can not find the package '${fullName}' which is listed in " +
+                        "'${COMPILE_TARGET_MACROS}' field at ${getPath(pkg.path, CONFIG_FILE_NAME)}",
+                        "错误：找不到 ${getPath(pkg.path, CONFIG_FILE_NAME)} 的 '${COMPILE_TARGET_MACROS}' 字段中列出的包 '${fullName}'"))
                     checkFlag = false
                     continue
                 }
                 if (!this.packageDepMap[fullName].isMacroPackage) {
-                    eprintln("Error: the package '${fullName}' in " +
+                    eprintln(tr("Error: the package '${fullName}' in " +
                         "'target.${crossCompileTarget}.${COMPILE_TARGET_MACROS}' field in " +
-                        "${getPath(pkg.path, CONFIG_FILE_NAME)} is wrong, optional value must be a macro package name")
+                        "${getPath(pkg.path, CONFIG_FILE_NAME)} is wrong, optional value must be a macro package name",
+                        "错误：${getPath(pkg.path, CONFIG_FILE_NAME)} 的 'target.${crossCompileTarget}.${COMPILE_TARGET_MACROS}' 字段中的包 '${fullName}' 不正确，取值必须是宏包名"))
                     checkFlag = false
                     continue
                 }
@@ -1043,7 +1062,8 @@ class DepModel {
                     v.commitId = v.commitId ?? locked.commitId
                     v.outputType = v.outputType ?? locked.outputType
                 } else {
-                    eprintln("Error: locked dependency '${name}' changed; run 'cjpm update'")
+                    eprintln(tr("Error: locked dependency '${name}' changed; run 'cjpm update'",
+                        "错误：锁定的依赖 '${name}' 已变更，请运行 'cjpm update'"))
                     return FAILED_BUILD_CHECK_RESULT
                 }
             }
@@ -1083,8 +1103,9 @@ class DepModel {
                 let (isAlternative, errInfo) = current.isAlternative(v)
                 let isGitLocalDep = this.checkGitLocalDep(name, current, v)
                 if (!errInfo.isEmpty() && !isGitLocalDep) {
-                    eprintln("Error: modules with name '${name}' in dependency tree are conflicted. " +
-                        "If existing dependency was updated in cjpm.toml then do `cjpm update`")
+                    eprintln(tr("Error: modules with name '${name}' in dependency tree are conflicted. " +
+                        "If existing dependency was updated in cjpm.toml then do `cjpm update`",
+                        "错误：依赖树中名为 '${name}' 的模块存在冲突。如果在 cjpm.toml 中更新过已有依赖，请执行 `cjpm update`"))
                     eprintln(errInfo)
                     buildCheckFlag = false
                     continue
@@ -1119,7 +1140,8 @@ class DepModel {
             // Recursive.
             let (checkSuccessful, mockUsedInDependentPackage) = this.depCheck(depPath, name, prePath, depInfo)
             if (isOnlineDep && !this.globalConfig.gitStack.pop()) {
-                eprintln("Error: failed to analyse online dependencies")
+                eprintln(tr("Error: failed to analyse online dependencies",
+                    "错误：分析在线依赖失败"))
                 buildCheckFlag = false
                 continue
             }
@@ -1212,7 +1234,8 @@ class DepModel {
         }
         if (!appendPkgInfo(pkgInfo)) {
             synchronized(this.errPrintMtx) {
-                eprintln("Error: different package with same name '${pkgInfo.fullName}' is not supported")
+                eprintln(tr("Error: different package with same name '${pkgInfo.fullName}' is not supported",
+                    "错误：不支持同名的不同包 '${pkgInfo.fullName}'"))
             }
             return FAILED_BUILD_CHECK_RESULT
         }
@@ -1221,8 +1244,9 @@ class DepModel {
             let depRootPkgName: String = getRootPkgName(d.packageName)
             if (!directDeps.contains(depRootPkgName)) {
                 synchronized(this.errPrintMtx) {
-                    eprintln("Error: root package '${pkgInfo.rootPkgName}' imports package '${d.packageName}' " +
-                        "in its source code, but it is not added as a dependency in cjpm.toml")
+                    eprintln(tr("Error: root package '${pkgInfo.rootPkgName}' imports package '${d.packageName}' " +
+                        "in its source code, but it is not added as a dependency in cjpm.toml",
+                        "错误：根包 '${pkgInfo.rootPkgName}' 在源码中导入了包 '${d.packageName}'，但未在 cjpm.toml 中将其添加为依赖"))
                 }
                 return FAILED_BUILD_CHECK_RESULT
             }
@@ -1269,8 +1293,9 @@ class DepModel {
 
         if (flag) {
             synchronized(this.errPrintMtx) {
-                eprintln("Error: package '${src}' imports root package '${dep}' " +
-                    "in its source code, but root package is not compiled as a lib (outputType == 'executable')")
+                eprintln(tr("Error: package '${src}' imports root package '${dep}' " +
+                    "in its source code, but root package is not compiled as a lib (outputType == 'executable')",
+                    "错误：包 '${src}' 在源码中导入了根包 '${dep}'，但根包未编译为库（outputType == 'executable'）"))
             }
         }
         return flag
@@ -1286,7 +1311,8 @@ class DepModel {
             let actualName = getActualName(pkgPath, pkgInfo.rootPkgName)
             if (pkgInfo.fullName != actualName) {
                 synchronized (this.errPrintMtx) {
-                    eprintln("Error: the package name in ${packagePath} is wrong, the right name should be '${actualName}'")
+                    eprintln(tr("Error: the package name in ${packagePath} is wrong, the right name should be '${actualName}'",
+                        "错误：${packagePath} 中的包名不正确，正确的名称应为 '${actualName}'"))
                 }
                 isValid = false
             }
@@ -1308,7 +1334,8 @@ class DepModel {
         let errors = ArrayList<String>()
         for (path in pkgSource.allPaths) {
             if (!sourcePathCheck(path)) {
-                errors.add("Error: the '${path}' contains illegal characters")
+                errors.add(tr("Error: the '${path}' contains illegal characters",
+                    "错误：'${path}' 包含非法字符"))
             }
         }
 
@@ -1521,7 +1548,8 @@ func getAllPkgs(srcDir: CJMPSource, rootPkgName: String): Array<PackageInfo> {
     } while (pkgDirQueue.size != 0)
 
     if (pathDepth > 20) {
-        eprintln("Warning: the module depth of the '${rootPkgName}' is more than 20")
+        eprintln(tr("Warning: the module depth of the '${rootPkgName}' is more than 20",
+            "警告：'${rootPkgName}' 的模块深度超过 20"))
     }
     return validPkgs.toArray()
 }
@@ -1544,9 +1572,11 @@ func initPackageInfo(pkgDir: CJMPSource): Result<PackageInfo, String> {
         return Ok(PackageInfo(pkgDir, timeStamp, hasTestFile, hasProdFile))
     }
     if (pkgDir.allPaths.size == 1) {
-        return Err("Warning: there is no '.cj' file in directory '${pkgDir.allPaths[0]}', and its subdirectories will not be scanned as source code")
+        return Err(tr("Warning: there is no '.cj' file in directory '${pkgDir.allPaths[0]}', and its subdirectories will not be scanned as source code",
+            "警告：目录 '${pkgDir.allPaths[0]}' 中没有 '.cj' 文件，其子目录不会作为源码扫描"))
     } else {
-        return Err("Warning: there is no '.cj' file in source-set directories '${pkgDir.allPaths}', and its subdirectories will not be scanned as source code")
+        return Err(tr("Warning: there is no '.cj' file in source-set directories '${pkgDir.allPaths}', and its subdirectories will not be scanned as source code",
+            "警告：源集目录 '${pkgDir.allPaths}' 中没有 '.cj' 文件，其子目录不会作为源码扫描"))
     }
 }
 
@@ -1561,11 +1591,13 @@ enum ScanDependencyError <: ToString {
                 let sb = StringBuilder()
                 sb.append(error)
                 sb.append("\n")
-                sb.append("Error: failed to obtain package import information, please execute '${cmd}' to check")
+                sb.append(tr("Error: failed to obtain package import information, please execute '${cmd}' to check",
+                    "错误：获取包导入信息失败，请执行 '${cmd}' 进行检查"))
                 sb.toString()
             case FailedToParse(cmd, out) =>
                 let sb = StringBuilder()
-                sb.append("Error: failed to parse package import information, please execute '${cmd}' to check")
+                sb.append(tr("Error: failed to parse package import information, please execute '${cmd}' to check",
+                    "错误：解析包导入信息失败，请执行 '${cmd}' 进行检查"))
                 sb.append("\n")
                 sb.append(out)
                 sb.toString()

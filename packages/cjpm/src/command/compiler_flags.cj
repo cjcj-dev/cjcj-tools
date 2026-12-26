@@ -22,7 +22,8 @@ func compilerFlagError(message: String): ?ArrayList<String> {
 // cjc runs in another directory for some targets, so an input path must not depend on the working directory.
 func compilerInputPath(option: String, path: String): ?String {
     if (!exists(path)) {
-        eprintln("Error: the '${option}' path '${path}' does not exist")
+        eprintln(tr("Error: the '${option}' path '${path}' does not exist",
+            "错误：选项 '${option}' 的路径 '${path}' 不存在"))
         return None
     }
     canonicalize(path).toString()
@@ -40,37 +41,44 @@ func handleCompilerFlags(argMap: HashMap<String, String>, isCrossCompile: Bool):
     }
     if (let Some(abi) <- argMap.get("--runtime-abi")) {
         if (abi != "legacy-c" && abi != "cangjie") {
-            return compilerFlagError("invalid '--runtime-abi' value '${abi}', expected 'legacy-c' or 'cangjie'")
+            return compilerFlagError(tr("invalid '--runtime-abi' value '${abi}', expected 'legacy-c' or 'cangjie'",
+                "'--runtime-abi' 的值 '${abi}' 无效，应为 'legacy-c' 或 'cangjie'"))
         }
         flags.add("--runtime-abi=${abi}")
     }
     if (let Some(features) <- argMap.get("--target-features")) {
         if (features.isEmpty()) {
-            return compilerFlagError("the '--target-features' option needs a value")
+            return compilerFlagError(tr("the '--target-features' option needs a value",
+                "选项 '--target-features' 需要一个值"))
         }
         flags.add("--target-features=${features}")
     }
 
     for (option in WASM_FEATURE_OPTIONS where argMap.contains(option)) {
         if (!isWasm) {
-            return compilerFlagError("'${option}' requires a Wasm target")
+            return compilerFlagError(tr("'${option}' requires a Wasm target",
+                "'${option}' 需要 Wasm 目标平台"))
         }
         if (option == "--wasm-async" && !isWasmWasip3Target(crossCompileTarget)) {
-            return compilerFlagError("'--wasm-async' is only supported for wasm32-wasip3")
+            return compilerFlagError(tr("'--wasm-async' is only supported for wasm32-wasip3",
+                "'--wasm-async' 仅支持 wasm32-wasip3"))
         }
         flags.add(option)
     }
     for (option in WASM_COMPONENT_OPTIONS) {
         let value = argMap.get(option) ?? continue
         if (!isComponent) {
-            return compilerFlagError("'${option}' requires a component target (wasm32-wasip2 or wasm32-wasip3)")
+            return compilerFlagError(tr("'${option}' requires a component target (wasm32-wasip2 or wasm32-wasip3)",
+                "'${option}' 需要组件目标平台（wasm32-wasip2 或 wasm32-wasip3）"))
         }
         if (value.isEmpty()) {
-            return compilerFlagError("the '${option}' option needs a value")
+            return compilerFlagError(tr("the '${option}' option needs a value",
+                "选项 '${option}' 需要一个值"))
         }
         if (option == "--wasm-world") {
             if (!argMap.contains("--wasm-wit")) {
-                return compilerFlagError("'--wasm-world' requires '--wasm-wit'")
+                return compilerFlagError(tr("'--wasm-world' requires '--wasm-wit'",
+                    "'--wasm-world' 需要与 '--wasm-wit' 一起使用"))
             }
             flags.add("${option}=${value}")
         } else {
@@ -83,13 +91,15 @@ func handleCompilerFlags(argMap: HashMap<String, String>, isCrossCompile: Bool):
     }
     if (let Some(path) <- argMap.get("--pgo-gen")) {
         if (isWasm) {
-            return compilerFlagError("'--pgo-gen' is not supported for Wasm targets")
+            return compilerFlagError(tr("'--pgo-gen' is not supported for Wasm targets",
+                "Wasm 目标平台不支持 '--pgo-gen'"))
         }
         flags.add(if (path.isEmpty()) { "--pgo-gen" } else { "--pgo-gen=${path}" })
     }
     if (let Some(path) <- argMap.get("--pgo-use")) {
         if (path.isEmpty()) {
-            return compilerFlagError("the '--pgo-use' option needs a value")
+            return compilerFlagError(tr("the '--pgo-use' option needs a value",
+                "选项 '--pgo-use' 需要一个值"))
         }
         flags.add("--pgo-use=${compilerInputPath("--pgo-use", path) ?? return None}")
     }

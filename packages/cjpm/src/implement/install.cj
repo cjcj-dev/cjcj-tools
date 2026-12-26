@@ -94,15 +94,18 @@ func setLocalRoot(installConfig: InstallConfig): Bool {
         installConfig.localPath = DIR_CURRENT
     }
     if (installConfig.verbose) {
-        println("cjpm install: installing local module from path '${installConfig.localPath}'")
+        println(tr("cjpm install: installing local module from path '${installConfig.localPath}'",
+            "cjpm install：正在从路径 '${installConfig.localPath}' 安装本地模块"))
     }
     if (!directoryExists(installConfig.localPath)) {
-        eprintln("Error: --path '${installConfig.localPath}' does not exist")
+        eprintln(tr("Error: --path '${installConfig.localPath}' does not exist",
+            "错误：--path '${installConfig.localPath}' 不存在"))
         return false
     }
     installConfig.globalConfig.rootPath = getCanonicalPath(installConfig.localPath)
     if (!fileExists(getPath(installConfig.globalConfig.rootPath, CONFIG_FILE_NAME))) {
-        eprintln("Error: there is no valid cjpm config in --path ${installConfig.localPath}")
+        eprintln(tr("Error: there is no valid cjpm config in --path ${installConfig.localPath}",
+            "错误：--path ${installConfig.localPath} 中没有有效的 cjpm 配置"))
         return false
     }
     let tomlInfo: TomlInfo = loadModuleFile(installConfig.globalConfig.rootPath) ?? return false
@@ -210,7 +213,8 @@ func isSkipBuild(installConfig: InstallConfig): Bool {
         installConfig.globalConfig.targetDir = getPath(installConfig.globalConfig.targetDir, "release")
     }
     if (installConfig.verbose) {
-        println("cjpm install: skip build, output is in '${installConfig.globalConfig.targetDir}'")
+        println(tr("cjpm install: skip build, output is in '${installConfig.globalConfig.targetDir}'",
+            "cjpm install：跳过构建，输出位于 '${installConfig.globalConfig.targetDir}'"))
     }
     let installed = installBinary(installConfig)
     let saved = saveInstallList(installConfig.root)
@@ -236,7 +240,8 @@ func installBinary(installConfig: InstallConfig): Bool {
     }
 
     if (installConfig.verbose) {
-        println("cjpm install: successfully installed binary into ${binPath}")
+        println(tr("cjpm install: successfully installed binary into ${binPath}",
+            "cjpm install：已成功将二进制安装到 ${binPath}"))
     }
 
     return true
@@ -268,7 +273,8 @@ func installSingleBinary(installConfig: InstallConfig): Bool {
         return installAllExe(installConfig)
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: failed to copy binary from ${srcBin.toString()} to ${dstBin.toString()}")
+        eprintln(tr("Error: failed to copy binary from ${srcBin.toString()} to ${dstBin.toString()}",
+            "错误：将二进制从 ${srcBin.toString()} 复制到 ${dstBin.toString()} 失败"))
         return false
     }
 }
@@ -289,7 +295,8 @@ func installWorkspaceBinary(installConfig: InstallConfig): Bool {
             }
         }
         if (moduleName.isEmpty()) {
-            eprintln("Error: no matched binary named '${installConfig.installName}'")
+            eprintln(tr("Error: no matched binary named '${installConfig.installName}'",
+                "错误：没有名为 '${installConfig.installName}' 的二进制"))
             return false
         }
         copy(srcBin.join(makeExeName(swapOrgName(installConfig.installName))),
@@ -300,7 +307,8 @@ func installWorkspaceBinary(installConfig: InstallConfig): Bool {
         return addInstallList(installConfig, moduleName, installConfig.installName)
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: failed to copy binary from ${srcBin.toString()} to ${dstBin.toString()}")
+        eprintln(tr("Error: failed to copy binary from ${srcBin.toString()} to ${dstBin.toString()}",
+            "错误：将二进制从 ${srcBin.toString()} 复制到 ${dstBin.toString()} 失败"))
         return false
     }
 }
@@ -348,7 +356,8 @@ func addDylibFileList(targetDir: String, path: String, libPath: String): Bool {
         }
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: failed to copy dynamic libs from ${targetDir} to ${libPath}")
+        eprintln(tr("Error: failed to copy dynamic libs from ${targetDir} to ${libPath}",
+            "错误：将动态库从 ${targetDir} 复制到 ${libPath} 失败"))
         return false
     }
 
@@ -373,7 +382,7 @@ func addInstallList(installConfig: InstallConfig, moduleName: String, binName: S
         installedBinList.remove(binName)
     }
     installedBinList.add(binName, installBinary)
-    print("cjpm successfully installed ")
+    print(tr("cjpm successfully installed ", "cjpm 已成功安装 "))
     installBinary.printBinary(binName)
     return true
 }
@@ -408,7 +417,8 @@ public func loadInstallList(root: String): Option<HashMap<String, InstallBinary>
         }
         return HashMap<String, InstallBinary>.deserialize((dms.get("install") as DataModelStruct) ?? DataModelStruct())
     } catch (e: Exception) {
-        eprintln("${e.message}\nError: parse the '${path}' file failed")
+        eprintln(tr("${e.message}\nError: parse the '${path}' file failed",
+            "${e.message}\n错误：解析文件 '${path}' 失败"))
         return Option.None
     }
 }
@@ -423,7 +433,7 @@ public func saveInstallList(root: String): Bool {
         return true
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: generate the '${path}' file failed")
+        eprintln(tr("Error: generate the '${path}' file failed", "错误：生成文件 '${path}' 失败"))
         return false
     }
 }

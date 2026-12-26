@@ -104,7 +104,7 @@ public func hasHelpCommand(cmdHandler: Handle): Bool {
     if (cmdHandler.isHelp()) {
         cmdHandler.printHelp()
         if (cmdHandler.arguments.size > 1) {
-            eprintln("Warning: cjpm doesn't do job in show usage mode")
+            eprintln(tr("Warning: cjpm doesn't do job in show usage mode", "警告：显示用法时 cjpm 不会执行其他任务"))
         }
         return true
     }
@@ -115,7 +115,7 @@ func handleTargetDirOption(argMap: HashMap<String, String>): Option<String> {
     let (newDir, dirFlag) = getArgValue(argMap, "--target-dir")
     if (dirFlag) {
         if (newDir.isEmpty()) {
-            eprintln("Error: the target directory can't be empty")
+            eprintln(tr("Error: the target directory can't be empty", "错误：目标目录不能为空"))
             return None
         }
         if (!safeCheck(newDir, "target-dir")) {
@@ -173,7 +173,7 @@ public func handleMemberOption(argMap: HashMap<String, String>): Option<String> 
     let (member, memFlag) = getArgValue(argMap, "--member", "-m")
     if (memFlag) {
         if (member.isEmpty()) {
-            eprintln("Error: the member value can't be empty")
+            eprintln(tr("Error: the member value can't be empty", "错误：成员模块的值不能为空"))
             return None
         }
     }
@@ -195,11 +195,13 @@ func handleCrossTarget(argMap: HashMap<String, String>): Option<Bool> {
 func handleWasmThreads(argMap: HashMap<String, String>, isCrossCompile: Bool): ?Bool {
     let enabled = getBoolOption(argMap, "--wasm-threads")
     if (enabled && (!isCrossCompile || !isWasmCrossCompile())) {
-        eprintln("Error: '--wasm-threads' requires a Wasm target (wasm32-wasi or wasm32-js)")
+        eprintln(tr("Error: '--wasm-threads' requires a Wasm target (wasm32-wasi or wasm32-js)",
+            "错误：'--wasm-threads' 需要 Wasm 目标平台（wasm32-wasi 或 wasm32-js）"))
         return None
     }
     if (enabled && isWasmComponentTarget(crossCompileTarget)) {
-        eprintln("Error: '--wasm-threads' is not supported for ${crossCompileTarget}, components have no shared memory")
+        eprintln(tr("Error: '--wasm-threads' is not supported for ${crossCompileTarget}, components have no shared memory",
+            "错误：${crossCompileTarget} 不支持 '--wasm-threads'，组件没有共享内存"))
         return None
     }
     Some(enabled)
@@ -207,12 +209,13 @@ func handleWasmThreads(argMap: HashMap<String, String>, isCrossCompile: Bool): ?
 
 func crossCompileCheck(target: String): (Bool, Bool) {
     if (target.size == 0) {
-        eprintln("Error: the cross-compile target can't be empty")
+        eprintln(tr("Error: the cross-compile target can't be empty", "错误：交叉编译目标平台不能为空"))
         return (false, false)
     }
 
     let invalidTargetMessage =
-        "Error: the cross-compile target '${target}' is wrong, the example is 'aarch64-hm-gnu'"
+        tr("Error: the cross-compile target '${target}' is wrong, the example is 'aarch64-hm-gnu'",
+            "错误：交叉编译目标平台 '${target}' 不正确，示例：'aarch64-hm-gnu'")
     if (target == "." || target.contains("..")) {
         eprintln(invalidTargetMessage)
         return (false, false)
@@ -241,12 +244,14 @@ func crossCompileCheck(target: String): (Bool, Bool) {
                 }
             }
             if (target == targetConfigName) {
-                eprintln("Warning: the current platform is '${target}', the '--target' option will be ignored")
+                eprintln(tr("Warning: the current platform is '${target}', the '--target' option will be ignored",
+                    "警告：当前平台就是 '${target}'，选项 '--target' 将被忽略"))
                 return (true, false)
             }
             if (normalizeTarget(target) == normalizeTarget(targetConfigName)) {
-                eprintln("Warning: target '${target}' is equivalent to the local target " +
-                    "'${targetConfigName}', cjpm will perform native-compilation instead of cross-compilation")
+                eprintln(tr("Warning: target '${target}' is equivalent to the local target " +
+                    "'${targetConfigName}', cjpm will perform native-compilation instead of cross-compilation",
+                    "警告：目标平台 '${target}' 等同于本地平台 '${targetConfigName}'，cjpm 将执行本地编译而不是交叉编译"))
                 return (true, false)
             }
             crossCompileTarget = target

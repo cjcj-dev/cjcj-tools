@@ -77,8 +77,9 @@ public func doBuild(tomlInfo: TomlInfo, buildConfig: BuildConfig, isScriptDep!: 
     }
 
     if (!buildConfig.globalConfig.isTest && buildConfig.globalConfig.isVerbose && buildConfig.packageList.exe.size > 0) {
-        println("   Finished `build` profile compilation")
-        println("   Executable files at `${Path(buildConfig.globalConfig.targetDir).join(BIN)}`")
+        println(tr("   Finished `build` profile compilation", "   `build` 配置编译完成"))
+        println(tr("   Executable files at `${Path(buildConfig.globalConfig.targetDir).join(BIN)}`",
+            "   可执行文件位于 `${Path(buildConfig.globalConfig.targetDir).join(BIN)}`"))
     }
 
     if (buildConfig.globalConfig.isSkipScript) {
@@ -97,8 +98,9 @@ func checkBuildConfiguration(tomlInfo: TomlInfo, buildConfig: BuildConfig): Bool
     // check cjc-jobs
     if (let Some(cjcJobs) <- tomlInfo.profile.build.cjcJobs) {
         if ((cjcJobs <= 0) || (cjcJobs > MAX_CJC_JOBS)) {
-            eprintln("Error: field 'profile.build.cjc-jobs' requires a positive integer argument in (0, ${MAX_CJC_JOBS}] " +
-                "in '${Path(buildConfig.globalConfig.modulePath).join(CONFIG_FILE_NAME).toString()}'")
+            eprintln(tr("Error: field 'profile.build.cjc-jobs' requires a positive integer argument in (0, ${MAX_CJC_JOBS}] " +
+                "in '${Path(buildConfig.globalConfig.modulePath).join(CONFIG_FILE_NAME).toString()}'",
+                "错误：'${Path(buildConfig.globalConfig.modulePath).join(CONFIG_FILE_NAME).toString()}' 中的 'profile.build.cjc-jobs' 字段需要 (0, ${MAX_CJC_JOBS}] 范围内的正整数"))
             return false
         }
         buildConfig.cjcJobs = CjcParallelConfig.Specific(cjcJobs)
@@ -169,7 +171,8 @@ public func getGlobalFolderPath(): Path {
         try {
             Directory.create(path)
         } catch (e: Exception) {
-            eprintln("Error: can't create global cjpm config folder(${path}).")
+            eprintln(tr("Error: can't create global cjpm config folder(${path}).",
+                "错误：无法创建 cjpm 全局配置目录（${path}）。"))
         }
     }
     canonicalize(path)
@@ -187,7 +190,8 @@ func hasRealOption(cmdOption: HashSet<String>, resolves: ArrayList<ResolveItem>)
 
     for (v in cmdOption) {
         if (!optionSet.contains(v)) {
-            eprintln("Error: can not find the customized key '${v}' in all cjpm.toml")
+            eprintln(tr("Error: can not find the customized key '${v}' in all cjpm.toml",
+                "错误：在所有 cjpm.toml 中都找不到自定义键 '${v}'"))
             return false
         }
     }
@@ -244,9 +248,10 @@ func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptD
         return Option<ModuleResolve>.None
     }
     if (buildConfig.isInstall && !COMMON_INFO.inWorkspace && tomlInfo.pkg.outputType != Exe) {
-        eprintln("Error: output-type in " +
+        eprintln(tr("Error: output-type in " +
             "${Path(buildConfig.globalConfig.rootPath).join(CONFIG_FILE_NAME).toString()} " +
-            "must be '${Exe}' for cjpm install")
+            "must be '${Exe}' for cjpm install",
+            "错误：执行 cjpm install 时，${Path(buildConfig.globalConfig.rootPath).join(CONFIG_FILE_NAME).toString()} 中的 output-type 必须为 '${Exe}'"))
         return Option<ModuleResolve>.None
     }
 
@@ -569,7 +574,7 @@ private let CJC_STRING_OPTIONS = HashSet<String>([
     "--common-part-chir", "--save-temps", "--warn-off", "-Woff", "--warn-on", "-Won", "--error-count-limit",
     "-j", "--jobs", "--apc-split-num", "--sanitize", "--obf-sym-input-mapping", "--obf-sym-output-mapping",
     "--obf-apply-mapping-file", "--obf-sym-prefix", "--obf-config", "--obf-level", "--obf-seed", "--print-bchir",
-    "--stack-trace-format", "--pgo-use", "--pgo-instr-use", "--runtime-config"
+    "--stack-trace-format", "--pgo-use", "--pgo-instr-use", "--runtime-config", "--lang"
 ])
 
 func hasLtoCompileOption(option: String): Bool {
@@ -1025,7 +1030,7 @@ func getBuildArgs(compileTask: CompileTask, buildConfig: BuildConfig): ArrayList
         if (let Some(resolveItem) <- buildConfig.resolveItemMap.get(depName)) {
             stdDeps.add(all: resolveItem.stdRequires)
         } else {
-            eprintln("Error: cannot find ResolveItem of ${depName}")
+            eprintln(tr("Error: cannot find ResolveItem of ${depName}", "错误：找不到 ${depName} 的 ResolveItem"))
         }
     }
 
@@ -1129,9 +1134,10 @@ func getForcedLibArgs(compileTask: CompileTask, buildConfig: BuildConfig): Array
     if (let Some(stdLinks) <- addStdLibsLink(compileTask.target)) {
         res.add(all: stdLinks)
     } else {
-        println("Warning: cannot find std dynamic libraries for target '${compileTask.target}' " +
+        println(tr("Warning: cannot find std dynamic libraries for target '${compileTask.target}' " +
             "from $CANGJIE_HOME/runtime/lib while compiling combined package ${compileTask.fullName}, " +
-            "output may be invalid if sub packages import std libraries")
+            "output may be invalid if sub packages import std libraries",
+            "警告：编译合并包 ${compileTask.fullName} 时，在 $CANGJIE_HOME/runtime/lib 中找不到目标平台 '${compileTask.target}' 的 std 动态库；如果子包导入了 std 库，输出可能无效"))
     }
 
     return res
@@ -1264,8 +1270,9 @@ public func getDepSet(fullName: String, requiresMap: HashMap<String, HashSet<Str
 public func printSuperPkgWarn(subPkgName: String): Unit {
     if (!FIXED_SUBPACKAGE.contains(subPkgName)) {
         FIXED_SUBPACKAGE.add(subPkgName)
-        eprintln("Warning: binary package '${subPkgName}' may be combined by " +
-            "'lib${subPkgName.split(".")[0]}${DYLIB_POSTFIX}', cjpm will use combined package instead")
+        eprintln(tr("Warning: binary package '${subPkgName}' may be combined by " +
+            "'lib${subPkgName.split(".")[0]}${DYLIB_POSTFIX}', cjpm will use combined package instead",
+            "警告：二进制包 '${subPkgName}' 可能已合并到 'lib${subPkgName.split(".")[0]}${DYLIB_POSTFIX}'，cjpm 将改用合并后的包"))
     }
 }
 
@@ -1380,7 +1387,8 @@ func topoSort(stdDeps: StdDeps): ArrayList<String> {
     }
 
     if (topoResult.size != inDegreeMap.size) {
-        eprintln("Error: cyclic dependency detected when sorting standard libraries")
+        eprintln(tr("Error: cyclic dependency detected when sorting standard libraries",
+            "错误：对标准库排序时检测到循环依赖"))
     }
     topoResult.reverse()
     topoResult

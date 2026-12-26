@@ -26,6 +26,7 @@ Usage:
 
 Available options:
   -h, --help                    help for build
+  --lang <auto|zh|en>           language of cjpm messages (default: auto)
   -i, --incremental             enable incremental compilation
   -j, --jobs <N>                the number of jobs to spawn in parallel during the build process
   -V, --verbose                 enable verbose
@@ -61,6 +62,51 @@ Available options:
   --link-option <value>         append extra linker options to target link steps
   --override-link-option <value>  replace package/target linker options for target link steps
   --skip-script                 disable script 'build.cj'."""
+
+let BUILD_USAGE_ZH: String = """
+编译本地模块及其所有依赖。
+
+用法：
+  cjpm build [选项]
+
+可用选项：
+  -h, --help                    显示 build 的帮助信息
+  --lang <auto|zh|en>           cjpm 消息的语言（默认：auto）
+  -i, --incremental             启用增量编译
+  -j, --jobs <N>                构建过程中并行执行的任务数
+  -V, --verbose                 启用详细输出
+  -g                            编译调试版本的目标产物
+  --coverage                    启用覆盖率统计
+  --cfg                         启用自定义选项 'cfg'
+  --enable-features <value>     显式指定要启用的特性列表，以逗号分隔
+  --no-feature-deduce           禁止根据其他选项、机器属性等自动启用特性
+  -m, --member <value>          指定工作空间的成员模块
+  --target <value>              为指定的目标平台生成代码
+  --wasm-threads                向目标编译器传递 Wasm 线程特性
+  --freestanding                构建时不使用隐式 prelude 和反射元数据
+  --runtime-abi=<value>         运行时 ABI：legacy-c 或 cangjie
+  --target-features=<value>     目标平台的 CPU 特性，例如 +sse4.2,-avx
+  --wasm-async                  使用异步组件 ABI（仅限 wasm32-wasip3）
+  --wasm-jspi                   使用 JavaScript Promise 集成
+  --wasm-stack-switching        使用 Wasm 栈切换
+  --wasm-wide-arithmetic        使用 Wasm 宽位算术
+  --wasm-fp16                   使用 Wasm 半精度指令
+  --wasm-wit=<value>            组件的 WIT 文件或目录（wasm32-wasip2 和 wasm32-wasip3）
+  --wasm-world=<value>          组件的 WIT world，需要 --wasm-wit
+  --wasm-adapter=<value>        组件的 Preview 1 适配器模块
+  --diff-opt                    启用差分优化
+  --pgo-gen[=<value>]           对产物插桩以生成性能剖析数据
+  --pgo-use=<value>             使用指定的性能剖析数据进行优化
+  --target-dir <value>          指定目标目录
+  -o, --output <value>          编译可执行文件时指定产物名称
+  -l, --lint                    启用 cjlint 代码检查
+  --mock                        启用测试中的类 mock 支持
+  --export-compile-commands <file>  构建成功后写入所选的编译数据库
+  --opt-level <level>           覆盖优化级别（0、1、2、3、s、z）
+  --override-compile-option <value>  为所有包追加编译选项
+  --link-option <value>         为目标链接步骤追加链接选项
+  --override-link-option <value>  替换目标链接步骤中的包/目标链接选项
+  --skip-script                 禁用脚本 'build.cj'。"""
 let REGEXP_OUTPUT_NAME = "^([a-zA-Z]+[-._a-zA-Z0-9]*)$"
 @When[os == "Windows"]
 let EXAMPLE_OUTPUT_NAME = "main.exe"
@@ -77,14 +123,14 @@ class BuildCommand <: Handle {
     }
 
     public override func printHelp(): Unit {
-        println(BUILD_USAGE)
+        println(tr(BUILD_USAGE, BUILD_USAGE_ZH))
         return
     }
 
     // Check output name for the executable file.
     func outputNameCheck(name: String, buildConfig: BuildConfig): Bool {
         if (name.size == 0) {
-            eprintln("Error: the '--output' option needs a value")
+            eprintln(tr("Error: the '--output' option needs a value", "错误：选项 '--output' 需要一个值"))
             return false
         }
         var matched = Regex(REGEXP_OUTPUT_NAME)
@@ -92,7 +138,8 @@ class BuildCommand <: Handle {
             case Some(_) =>
                 buildConfig.exeName = name
                 return true
-            case None => eprintln("Error: the output name '${name}' is wrong, the example is '${EXAMPLE_OUTPUT_NAME}'")
+            case None => eprintln(tr("Error: the output name '${name}' is wrong, the example is '${EXAMPLE_OUTPUT_NAME}'",
+                "错误：输出名称 '${name}' 不正确，示例：'${EXAMPLE_OUTPUT_NAME}'"))
         }
         return false
     }
@@ -113,8 +160,9 @@ class BuildCommand <: Handle {
         }
 
         if (unparseArgs.contains("-j") || unparseArgs.contains("--jobs")) {
-            eprintln("Error: the '-j/--jobs' option requires a positive integer argument, " +
-                "its valid range is (0, 2147483647]")
+            eprintln(tr("Error: the '-j/--jobs' option requires a positive integer argument, " +
+                "its valid range is (0, 2147483647]",
+                "错误：选项 '-j/--jobs' 需要一个正整数参数，有效范围为 (0, 2147483647]"))
             return false
         }
 
@@ -123,14 +171,15 @@ class BuildCommand <: Handle {
             "--wasm-wit", "--wasm-world", "--wasm-adapter", "--pgo-use"]
         for (val in options) {
             if (unparseArgs.contains(val)) {
-                eprintln("Error: the '${val}' option needs a value")
+                eprintln(tr("Error: the '${val}' option needs a value", "错误：选项 '${val}' 需要一个值"))
                 return false
             }
         }
 
         for (arg in unparseArgs) {
             if (!arg.startsWith("--")) {
-                eprintln("Error: unknown command '${arg}' for cjpm build")
+                eprintln(tr("Error: unknown command '${arg}' for cjpm build",
+                    "错误：cjpm build 不支持命令 '${arg}'"))
                 return false
             }
             let option: String = arg[2..] // remove -- prefix
@@ -155,7 +204,8 @@ class BuildCommand <: Handle {
         let buildConfig = BuildConfig()
         let (database, databaseSet) = getArgValue(argMap, "--export-compile-commands")
         if (databaseSet) {
-            if (database.isEmpty()) { eprintln("Error: empty compilation database path"); return false }
+            if (database.isEmpty()) { eprintln(tr("Error: empty compilation database path",
+                "错误：编译数据库路径为空")); return false }
             buildConfig.exportCompileCommands = database
         }
         buildConfig.isVerbose = getBoolOption(argMap, "-V", "--verbose")
@@ -231,20 +281,23 @@ public func handleParallelSize(argMap: HashMap<String, String>): Bool {
         try {
             size = Int32.parse(sizeStr)
         } catch (e: Exception) {
-            eprintln("Error: the '-j/--jobs' option requires a positive integer argument, " +
-                "its valid range is (0, 2147483647]")
+            eprintln(tr("Error: the '-j/--jobs' option requires a positive integer argument, " +
+                "its valid range is (0, 2147483647]",
+                "错误：选项 '-j/--jobs' 需要一个正整数参数，有效范围为 (0, 2147483647]"))
             return false
         }
 
         if (size <= 0) {
-            eprintln("Error: the '-j/--jobs' option requires a positive integer argument, " +
-                "its valid range is (0, 2147483647]")
+            eprintln(tr("Error: the '-j/--jobs' option requires a positive integer argument, " +
+                "its valid range is (0, 2147483647]",
+                "错误：选项 '-j/--jobs' 需要一个正整数参数，有效范围为 (0, 2147483647]"))
             return false
         } else {
             let newSize = Int64(size)
             if (newSize > 2 * getCpus()) {
                 println(
-                    "Warning: the number of jobs '-j${newSize}' exceeds limit '${2 * getCpus()}', the number of jobs will be set to '-j${2 * getCpus()}'"
+                    tr("Warning: the number of jobs '-j${newSize}' exceeds limit '${2 * getCpus()}', the number of jobs will be set to '-j${2 * getCpus()}'",
+                        "警告：任务数 '-j${newSize}' 超过上限 '${2 * getCpus()}'，任务数将设置为 '-j${2 * getCpus()}'")
                 )
                 maxParallelSize = 2 * getCpus()
             } else {
@@ -266,7 +319,8 @@ public func handleOptLevelOption(argMap: HashMap<String, String>, buildConfig: B
             buildConfig.cliOptLevel = Some(level)
             return true
         case _ =>
-            eprintln("Error: the '--opt-level' option must be one of 0, 1, 2, 3, s, z")
+            eprintln(tr("Error: the '--opt-level' option must be one of 0, 1, 2, 3, s, z",
+                "错误：选项 '--opt-level' 的取值必须是 0、1、2、3、s、z 之一"))
             return false
     }
 }

@@ -229,7 +229,7 @@ public func loadHistoryFile(filePath: String): Option<ModuleResolve> {
     try {
         ModuleResolve.deserialize(DataModel.fromJson(JsonValue.fromStr(buf)))
     } catch (e: Exception) {
-        eprintln("Error: load ${filePath} failed\n${e.toString()}")
+        eprintln(tr("Error: load ${filePath} failed\n${e.toString()}", "错误：加载 ${filePath} 失败\n${e.toString()}"))
         Option<ModuleResolve>.None
     }
 }

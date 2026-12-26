@@ -20,7 +20,7 @@ func cleanBuildArtifacts(rootPath: String, cmdDir: String, isDebug: Bool): Bool 
     let (flag, errInfo) = tomlInfo.isCompatible()
     if (!flag) {
         let tomlDir = Path(rootPath).join(CONFIG_FILE_NAME).toString()
-        eprintln("Error: ${errInfo} at ${tomlDir}")
+        eprintln(tr("Error: ${errInfo} at ${tomlDir}", "错误：${tomlDir}：${errInfo}"))
         return false
     }
 
@@ -32,8 +32,9 @@ func cleanBuildArtifacts(rootPath: String, cmdDir: String, isDebug: Bool): Bool 
     var targetDir = getOriginTargetDirectory(TARGET, rootPath, cmdDir, configFileDir, false) ?? return false
 
     if (checkParentDir(getCanonicalPath(targetDir), getCanonicalPath(rootPath))) {
-        eprintln("Error: cannot clean target directory which contains current directory, " +
-            "please check related configuration")
+        eprintln(tr("Error: cannot clean target directory which contains current directory, " +
+            "please check related configuration",
+            "错误：无法清理包含当前目录的目标目录，请检查相关配置"))
         return false
     }
 
@@ -48,8 +49,9 @@ func cleanBuildArtifacts(rootPath: String, cmdDir: String, isDebug: Bool): Bool 
     let base = getScriptDirectory(DIR_CURRENT, rootPath, configScriptFileDir, false) ?? return false
     let root = getCanonicalPath(rootPath)
     if (base != root && checkParentDir(base, root)) {
-        eprintln("Error: cannot clean script directory which contains current directory, " +
-            "please check related configuration")
+        eprintln(tr("Error: cannot clean script directory which contains current directory, " +
+            "please check related configuration",
+            "错误：无法清理包含当前目录的脚本目录，请检查相关配置"))
         return false
     }
 
@@ -59,7 +61,8 @@ func cleanBuildArtifacts(rootPath: String, cmdDir: String, isDebug: Bool): Bool 
         let output = if (isDebug) { cache.join(DEBUG) } else { cache }
         let path = output.toString()
         if (directoryExists(path) && getCanonicalPath(path) != path) {
-            eprintln("Error: refusing to clean redirected script cache '${path}'")
+            eprintln(tr("Error: refusing to clean redirected script cache '${path}'",
+                "错误：拒绝清理被重定向的脚本缓存 '${path}'"))
             return false
         }
         if (!deleteDirectory(path)) {

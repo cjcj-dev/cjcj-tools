@@ -98,16 +98,19 @@ public class DepAnalysisEngine {
                 } catch (ne: NoneValueException) {
                     // cannot find index or no available version for requirement
                     eprintln("Error: ${ne.message}")
-                    eprintln("Error: module '${fullName}' from central repository in field 'replace' does not exist")
+                    eprintln(tr("Error: module '${fullName}' from central repository in field 'replace' does not exist",
+                        "错误：'replace' 字段中的中心仓模块 '${fullName}' 不存在"))
                     return false
                 } catch (e: CryptoException | TlsException) {
                     eprintln("Error: ${e.message}")
-                    eprintln("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+                    eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+                        "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
                     return false
                 } catch (e: Exception) {
                     if (e.message.contains("HttpEngine1#connect")) {
                         eprintln("Error: ${e.message}")
-                        eprintln("Error: unable to connect to https server.")
+                        eprintln(tr("Error: unable to connect to https server.",
+                            "错误：无法连接到 https 服务器。"))
                         return false
                     }
                     throw e
@@ -152,22 +155,26 @@ public class DepAnalysisEngine {
                 }
             } catch (e: CryptoException | TlsException) {
                 eprintln("Error: ${e.message}")
-                eprintln("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+                eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+                    "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
                 return false
             } catch (e: Exception) {
                 eprintln("Error: ${e.message}")
                 if (e.message.contains("HttpEngine1#connect")) {
-                    eprintln("Error: unable to connect to https server.")
+                    eprintln(tr("Error: unable to connect to https server.",
+                        "错误：无法连接到 https 服务器。"))
                     return false
                 } else {
-                    eprintln("Error: wrong format with dependency '${name} = \"${versionStr}\"' depended by '${repoDep.importedModuleName}'")
+                    eprintln(tr("Error: wrong format with dependency '${name} = \"${versionStr}\"' depended by '${repoDep.importedModuleName}'",
+                        "错误：'${repoDep.importedModuleName}' 依赖的 '${name} = \"${versionStr}\"' 格式不正确"))
                     return false
                 }  
             }
         }
 
         for (conflictDep in conflictSet) {
-            eprintln("Error: no available artifact of module '${conflictDep}' could match all requirements from these modules:")
+            eprintln(tr("Error: no available artifact of module '${conflictDep}' could match all requirements from these modules:",
+                "错误：模块 '${conflictDep}' 没有可用制品能同时满足以下模块的要求："))
             for (depInfo in conflictDepMap[conflictDep]) {
                 let outputInfo = if (let Some(outputType) <- depInfo.outputType) { " with output-type = ${outputType.toString()}" } else { "" }
                 eprintln("    - '${depInfo.importedModuleName}' from '${depInfo.importedPath}', " +
@@ -185,12 +192,13 @@ public class DepAnalysisEngine {
             return doStateProcessing()
         } catch (e: CryptoException | TlsException) {
             eprintln("Error: ${e.message}")
-            eprintln("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+            eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+                "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
             return false
         } catch (e: Exception) {
             if (e.message.contains("HttpEngine1#connect")) {
                 eprintln("Error: ${e.message}")
-                eprintln("Error: unable to connect to https server.")
+                eprintln(tr("Error: unable to connect to https server.", "错误：无法连接到 https 服务器。"))
                 return false
             }
             throw e
@@ -390,7 +398,8 @@ public class DepAnalysisEngine {
     // print the worst 3 conflictions when failed to analyse
     // and print all broken index
     func printErrorLog(): Unit {
-        eprintln("Error: conflictions occurred between dependencies from central repository:")
+        eprintln(tr("Error: conflictions occurred between dependencies from central repository:",
+            "错误：中心仓依赖之间存在冲突："))
         for ((name, repoDep) in this.repoDepList) {
             let versionStr = repoDep.version ?? continue
             eprintln("\t- '${name} = \"${versionStr}\"' depended by '${repoDep.importedModuleName}'")
@@ -434,7 +443,8 @@ public class DepAnalysisEngine {
                 } catch (ne: NoneValueException) {
                     // cannot find index or no available version for requirement
                     eprintln("Error: ${ne.message}")
-                    eprintln("Error: dependency '${name}' in field 'replace' is not valid")
+                    eprintln(tr("Error: dependency '${name}' in field 'replace' is not valid",
+                        "错误：'replace' 字段中的依赖 '${name}' 无效"))
                     return false
                 }
             }
@@ -471,12 +481,14 @@ public class DepAnalysisEngine {
                                 }
                             } catch (e: CryptoException | TlsException) {
                                 eprintln("Error: ${e.message}")
-                                eprintln("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+                                eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+                                    "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
                                 return false
                             } catch (e: Exception) {
                                 eprintln("Error: ${e.message}")
                                 if (e.message.contains("HttpEngine1#connect")) {
-                                    eprintln("Error: unable to connect to https server.")
+                                    eprintln(tr("Error: unable to connect to https server.",
+                                        "错误：无法连接到 https 服务器。"))
                                 }
                                 return false
                             }
@@ -509,7 +521,8 @@ public class DepAnalysisEngine {
     func checkRegistryLock(name: String, version: String): Bool {
         let locked = this.lockRepoDepMap.get(name) ?? return true
         if (locked.source.isSome() && locked.version != Some(version)) {
-            eprintln("Error: locked version of '${name}' changed; run 'cjpm update'")
+            eprintln(tr("Error: locked version of '${name}' changed; run 'cjpm update'",
+                "错误：'${name}' 的锁定版本已变更，请运行 'cjpm update'"))
             return false
         }
         // v0 has no source/checksum. Its resolved metadata is filled on migration.
@@ -518,7 +531,8 @@ public class DepAnalysisEngine {
             let indexChecksum = this.indexMap[name][version].sha256sum.toAsciiLower()
             let expectedChecksum = if (indexChecksum.isEmpty()) { "" } else { "sha256:${indexChecksum}" }
             if (source != expectedSource || locked.checksum != Some(expectedChecksum)) {
-                eprintln("Error: locked registry source/checksum of '${name}' changed; run 'cjpm update'")
+                eprintln(tr("Error: locked registry source/checksum of '${name}' changed; run 'cjpm update'",
+                    "错误：'${name}' 锁定的仓库源或校验和已变更，请运行 'cjpm update'"))
                 return false
             }
         }
@@ -668,7 +682,8 @@ public class DepRecord {
             }
 
             // index is not newest, delete broken index
-            eprintln("Warning: index for '${this.fullName}' is broken, try to refresh it")
+            eprintln(tr("Warning: index for '${this.fullName}' is broken, try to refresh it",
+                "警告：'${this.fullName}' 的索引已损坏，正在尝试刷新"))
             deleteFile(indexPath)
         }
 

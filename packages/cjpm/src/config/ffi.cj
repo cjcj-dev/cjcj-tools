@@ -52,8 +52,9 @@ public class ForeignInterfaces <: Serializable<ForeignInterfaces> {
     public func combineForeigns(ffi: ForeignInterfaces): Unit {
         for ((cffiKey, cffiValue) in ffi.cLibs) {
             if (this.cLibs.contains(cffiKey)) {
-                eprintln("Warning: c-library '${cffiKey}' in workspace is already imported by members, " +
-                    "skip this configuration in workspace")
+                eprintln(tr("Warning: c-library '${cffiKey}' in workspace is already imported by members, " +
+                    "skip this configuration in workspace",
+                    "警告：工作空间中的 C 库 '${cffiKey}' 已被成员模块导入，将跳过工作空间中的该配置"))
             } else {
                 this.cLibs.add(cffiKey, cffiValue)
             }

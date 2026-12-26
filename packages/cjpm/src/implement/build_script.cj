@@ -26,7 +26,8 @@ public func runScript(scriptConfig: ScriptConfig, step: BuildScriptStep, command
                 rename(scriptConfig.scriptPath + ".bak", to: scriptConfig.scriptPath, overwrite: false)
                 scriptConfig.isRelocated = false
             } catch (e: Exception) {
-                eprintln("${e.message}\nError: failed to restore interrupted build script ${scriptConfig.scriptPath}")
+                eprintln(tr("${e.message}\nError: failed to restore interrupted build script ${scriptConfig.scriptPath}",
+                    "${e.message}\n错误：无法恢复被中断的构建脚本 ${scriptConfig.scriptPath}"))
                 return false
             }
         }
@@ -54,7 +55,8 @@ public func makeScriptConfigByToml(rootPath: String, modulePath: String, tomlInf
 
     let (flag, errlog) = tomlInfo.isCompatible()
     if (!flag) {
-        eprintln("Error: ${errlog} at ${Path(modulePath).join(CONFIG_FILE_NAME).toString()}")
+        eprintln(tr("Error: ${errlog} at ${Path(modulePath).join(CONFIG_FILE_NAME).toString()}",
+            "错误：${Path(modulePath).join(CONFIG_FILE_NAME).toString()}：${errlog}"))
         return Option.None
     }
     var moduleName: String = WORKSPACE_NAME
@@ -146,7 +148,8 @@ func runScriptExe(scriptConfig: ScriptConfig, commandArg: String): Bool {
         envBuilder = getEnvBuilder(scriptConfig.scriptLdPath)
         let originalEnv = getVariables()
         if (scriptConfig.isVerbose) {
-            cmd = "Run build script: ${getCmdStr(envBuilder.asCliStrings(originalEnv), exePath, ArrayList<String>())}"
+            cmd = tr("Run build script: ${getCmdStr(envBuilder.asCliStrings(originalEnv), exePath, ArrayList<String>())}",
+                "运行构建脚本：${getCmdStr(envBuilder.asCliStrings(originalEnv), exePath, ArrayList<String>())}")
             println("${cmd} ${commandArg}")
         }
         RUN_SCRIPT_CMD_MAP.add(scriptConfig.moduleName, (cmd, exePath, envBuilder))
@@ -157,13 +160,15 @@ func runScriptExe(scriptConfig: ScriptConfig, commandArg: String): Bool {
     try {
         File.appendTo(scriptConfig.scriptLog, output.toArray())
     } catch (_: Exception) {
-        eprintln("Error: failed to generate log file ${scriptConfig.scriptLog}")
+        eprintln(tr("Error: failed to generate log file ${scriptConfig.scriptLog}",
+            "错误：生成日志文件 ${scriptConfig.scriptLog} 失败"))
         return false
     }
     if (!flag) {
         eprintln(errInfo)
-        eprintln("Error: failed to run build script in path ${scriptConfig.modulePath} by operation " +
-            "'${commandArg}', output is redirected into ${scriptConfig.scriptLog}")
+        eprintln(tr("Error: failed to run build script in path ${scriptConfig.modulePath} by operation " +
+            "'${commandArg}', output is redirected into ${scriptConfig.scriptLog}",
+            "错误：在路径 ${scriptConfig.modulePath} 中执行构建脚本的 '${commandArg}' 操作失败，输出已重定向到 ${scriptConfig.scriptLog}"))
         return false
     }
 
@@ -194,7 +199,7 @@ func getDepPath(modulePath: String, depName: String, depInfo: DepInfo): Option<S
         depInfo.commitId = commit
         return resolveScriptModulePath(depName, path)
     }
-    eprintln("Error: failed to retrieve git dependency ${depName}")
+    eprintln(tr("Error: failed to retrieve git dependency ${depName}", "错误：获取 git 依赖 ${depName} 失败"))
     return None
 }
 
@@ -205,7 +210,8 @@ private func resolveScriptModulePath(depName: String, path: String): Option<Stri
     }
     let member = searchModuleFromWorkspace(manifest, depName, path)
     if (member.isEmpty()) {
-        eprintln("Error: the member module '${depName}' does not exist in the workspace of '${path}'")
+        eprintln(tr("Error: the member module '${depName}' does not exist in the workspace of '${path}'",
+            "错误：'${path}' 工作空间中不存在成员模块 '${depName}'"))
         return None
     }
     return member
@@ -224,7 +230,8 @@ func getScriptDeps(scriptConfig: ScriptConfig, updateLocks: Bool): ?HashMap<Stri
             if (depInfo.isGitDep()) {
                 let (_, error) = depInfo.isAlternative(deps[depName])
                 if (!error.isEmpty()) {
-                    eprintln("Error: locked script dependency '${depName}' changed")
+                    eprintln(tr("Error: locked script dependency '${depName}' changed",
+                        "错误：锁定的脚本依赖 '${depName}' 已变更"))
                     return None
                 }
                 deps.add(depName, depInfo)
@@ -364,7 +371,7 @@ func relocateScript(scriptConfig: ScriptConfig): Bool {
         scriptConfig.isRelocated = true
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: failed to backup build.cj")
+        eprintln(tr("Error: failed to backup build.cj", "错误：备份 build.cj 失败"))
         return false
     }
 
@@ -388,7 +395,8 @@ func getScriptDepLink(modulePath: String, buildConfig: BuildConfig): Option<Arra
             } else if (allPackageSet.contains(fullName.packageName)) {
                 requires.add(fullName.packageName)
             } else {
-                eprintln("Error: dependency ${fullName.packageName} is not compiled")
+                eprintln(tr("Error: dependency ${fullName.packageName} is not compiled",
+                    "错误：依赖 ${fullName.packageName} 未编译"))
                 return Option.None
             }
         }
@@ -438,7 +446,8 @@ func getCompileArgs(scriptConfig: ScriptConfig, buildConfig: BuildConfig): Optio
     let originalEnv = getVariables()
  	let cmdArgs = extractOptionByString(cmd)
     if (scriptConfig.isVerbose) {
-        println("Compiling build script of `${scriptConfig.moduleName}`: ${getCmdStr(envBuilder.asCliStrings(originalEnv), COMPILE_TOOL, cmdArgs)}")
+        println(tr("Compiling build script of `${scriptConfig.moduleName}`: ${getCmdStr(envBuilder.asCliStrings(originalEnv), COMPILE_TOOL, cmdArgs)}",
+            "正在编译 `${scriptConfig.moduleName}` 的构建脚本：${getCmdStr(envBuilder.asCliStrings(originalEnv), COMPILE_TOOL, cmdArgs)}"))
     }
 
     return (envBuilder, cmdArgs)
@@ -458,7 +467,8 @@ func getScriptIncremental(scriptConfig: ScriptConfig): String {
         res += FileInfo(scriptConfig.scriptExe).lastModificationTime.toUnixTimeStamp().toSeconds().toString()
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Warning: file error in ${scriptConfig.scriptTargetDir}, cannot generate hash code, rebuild build.cj")
+        eprintln(tr("Warning: file error in ${scriptConfig.scriptTargetDir}, cannot generate hash code, rebuild build.cj",
+            "警告：${scriptConfig.scriptTargetDir} 中的文件出错，无法生成哈希值，将重新构建 build.cj"))
         return ""
     }
     return res.hashCode().toString()
@@ -498,7 +508,8 @@ func makeScriptExe(scriptConfig: ScriptConfig, buildConfig: BuildConfig): Bool {
     }
     if (!flag) {
         eprintln(errInfo)
-        eprintln("Error: failed to build script ${scriptConfig.scriptPath}")
+        eprintln(tr("Error: failed to build script ${scriptConfig.scriptPath}",
+            "错误：构建脚本 ${scriptConfig.scriptPath} 编译失败"))
         return false
     }
 
@@ -506,7 +517,7 @@ func makeScriptExe(scriptConfig: ScriptConfig, buildConfig: BuildConfig): Bool {
         File.writeTo(scriptConfig.scriptHash, getScriptIncremental(scriptConfig).toArray())
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: failed to generate ${BUILD_SCRIPT_CACHE}")
+        eprintln(tr("Error: failed to generate ${BUILD_SCRIPT_CACHE}", "错误：生成 ${BUILD_SCRIPT_CACHE} 失败"))
         return false
     }
 

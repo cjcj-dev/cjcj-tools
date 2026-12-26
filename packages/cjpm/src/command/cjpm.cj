@@ -6,6 +6,7 @@
 
 package cjpm.command
 
+import cjpm.config.tr
 import std.collection.*
 import cjpm.implement.*
 
@@ -31,10 +32,39 @@ Available subcommands:
   uninstall        Uninstall a cangjie binary
 
 Available options:
-  -h, --help       help for cjpm
-  -v, --version    version for cjpm
+  -h, --help            help for cjpm
+  --lang <auto|zh|en>   language of cjpm messages (default: auto)
+  -v, --version         version for cjpm
 
 Use "cjpm [subcommand] --help" for more information about a command."""
+
+public let CJPM_USAGE_ZH: String = """
+仓颉项目管理工具
+
+用法：
+  cjpm [子命令] [选项]
+
+可用子命令：
+  init             初始化新的仓颉模块
+  check            检查依赖
+  update           更新 cjpm.lock
+  tree             显示源码中的包依赖关系
+  build            编译当前模块
+  run              编译并运行可执行产物
+  test             对本地包或模块执行单元测试
+  bench            运行本地包或模块的基准测试
+  clean            清理目标目录
+  bundle           为当前模块制作可分发的压缩包
+  publish          将模块发布到中心仓
+  install          安装仓颉二进制
+  uninstall        卸载仓颉二进制
+
+可用选项：
+  -h, --help            显示 cjpm 的帮助信息
+  --lang <auto|zh|en>   cjpm 消息的语言（默认：auto）
+  -v, --version         显示 cjpm 的版本
+
+使用 "cjpm [子命令] --help" 查看命令的详细信息。"""
 
 public open class Handle {
     public var cmdName: String = ""
@@ -76,11 +106,11 @@ public open class Handle {
     }
 
     public open func printError(): Unit {
-        eprintln("Error: cjpm ${cmdName} failed")
+        eprintln(tr("Error: cjpm ${cmdName} failed", "错误：cjpm ${cmdName} 失败"))
     }
 
     public open func printPass(): Unit {
-        println("cjpm ${cmdName} success")
+        println(tr("cjpm ${cmdName} success", "cjpm ${cmdName} 成功"))
     }
 }
 
@@ -100,12 +130,12 @@ class CpmCommand <: Handle {
     }
 
     public override func printHelp(): Unit {
-        println(CJPM_USAGE)
+        println(tr(CJPM_USAGE, CJPM_USAGE_ZH))
         return
     }
 
     public override func printError(): Unit {
-        eprintln("Error: cjpm failed")
+        eprintln(tr("Error: cjpm failed", "错误：cjpm 执行失败"))
     }
 
     public override func printPass(): Unit {
@@ -118,7 +148,7 @@ class CpmCommand <: Handle {
 
     public override func handleCommand(): Bool {
         if (this.arguments.size == 0) {
-            println(CJPM_USAGE)
+            println(tr(CJPM_USAGE, CJPM_USAGE_ZH))
             return true
         }
 
@@ -127,7 +157,8 @@ class CpmCommand <: Handle {
         if (isVersion) {
             println(getVersion())
             if (this.arguments.size > 1) {
-                eprintln("Warning: cjpm doesn't do job in show usage mode")
+                eprintln(tr("Warning: cjpm doesn't do job in show usage mode",
+                    "警告：显示用法时 cjpm 不会执行其他任务"))
             }
             return true
         }

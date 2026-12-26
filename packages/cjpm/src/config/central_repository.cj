@@ -105,7 +105,7 @@ public func readConfigToml(file: Path): SettingsConfig {
         res = SettingsConfig.deserialize(DataModel.fromToml(to))
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: load file '${file}' failed.")
+        eprintln(tr("Error: load file '${file}' failed.", "错误：加载文件 '${file}' 失败。"))
         res.isValid = false
         return res
     }
@@ -139,15 +139,17 @@ public func loadConfigInfo(): SettingsConfig {
     if (fileExistsWithExactName(Path(cj_home).join("tools").join("config").join(REPO_CONFIG_FILE_NAME))) {
         res = readConfigToml(Path(cj_home).join("tools").join("config").join(REPO_CONFIG_FILE_NAME))
         let globalCjpmConfig = getVariable("CJPM_CONFIG") ?? return res
-        println("Warning: the functionality of 'CJPM_CONFIG' will be deprecated, " +
-            "please unset 'CJPM_CONFIG' and use cangjie-repo.toml to set the repository cache path")
+        println(tr("Warning: the functionality of 'CJPM_CONFIG' will be deprecated, " +
+            "please unset 'CJPM_CONFIG' and use cangjie-repo.toml to set the repository cache path",
+            "警告：'CJPM_CONFIG' 即将废弃，请取消设置 'CJPM_CONFIG'，改用 cangjie-repo.toml 设置仓库缓存路径"))
         res.repository[REPO_CACHE_NAME].path = globalCjpmConfig
         return res
     }
 
     let globalCjpmConfig = getVariable("CJPM_CONFIG") ?? return res
-    println("Warning: the functionality of 'CJPM_CONFIG' will be deprecated, " +
-            "please unset 'CJPM_CONFIG' and use cangjie-repo.toml to set the repository cache path")
+    println(tr("Warning: the functionality of 'CJPM_CONFIG' will be deprecated, " +
+            "please unset 'CJPM_CONFIG' and use cangjie-repo.toml to set the repository cache path",
+        "警告：'CJPM_CONFIG' 即将废弃，请取消设置 'CJPM_CONFIG'，改用 cangjie-repo.toml 设置仓库缓存路径"))
     res.repository[REPO_CACHE_NAME].path = globalCjpmConfig
 
     return res
@@ -159,13 +161,15 @@ public func verifyDependencyField(dep: DepInfo, name: String, path: String): Boo
     let isRepoDep = dep.version.isSome()
 
     if (!isPathDep && !isGitDep && !isRepoDep) {
-        eprintln("Error: one of 'git' or 'path' or 'version' fields must exist " +
-            "in dependency ${name} in ${Path(path).join(CONFIG_FILE_NAME).toString()}")
+        eprintln(tr("Error: one of 'git' or 'path' or 'version' fields must exist " +
+            "in dependency ${name} in ${Path(path).join(CONFIG_FILE_NAME).toString()}",
+            "错误：${Path(path).join(CONFIG_FILE_NAME).toString()} 中的依赖 ${name} 必须包含 'git'、'path' 或 'version' 字段之一"))
         return false
     }
     if ((isPathDep && isGitDep) || (isPathDep && isRepoDep) || (isGitDep && isRepoDep)) {
-        eprintln("Error: only one of 'git' or 'path' or 'version' fields can exist " +
-            "in dependency ${name} in ${Path(path).join(CONFIG_FILE_NAME).toString()}")
+        eprintln(tr("Error: only one of 'git' or 'path' or 'version' fields can exist " +
+            "in dependency ${name} in ${Path(path).join(CONFIG_FILE_NAME).toString()}",
+            "错误：${Path(path).join(CONFIG_FILE_NAME).toString()} 中的依赖 ${name} 只能包含 'git'、'path' 和 'version' 字段之一"))
         return false
     }
 

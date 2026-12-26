@@ -59,7 +59,8 @@ func doLint(tomlInfo: TomlInfo, isVerbose: Bool, targetDir!: String = TARGET): B
             return false
         }
         if (hasErrors) {
-            eprintln("Error: code specifications with level 'MANDATORY' are violated, please check related files")
+            eprintln(tr("Error: code specifications with level 'MANDATORY' are violated, please check related files",
+                "错误：违反了 'MANDATORY' 级别的代码规范，请检查相关文件"))
             deleteDirectory(targetDir)
             return false
         }
@@ -79,7 +80,8 @@ func doLint(tomlInfo: TomlInfo, isVerbose: Bool, targetDir!: String = TARGET): B
             return false
         }
         if (output.contains("error:") || output.contains("error\u{1B}[0m:")) {
-            eprintln("Error: code specifications with level 'MANDATORY' are violated, please check related files")
+            eprintln(tr("Error: code specifications with level 'MANDATORY' are violated, please check related files",
+                "错误：违反了 'MANDATORY' 级别的代码规范，请检查相关文件"))
             deleteDirectory(targetDir)
             return false
         }

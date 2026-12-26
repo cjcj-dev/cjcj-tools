@@ -235,7 +235,7 @@ public let HOME_ENV: String = "HOME"
 @When[os == "Windows"]
 public let HOME_ENV: String = "USERPROFILE"
 public let DEFAULT_CONFIG_LOCATION: String = getVariable(HOME_ENV).getOrDefault {
-    eprintln("Error: no ${HOME_ENV}");
+    eprintln(tr("Error: no ${HOME_ENV}", "错误：未设置 ${HOME_ENV}"));
     ""
 }
 
@@ -272,13 +272,16 @@ public struct CjcInfo {
     static func findCjc(): CjcInfo {
         let (flag, output, errlog) = execWithOutput(COMPILE_TOOL, ArrayList<String>(["-v"]))
         if (!flag) {
-            throw CliFailError([errlog, "Error: failed to run 'cjc -v'"])
+            throw CliFailError([errlog, tr("Error: failed to run 'cjc -v'",
+                "错误：运行 'cjc -v' 失败")])
         }
         if (!output.contains(versionPrefix)) {
-            throw CliFailError(["Error: no target info in output of command 'cjc -v':", output])
+            throw CliFailError([tr("Error: no target info in output of command 'cjc -v':",
+                "错误：命令 'cjc -v' 的输出中没有目标平台信息："), output])
         }
         if (!output.contains(targetPrefix)) {
-            throw CliFailError(["Error: no target info in output of command 'cjc -v':", output])
+            throw CliFailError([tr("Error: no target info in output of command 'cjc -v':",
+                "错误：命令 'cjc -v' 的输出中没有目标平台信息："), output])
         }
 
         let version = output.split(versionPrefix)[1].trimAscii().split(' ', 1, removeEmpty: true)[0]
@@ -1286,7 +1289,8 @@ public func isPackageExist(fileName: String, filePath: String, logFlag: Bool, pa
     }
 
     if (logFlag) {
-        eprintln("Error: can not find the library '${fileName}' which is listed in ${path}")
+        eprintln(tr("Error: can not find the library '${fileName}' which is listed in ${path}",
+            "错误：找不到 ${path} 中列出的库 '${fileName}'"))
     }
     return false
 }
@@ -1305,7 +1309,8 @@ public func isPackageExist(fileName: String, filePath: String, logFlag: Bool, pa
     }
 
     if (logFlag) {
-        eprintln("Error: can not find the library '${fileName}' which is listed in ${path}")
+        eprintln(tr("Error: can not find the library '${fileName}' which is listed in ${path}",
+            "错误：找不到 ${path} 中列出的库 '${fileName}'"))
     }
     return false
 }
@@ -1345,7 +1350,8 @@ public func isCLibExist(fileName: String, filePath: String, path: String): Bool 
         return true
     }
 
-    eprintln("Error: can not find the library '${fileName}' which is listed in ${path}")
+    eprintln(tr("Error: can not find the library '${fileName}' which is listed in ${path}",
+        "错误：找不到 ${path} 中列出的库 '${fileName}'"))
     return false
 }
 

@@ -71,13 +71,15 @@ public func isWasmCrossCompile(): Bool {
 }
 
 public func unsupportedWasmTargetMessage(target: String): String {
-    "Error: the wasm target '${target}' is not supported, cjpm supports WASI Preview 1 " +
+    tr("Error: the wasm target '${target}' is not supported, cjpm supports WASI Preview 1 " +
         "(${WASM_WASI_ALIASES}), WASI Preview 2 (${WASM_WASIP2_ALIASES}), " +
-        "WASI Preview 3 (${WASM_WASIP3_ALIASES}) and JavaScript (${WASM_JS_ALIASES})"
+        "WASI Preview 3 (${WASM_WASIP3_ALIASES}) and JavaScript (${WASM_JS_ALIASES})",
+        "错误：不支持 wasm 目标平台 '${target}'，cjpm 支持 WASI Preview 1（${WASM_WASI_ALIASES}）、WASI Preview 2（${WASM_WASIP2_ALIASES}）、WASI Preview 3（${WASM_WASIP3_ALIASES}）和 JavaScript（${WASM_JS_ALIASES}）")
 }
 
 public func wasmUnsupportedFeatureMessage(feature: String): String {
-    "Error: ${feature} is not supported for the ${crossCompileTarget} target"
+    tr("Error: ${feature} is not supported for the ${crossCompileTarget} target",
+        "错误：目标平台 ${crossCompileTarget} 不支持 ${feature}")
 }
 
 func wasmTargetSectionsFor(targetConfigMap: HashMap<String, TargetConfig>, target: String): ArrayList<String> {
@@ -126,8 +128,9 @@ public func checkWasmTargetSections(targetConfigMap: HashMap<String, TargetConfi
         for (key in keys) {
             names.add("[target.${key}]")
         }
-        eprintln("Error: ${String.join(names.toArray(), delimiter: ", ")} in ${configFilePath} all configure " +
-            "${canonical}; keep exactly one of these sections")
+        eprintln(tr("Error: ${String.join(names.toArray(), delimiter: ", ")} in ${configFilePath} all configure " +
+            "${canonical}; keep exactly one of these sections",
+            "错误：${configFilePath} 中的 ${String.join(names.toArray(), delimiter: ", ")} 都在配置 ${canonical}，请只保留其中一个"))
         valid = false
     }
     valid

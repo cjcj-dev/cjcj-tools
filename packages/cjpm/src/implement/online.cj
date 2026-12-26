@@ -40,7 +40,8 @@ func getDepPath(name: String, depInfo: DepInfo, prePath: String, globalConfig: G
             globalConfig.gitStack.push((depInfo.git.getOrDefault({=> ""}), commit))
             path
         } else {
-            eprintln("Error: failed to retrieve git dependency ${name}")
+            eprintln(tr("Error: failed to retrieve git dependency ${name}",
+                "错误：获取 git 依赖 ${name} 失败"))
             return (false, false, "")
         }
     }
@@ -74,7 +75,8 @@ func checkGitWorkspace(url: String, dependencyPath: String, targetCommit: String
 
 func setGitRoot(installConfig: InstallConfig): Bool {
     if (installConfig.verbose) {
-        println("cjpm install: installing module from '${installConfig.gitConfig.url}'")
+        println(tr("cjpm install: installing module from '${installConfig.gitConfig.url}'",
+            "cjpm install：正在从 '${installConfig.gitConfig.url}' 安装模块"))
     }
     var gitModule: DepInfo = DepInfo()
     gitModule.git = installConfig.gitConfig.url
@@ -103,7 +105,7 @@ func setGitRoot(installConfig: InstallConfig): Bool {
             rename(path, to: newPath, overwrite: true)
         } catch (e: Exception) {
             eprintln(e.message)
-            eprintln("Error: failed to move ${path}")
+            eprintln(tr("Error: failed to move ${path}", "错误：移动 ${path} 失败"))
             return false
         }
         if (!deleteDirectory(getGitStoragePath().join("git").join(".git-install-temp").toString())) {
@@ -111,7 +113,8 @@ func setGitRoot(installConfig: InstallConfig): Bool {
         }
         installConfig.globalConfig.rootPath = getCanonicalPath(newPath)
         if (!fileExists(getPath(installConfig.globalConfig.rootPath, CONFIG_FILE_NAME))) {
-            eprintln("Error: there is no valid cjpm config in --git ${installConfig.gitConfig.url}")
+            eprintln(tr("Error: there is no valid cjpm config in --git ${installConfig.gitConfig.url}",
+                "错误：--git ${installConfig.gitConfig.url} 中没有有效的 cjpm 配置"))
             return false
         }
         installConfig.globalConfig.targetDir = getPath(installConfig.globalConfig.rootPath, TARGET)

@@ -1925,7 +1925,8 @@ private class IncrementalCache {
                 collectHashMap
             ConcurrentHashMap(hashmap)
         } catch (e: Exception) {
-            eprintln("Warning: failed to parse cache file, clean build will be performed. File location: ${cacheLocation}")
+            eprintln(tr("Warning: failed to parse cache file, clean build will be performed. File location: ${cacheLocation}",
+                "警告：解析缓存文件失败，将执行全量构建。文件位置：${cacheLocation}"))
             eprintln(e.message)
             ConcurrentHashMap()
         }
@@ -1957,7 +1958,8 @@ private func writeJsonToFile(path: Path, cache: ConcurrentHashMap<TaskId, CacheI
         let barray = s.toArray()
         File.writeTo(path, barray)
     } catch (e: Exception) {
-        eprintln("Warning: failed to update cache file. File location: ${path}")
+        eprintln(tr("Warning: failed to update cache file. File location: ${path}",
+            "警告：更新缓存文件失败。文件位置：${path}"))
         eprintln(e.message)
     }
 }
@@ -1965,7 +1967,8 @@ private func writeJsonToFile(path: Path, cache: ConcurrentHashMap<TaskId, CacheI
 
 private func getCompilePackageDesc(compileTask: CompileTask): String {
     if (compileTask.isMultiplatform) {
-        "`${compileTask.sourceSetDir}` part of package `${compileTask.fullName}`"
+        tr("`${compileTask.sourceSetDir}` part of package `${compileTask.fullName}`",
+            "包 `${compileTask.fullName}` 的 `${compileTask.sourceSetDir}` 部分")
     } else {
         "package `${compileTask.fullName}`"
     }
@@ -1996,7 +1999,7 @@ private func callCompiler(compileTask: CompileTask, args: ArrayList<String>, env
         (File(outFilePath, OpenMode.Append), File(errFilePath, OpenMode.Append))
     } catch (e: Exception) {
         eprintln(e.message)
-        eprintln("Error: create '${outFilePath}' failed")
+        eprintln(tr("Error: create '${outFilePath}' failed", "错误：创建 '${outFilePath}' 失败"))
         return false
     }
 
@@ -2011,14 +2014,17 @@ private func callCompiler(compileTask: CompileTask, args: ArrayList<String>, env
                     moveCjcProfToCjpmDir(compileTask, buildConfig.globalConfig.compilePerformanceTargetDir)
                 }
             } else {
-                let errmesg = "Error: failed to compile ${pkgDesc}, return code is ${returnCode}\n"
+                let errmesg = tr("Error: failed to compile ${pkgDesc}, return code is ${returnCode}\n",
+                    "错误：编译 ${pkgDesc} 失败，返回码为 ${returnCode}\n")
                 errFile.write(errmesg.toArray())
             }
         } else {
-            errFile.write("Error: failed to compile ${pkgDesc} with exception occurred\n".toArray())
+            errFile.write(tr("Error: failed to compile ${pkgDesc} with exception occurred\n",
+                "错误：编译 ${pkgDesc} 失败，发生异常\n").toArray())
         }
     } catch (e: Exception) {
-        eprintln("Error: failed to write error log into ${errFilePath}: ${e.message}")
+        eprintln(tr("Error: failed to write error log into ${errFilePath}: ${e.message}",
+            "错误：将错误日志写入 ${errFilePath} 失败：${e.message}"))
         execCmdFlag = false
     }
     outFile.close()
@@ -2044,7 +2050,8 @@ private func moveCjcProfToCjpmDir(compileTask: CompileTask, profcompilePerforman
             copy(pkgNameProfPath, to: profPath, overwrite: true)
             remove(pkgNameProfPath)
         } else {
-            eprintln("Error: cannot find ${pkgNameProfPath.toString()} file")
+            eprintln(tr("Error: cannot find ${pkgNameProfPath.toString()} file",
+                "错误：找不到文件 ${pkgNameProfPath.toString()}"))
         }
     }
     return

@@ -19,7 +19,8 @@ public func doInit(name: String, path: String, outputType: OutputType, initExper
 
     if (initWorkspace) {
         if (initExperimental) {
-            eprintln("Error: cannot use flag '--workspace' together with '--experimental'")
+            eprintln(tr("Error: cannot use flag '--workspace' together with '--experimental'",
+                "错误：标志 '--workspace' 不能与 '--experimental' 同时使用"))
             return false
         }
         addIgnoreInfo(name, path, typeFlag)
@@ -48,13 +49,16 @@ public func doInit(name: String, path: String, outputType: OutputType, initExper
 
 func addIgnoreInfo(name: String, path: String, typeFlag: Bool): Unit {
     if (!name.isEmpty()) {
-        eprintln("Warning: initialize a workspace, the '--name' option is ignored")
+        eprintln(tr("Warning: initialize a workspace, the '--name' option is ignored",
+            "警告：正在初始化工作空间，选项 '--name' 将被忽略"))
     }
     if (!path.isEmpty()) {
-        eprintln("Warning: initialize a workspace, the '--path' option is ignored")
+        eprintln(tr("Warning: initialize a workspace, the '--path' option is ignored",
+            "警告：正在初始化工作空间，选项 '--path' 将被忽略"))
     }
     if (typeFlag) {
-        eprintln("Warning: initialize a workspace, the '--type' option is ignored")
+        eprintln(tr("Warning: initialize a workspace, the '--type' option is ignored",
+            "警告：正在初始化工作空间，选项 '--type' 将被忽略"))
     }
 }
 
@@ -76,8 +80,9 @@ func initModule(name: String, path: String): Option<(String, String)> {
             let dirIndex = clearPath.lastIndexOf(PATH_SPLIT_CHAR) ?? -1
             rootPkgName = clearPath[dirIndex + 1..clearPath.size]
             if (!nameCheck(rootPkgName)) {
-                eprintln("Error: root package name '${rootPkgName}' set by --path is wrong, " +
-                    "please change --path input or set a valid name by option --name")
+                eprintln(tr("Error: root package name '${rootPkgName}' set by --path is wrong, " +
+                    "please change --path input or set a valid name by option --name",
+                    "错误：由 --path 得到的根包名 '${rootPkgName}' 不正确，请修改 --path，或用选项 --name 设置有效的名称"))
                 return Option.None
             }
         }
@@ -85,7 +90,7 @@ func initModule(name: String, path: String): Option<(String, String)> {
             createDirectory(path)
             modPath = getCanonicalPath(path)
         } catch (_: Exception) {
-            eprintln("Error: failed to create directory ${path}")
+            eprintln(tr("Error: failed to create directory ${path}", "错误：创建目录 ${path} 失败"))
             return Option.None
         }
     } else if (rootPkgName.isEmpty()) {
@@ -93,12 +98,13 @@ func initModule(name: String, path: String): Option<(String, String)> {
             var curDir = getCanonicalPath(DIR_CURRENT).split(PATH_SPLIT_CHAR)
             rootPkgName = curDir[curDir.size - 1]
         } catch (_: Exception) {
-            eprintln("Error: failed to read current directory")
+            eprintln(tr("Error: failed to read current directory", "错误：读取当前目录失败"))
             return Option.None
         }
         if (!nameCheck(rootPkgName)) {
-            eprintln("Error: root package name '${rootPkgName}' set by current directory is wrong, " +
-                "please change directory name or set a valid name by option --name")
+            eprintln(tr("Error: root package name '${rootPkgName}' set by current directory is wrong, " +
+                "please change directory name or set a valid name by option --name",
+                "错误：由当前目录得到的根包名 '${rootPkgName}' 不正确，请修改目录名，或用选项 --name 设置有效的名称"))
             return Option.None
         }
     }
@@ -120,7 +126,8 @@ func createModule(rootPkgName: String, modPath: String, outputType: OutputType, 
     let srcDir: String = getPath(modPath, DIR_SRC)
 
     if (fileExists(configFileName)) {
-        eprintln("Warning: the '${CONFIG_FILE_NAME}' file already exists")
+        eprintln(tr("Warning: the '${CONFIG_FILE_NAME}' file already exists",
+            "警告：文件 '${CONFIG_FILE_NAME}' 已存在"))
     } else if (!initTomlFile(rootPkgName, configFileName, outputType, initExperimental)) {
         return false
     }
@@ -147,7 +154,8 @@ func createModule(rootPkgName: String, modPath: String, outputType: OutputType, 
 func createWorkspace(): Bool {
     let configFileName: String = getPath(DIR_CURRENT, CONFIG_FILE_NAME)
     if (fileExists(configFileName)) {
-        eprintln("Warning: the '${CONFIG_FILE_NAME}' file already exists")
+        eprintln(tr("Warning: the '${CONFIG_FILE_NAME}' file already exists",
+            "警告：文件 '${CONFIG_FILE_NAME}' 已存在"))
         return true
     }
 
@@ -200,7 +208,8 @@ func createTomlFile(configFileName: String, tomlInfo: TomlInfo): Bool {
         enc.encode(tomlInfo.serialize())
         f.close()
     } catch (e: Exception) {
-        eprintln("Error: generate the '${CONFIG_FILE_NAME}' file failed")
+        eprintln(tr("Error: generate the '${CONFIG_FILE_NAME}' file failed",
+            "错误：生成文件 '${CONFIG_FILE_NAME}' 失败"))
         return false
     }
     return modifyFilePermission(configFileName)
@@ -209,7 +218,8 @@ func createTomlFile(configFileName: String, tomlInfo: TomlInfo): Bool {
 // Create and open a file named filePath, then write content to fileName.
 public func createAndWriteFile(filePath: String, content: String, mode!: OpenMode = Write): Bool {
     if (directoryExists(filePath)) {
-        eprintln("Error: failed to create '${filePath}', because a directory with the same name already exists")
+        eprintln(tr("Error: failed to create '${filePath}', because a directory with the same name already exists",
+            "错误：无法创建 '${filePath}'，已存在同名目录"))
         return false
     }
 
@@ -224,7 +234,7 @@ public func writeFile(filePath: String, content: String, mode: OpenMode): Bool {
     let f: File = try {
         File(filePath, mode)
     } catch (e: Exception) {
-        let errMsg = "Error: create '${filePath}' failed"
+        let errMsg = tr("Error: create '${filePath}' failed", "错误：创建 '${filePath}' 失败")
         match (e) {
             case fse: FSException => eprintln(errMsg + ". ${fse.message}")
             case _ => eprintln(errMsg)

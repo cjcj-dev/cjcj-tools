@@ -1184,7 +1184,8 @@ private func constructSourceLocations(sourceSets: Array<Node<SourceSetTuple>>): 
         let ssname = name ?? srcDir.toString()
         let isProduct = if (outdegree[it] == 0) {
             if (let Some(false) <- product) {
-                eprintln("Warning: source set `${ssname}` is most specific and is always product, `product = false` is ignored")
+                eprintln(tr("Warning: source set `${ssname}` is most specific and is always product, `product = false` is ignored",
+                    "警告：源集 `${ssname}` 最为具体，始终作为产物，`product = false` 将被忽略"))
             }
             true
         } else { product ?? false }
@@ -1262,7 +1263,8 @@ public enum CJMPError <: ToString {
             case FeatureIsNotDeclared(loc, feature, depName) => PrettyPrinter.printInternal(loc, "feature `${feature}` is not declared by dependency `${depName}`")
             case MultipleEntrySourceSets(locations) => 
                 let sb = StringBuilder()
-                sb.append("Error: multiple entry source sets, only one is allowed.\n")
+                sb.append(tr("Error: multiple entry source sets, only one is allowed.\n",
+                    "错误：存在多个入口源集，只允许一个。\n"))
                 for ((loc, name) in locations) {
                     sb.append("    `${loc}`: ${name}\n")
                 }
@@ -1348,7 +1350,8 @@ private struct NoSourceSetWasSelectedError <: ToString {
 
 private func tryReadDirectory(path: Path) {
     if (!directoryExists(path.toString())) {
-        throw CliFailError("Error: directory '${path}' does not exist or path is too long")
+        throw CliFailError(tr("Error: directory '${path}' does not exist or path is too long",
+            "错误：目录 '${path}' 不存在或路径过长"))
     }
     Directory.readFrom(path)
 }
@@ -1356,7 +1359,7 @@ private func tryReadDirectory(path: Path) {
 public class PrettyPrinter {
     static func printInternal(location: ?Location, message: String): String {
         if (let Some(loc) <- location) {
-            "Error at `${loc}`: ${message}"
+            tr("Error at `${loc}`: ${message}", "`${loc}` 处出错：${message}")
         } else {
             message
         }

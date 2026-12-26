@@ -36,7 +36,8 @@ class PkgTestInfo {
 // Command test implement.
 public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
     if (testConfig.skipBuild && testConfig.noRun) {
-        eprintln("Warning: cjpm doesn't do ${testConfig.origCommand} in current mode")
+        eprintln(tr("Warning: cjpm doesn't do ${testConfig.origCommand} in current mode",
+            "警告：当前模式下 cjpm 不执行 ${testConfig.origCommand}"))
         return true
     }
 
@@ -52,7 +53,8 @@ public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
     testConfig.packagePathsToTest = packagePathsToTest
 
     if (!testConfig.isModuleTest && !testConfig.testModule.isEmpty()) {
-        eprintln("Error: single package unittest option conflicts with module test by '--module'")
+        eprintln(tr("Error: single package unittest option conflicts with module test by '--module'",
+            "错误：单包单元测试选项与 '--module' 指定的模块测试冲突"))
         return false
     }
 
@@ -78,8 +80,9 @@ public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
         let unittestCjo = wasmStdModulePath(targetName, "std.unittest") ?? ""
         if (unittestCjo.isEmpty() || !fileExists(unittestCjo)) {
             let profile = if (isWasmJsTarget(targetName) || isWasmComponentTarget(targetName)) { targetName } else { "wasm32-wasi" }
-            eprintln("Error: running unit tests or benchmarks needs std.unittest built for ${profile}, " +
-                "which this SDK does not provide (missing ${unittestCjo})")
+            eprintln(tr("Error: running unit tests or benchmarks needs std.unittest built for ${profile}, " +
+                "which this SDK does not provide (missing ${unittestCjo})",
+                "错误：运行单元测试或基准测试需要为 ${profile} 构建的 std.unittest，但此 SDK 未提供（缺少 ${unittestCjo}）"))
             return false
         }
     }
@@ -116,7 +119,8 @@ public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
         return false
     }
     if (COMMON_INFO.inWorkspace && !testConfig.isModuleTest && !testConfig.memberModule.isEmpty()) {
-        eprintln("Error: single package unittest option conflicts with -m/--member option")
+        eprintln(tr("Error: single package unittest option conflicts with -m/--member option",
+            "错误：单包单元测试选项与 -m/--member 选项冲突"))
         return false
     }
 
@@ -142,7 +146,8 @@ public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
     } else if (!testConfig.testModule.isEmpty()) {
         for (testModuleName in testConfig.testModule) {
             if (!dm.depAnalysisEngine.finalDepMap.contains(testModuleName)) {
-                eprintln("Error: cannot find module '${testModuleName}' of option '--module'")
+                eprintln(tr("Error: cannot find module '${testModuleName}' of option '--module'",
+                    "错误：找不到选项 '--module' 指定的模块 '${testModuleName}'"))
                 return false
             }
         }
@@ -168,8 +173,9 @@ public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
     }
 
     if (let Some(limit) <- testConfig.progressReportEntriesLimit && limit < 0) {
-        eprintln("Error: illegal format of option '--progress-entries-limit'. " +
-            "Expected positive integer or 0 to disable the limit (default), but got: '${limit}'")
+        eprintln(tr("Error: illegal format of option '--progress-entries-limit'. " +
+            "Expected positive integer or 0 to disable the limit (default), but got: '${limit}'",
+            "错误：选项 '--progress-entries-limit' 的格式不合法。应为正整数，或用 0 取消限制（默认），实际为：'${limit}'"))
         return false
     }
 
@@ -190,9 +196,10 @@ public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
 func startTest(testConfig: TestConfig, scriptConfig: ScriptConfig): Bool {
     let historyFile = Path(testConfig.originTargetPath).join(HISTORY_FILE_NAME).toString()
     if (!fileExists(historyFile)) {
-        eprintln("Error: load file '${historyFile}' failed")
+        eprintln(tr("Error: load file '${historyFile}' failed", "错误：加载文件 '${historyFile}' 失败"))
         if (testConfig.skipBuild) {
-            eprintln("Error: failed to show unittest result, please generate it with '--no-run' option first")
+            eprintln(tr("Error: failed to show unittest result, please generate it with '--no-run' option first",
+                "错误：无法显示单元测试结果，请先使用 '--no-run' 选项生成"))
         }
         return false
     }
@@ -269,7 +276,7 @@ func testArgsCheck(unparseArgs: Array<String>, testConfig: TestConfig): (HashSet
 
     for (val in unparseArgs) {
         if (val.trimAscii().isEmpty()) {
-            eprintln("Error: invalid path '${val}' for 'cjpm test'")
+            eprintln(tr("Error: invalid path '${val}' for 'cjpm test'", "错误：'cjpm test' 的路径 '${val}' 无效"))
             checkFlag = false
             continue
         }
@@ -281,7 +288,8 @@ func testArgsCheck(unparseArgs: Array<String>, testConfig: TestConfig): (HashSet
                     testConfig.customizedOption.add(option)
                 }
             case Short(flag) =>
-                eprintln("Error: unknown command '${val}' for cjpm ${testConfig.origCommand}")
+                eprintln(tr("Error: unknown command '${val}' for cjpm ${testConfig.origCommand}",
+                    "错误：cjpm ${testConfig.origCommand} 不支持命令 '${val}'"))
                 checkFlag = false
             case PkgArg(fqname) =>
                 testConfig.isModuleTest = false
@@ -291,13 +299,14 @@ func testArgsCheck(unparseArgs: Array<String>, testConfig: TestConfig): (HashSet
                 let pname = scanDependency(Path(path))
                     .map { t => ": ${t.packageName}" }
                     .getOrDefault { => "" }
-                eprintln("Error: package arguments as directory paths are deprecated in experimental, please specify full-qualified name of the package instead${pname}")
+                eprintln(tr("Error: package arguments as directory paths are deprecated in experimental, please specify full-qualified name of the package instead${pname}",
+                    "错误：实验模式下已废弃用目录路径指定包，请改用包的全限定名${pname}"))
                 checkFlag = false
             case DirArg(path) where !state.isExperimental =>
                 testConfig.isModuleTest = false
                 packagePathsToTest.add(getCanonicalPath(path))
             case Unknown(path) =>
-                eprintln("Error: the path '${path}' does not exist")
+                eprintln(tr("Error: the path '${path}' does not exist", "错误：路径 '${path}' 不存在"))
                 checkFlag = false
             case _ => () // Check exaustiveness, if planning to change
         }
@@ -333,7 +342,8 @@ func execPreTestArgs(testConfig: TestConfig): Bool {
     let commonInfoCache: CommonInfo = COMMON_INFO
     COMMON_INFO = CommonInfo()
     if (!doBuild(buildConfig)) {
-        eprintln("Error: please execute '${generateBuildCmd(testConfig)}' successfully first")
+        eprintln(tr("Error: please execute '${generateBuildCmd(testConfig)}' successfully first",
+            "错误：请先成功执行 '${generateBuildCmd(testConfig)}'"))
         return false
     }
     testConfig.rebuildList = buildConfig.rebuildList
@@ -516,7 +526,8 @@ func parallelTest(testConfig: TestConfig, testPkgsMap: HashMap<PackageFqName, Pk
     if (!testConfig.isModuleTest) {
         for (pkgFqName in testConfig.packagesToTest) {
             if (!testPkgsMap.contains(pkgFqName)) {
-                eprintln("Warning: unknown package `${pkgFqName}`, it will be ignored")
+                eprintln(tr("Warning: unknown package `${pkgFqName}`, it will be ignored",
+                    "警告：未知的包 `${pkgFqName}`，将被忽略"))
             }
         }
     }
@@ -756,7 +767,8 @@ func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Boo
     let env = getVariables()
 
     if (testConfig.isVerbose || testConfig.profile.verbose) {
-        let verbose: String = "Compiling test package `${pkgInfo.fqname}`: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}\n"
+        let verbose: String = tr("Compiling test package `${pkgInfo.fqname}`: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}\n",
+            "正在编译测试包 `${pkgInfo.fqname}`：${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}\n")
         if (!createAndWriteFile(pkgInfo.outLogFile, verbose)) {
             return false
         }
@@ -1134,7 +1146,8 @@ func parallelCompileTests(
                 logger.log((pkgInfo.outLogFile, pkgInfo.errLogFile))
                 return flag
             } catch (e: Exception) {
-                eprintln("Error: failed to compile tests for `${pkgFqName}` at ${pkgDesc.srcDir.allPaths}: ${e.message}")
+                eprintln(tr("Error: failed to compile tests for `${pkgFqName}` at ${pkgDesc.srcDir.allPaths}: ${e.message}",
+                    "错误：编译位于 ${pkgDesc.srcDir.allPaths} 的 `${pkgFqName}` 的测试失败：${e.message}"))
                 return false
             } finally {
                 sem.release()
@@ -1225,7 +1238,8 @@ class DummyTestFile {
         let env = getVariables()
 
         if (testConfig.isVerbose || testConfig.profile.verbose) {
-            println("Compiling dummy test file: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}")
+            println(tr("Compiling dummy test file: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}",
+                "正在编译占位测试文件：${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}"))
         }
 
         let (compilerTool, compilerArgs) = cjcCompileCommand(cmdList)
@@ -1271,7 +1285,8 @@ main() { testRunnerEntryMain() }"""
         let env = getVariables()
 
         if (testConfig.isVerbose || testConfig.profile.verbose) {
-            println("Compiling test runner: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}")
+            println(tr("Compiling test runner: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}",
+                "正在编译测试运行程序：${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}"))
         }
 
         let (compilerTool, compilerArgs) = cjcCompileCommand(cmdList)
@@ -1326,7 +1341,7 @@ main() { testRunnerEntryMain() }"""
 
 func execAllTests(testPkgsMap: HashMap<PackageFqName, PkgDescTest>, testConfig: TestConfig): Bool {
     if (!testConfig.skipBuild && (testConfig.noRun || testConfig.isVerbose)) {
-        println("   Finished `test` profile compilation")
+        println(tr("   Finished `test` profile compilation", "   `test` 配置编译完成"))
         // Note: Currently IDE relies on the message below to find correct path to test executable.
         println("   Executable files at `${Path(testConfig.globalConfig.targetDir).join(UNITTEST_BIN)}`")
     }
@@ -1386,8 +1401,9 @@ func makeExecutableTests(testConfig: TestConfig, pkgFullNames: Collection<PkgDes
 func validateOutputAndReport(targetDir: String, pkgFullName: String, isCross: Bool): Bool {
     let output = getOutput(targetDir, pkgFullName, isCross)
     if (!fileExists(output)) {
-        eprintln("Error: failed to show unittest result, " +
-            "please generate the '${output}' file with '--no-run' option first")
+        eprintln(tr("Error: failed to show unittest result, " +
+            "please generate the '${output}' file with '--no-run' option first",
+            "错误：无法显示单元测试结果，请先使用 '--no-run' 选项生成文件 '${output}'"))
         false
     } else {
         true
@@ -1468,9 +1484,10 @@ public func combineDevDependencies(tomlInfo: TomlInfo): Bool {
             var dep = tomlInfo.dependencies[devDepName]
             let (isAlternative, errInfo) = dep.isAlternative(devDep)
             if (!errInfo.isEmpty()) {
-                eprintln("Error: modules with name '${devDepName}' in dependency tree are conflicted, " +
+                eprintln(tr("Error: modules with name '${devDepName}' in dependency tree are conflicted, " +
                     "which is detected from test-dependencies. " +
-                    "Please check test-dependencies config in ${Path(DIR_CURRENT).join(CONFIG_FILE_NAME).toString()}")
+                    "Please check test-dependencies config in ${Path(DIR_CURRENT).join(CONFIG_FILE_NAME).toString()}",
+                    "错误：依赖树中名为 '${devDepName}' 的模块存在冲突（来自 test-dependencies）。请检查 ${Path(DIR_CURRENT).join(CONFIG_FILE_NAME).toString()} 中的 test-dependencies 配置"))
                 eprintln(errInfo)
                 return false
             }

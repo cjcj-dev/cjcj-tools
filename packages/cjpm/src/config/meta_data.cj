@@ -174,11 +174,13 @@ public class ArtifactIndex <: Serializable<ArtifactIndex> {
             return true
         } catch (e: CryptoException) { 
             eprintln("Error: ${e.message}")
-            eprintln("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation")
+            eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
+                "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
             return false
         } catch (e: Exception) {
             eprintln(e.message)
-            eprintln("Error: failed to generate sha256 check-sum for tarball '${filePath}'")
+            eprintln(tr("Error: failed to generate sha256 check-sum for tarball '${filePath}'",
+                "错误：为压缩包 '${filePath}' 生成 sha256 校验和失败"))
             return false
         }
     }
@@ -321,7 +323,8 @@ public class MetaData <: Serializable<MetaData> {
     func checkUrl(url: String, field: String): Bool {
         let trimmedUrl: String = url.trimAscii()
         if (!trimmedUrl.isEmpty() && (!checkLegalUrl(trimmedUrl) || !checkSafeUrl(trimmedUrl))) {
-            eprintln("Error: url '${trimmedUrl}' in field 'package.${field}' of current module is illegal")
+            eprintln(tr("Error: url '${trimmedUrl}' in field 'package.${field}' of current module is illegal",
+                "错误：当前模块的 'package.${field}' 字段中的 URL '${trimmedUrl}' 不合法"))
             return false
         }
         return true
@@ -330,11 +333,13 @@ public class MetaData <: Serializable<MetaData> {
     func checkConfigSize(): Bool {
         var flag = true
         if (this.tag.size > MAX_SIZE_OF_TAG) {
-            eprintln("Error: size of field 'tag' cannot be over ${MAX_SIZE_OF_TAG}")
+            eprintln(tr("Error: size of field 'tag' cannot be over ${MAX_SIZE_OF_TAG}",
+                "错误：'tag' 字段的数量不能超过 ${MAX_SIZE_OF_TAG}"))
             flag = false
         }
         if (this.category.size > MAX_SIZE_OF_TAG) {
-            eprintln("Error: size of field 'category' cannot be over ${MAX_SIZE_OF_TAG}")
+            eprintln(tr("Error: size of field 'category' cannot be over ${MAX_SIZE_OF_TAG}",
+                "错误：'category' 字段的数量不能超过 ${MAX_SIZE_OF_TAG}"))
             flag = false
         }
         return flag
@@ -345,7 +350,8 @@ public class MetaData <: Serializable<MetaData> {
         for (index in 0..this.category.size) {
             let lowerCat = this.category[index].toAsciiLower()
             if (!CATEGORY_SET.contains(lowerCat)) {
-                eprintln("Error: category '${this.category[index]}' is invalid, please check cjpm documentation for valid category names")
+                eprintln(tr("Error: category '${this.category[index]}' is invalid, please check cjpm documentation for valid category names",
+                    "错误：类别 '${this.category[index]}' 无效，有效的类别名称请查阅 cjpm 文档"))
                 flag = false
             } else {
                 this.category[index] = this.category[index].toAsciiTitle().replace(" And ", " and ")
@@ -384,7 +390,7 @@ public func checkBundleName(val: String, nameType: String): Bool {
     }
 
     if ((nameType == META_ORGANIZATION) && (val == DEFAULT_ORGANIZATION)) {
-        eprintln("Error: organization name cannot be 'default'")
+        eprintln(tr("Error: organization name cannot be 'default'", "错误：组织名不能为 'default'"))
         return false
     }
 

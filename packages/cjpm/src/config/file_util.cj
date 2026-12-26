@@ -27,7 +27,8 @@ public func deleteDirectory(dirPath: String): Bool {
         } catch (e: Exception) {
             if (cnt == 4) {
                 eprintln(e.message)
-                eprintln("Error: failed to delete the '${dirPath}' directory")
+                eprintln(tr("Error: failed to delete the '${dirPath}' directory",
+                    "错误：删除目录 '${dirPath}' 失败"))
                 return false
             }
             sleep(Duration.millisecond * 200)
@@ -43,7 +44,8 @@ public func deleteDirectory(dirPath: String): Bool {
             fsRemove(dirPath, recursive: true)
         } catch (e: Exception) {
             eprintln(e.message)
-            eprintln("Error: failed to delete the '${dirPath}' directory")
+            eprintln(tr("Error: failed to delete the '${dirPath}' directory",
+                "错误：删除目录 '${dirPath}' 失败"))
             return false
         }
     }
@@ -57,7 +59,8 @@ public func createDirectory(dirPath: String): Bool {
                 Directory.create(dirPath, recursive: true)
             } catch (e: Exception) {
                 eprintln(e.message)
-                eprintln("Error: failed to create the '${dirPath}' directory")
+                eprintln(tr("Error: failed to create the '${dirPath}' directory",
+                    "错误：创建目录 '${dirPath}' 失败"))
                 return false
             }
         }
@@ -79,7 +82,8 @@ public func deleteFile(filePath: String): Bool {
         } catch (e: Exception) {
             if (cnt == 4) {
                 eprintln(e.message)
-                eprintln("Error: failed to delete the '${filePath}' file")
+                eprintln(tr("Error: failed to delete the '${filePath}' file",
+                    "错误：删除文件 '${filePath}' 失败"))
                 return false
             }
             sleep(Duration.millisecond * 200)
@@ -95,7 +99,7 @@ public func deleteFile(filePath: String): Bool {
             fsRemove(filePath)
         } catch (e: Exception) {
             eprintln(e.message)
-            eprintln("Error: failed to delete the '${filePath}' file")
+            eprintln(tr("Error: failed to delete the '${filePath}' file", "错误：删除文件 '${filePath}' 失败"))
             return false
         }
     }
@@ -152,7 +156,7 @@ public func getAbsolutePath(path: String): (String, Bool) {
         }
         return (ppath, true)
     } catch (e: IllegalArgumentException) {
-        eprintln("Illegal path: ${path}.")
+        eprintln(tr("Illegal path: ${path}.", "非法路径：${path}。"))
         return (path, false)
     }
 }
@@ -191,7 +195,8 @@ public func fileExistsWithExactName(path: Path): Bool {
             }
         }
     } catch (e: FSException) {
-        eprintln("Error: cannot list directory '${path.parent}': ${e.message}")
+        eprintln(tr("Error: cannot list directory '${path.parent}': ${e.message}",
+            "错误：无法列出目录 '${path.parent}'：${e.message}"))
     }
     return false
 }

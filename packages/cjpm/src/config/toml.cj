@@ -55,10 +55,12 @@ public class TomlInfo <: Serializable<TomlInfo> {
 
     public func isCompatible(): (Bool, String) {
         if (this.isWorkSpaceConfig && this.isPkgConfig) {
-            return (false, "only one of 'workspace' or 'package' fields can exist")
+            return (false, tr("only one of 'workspace' or 'package' fields can exist",
+                "'workspace' 和 'package' 字段只能存在一个"))
         }
         if (!this.isWorkSpaceConfig && !this.isPkgConfig) {
-            return (false, "one of 'workspace' or 'package' fields must exist")
+            return (false, tr("one of 'workspace' or 'package' fields must exist",
+                "'workspace' 和 'package' 字段必须存在一个"))
         }
         return (true, "")
     }
@@ -400,7 +402,8 @@ public class ModuleTomlDocument {
             }
             return tomlInfo
         } catch (e: Exception) {
-            eprintln("${e.message}\nError: parse the '${tomlFile}' file failed")
+            eprintln(tr("${e.message}\nError: parse the '${tomlFile}' file failed",
+                "${e.message}\n错误：解析文件 '${tomlFile}' 失败"))
             return Option<TomlInfo>.None
         }
     }
@@ -411,14 +414,15 @@ public func loadModuleDocument(path: String): Option<ModuleTomlDocument> {
     let tomlFile = Path(path).join(CONFIG_FILE_NAME).toString()
 
     if (!fileExists(tomlFile)) {
-        eprintln("Error: the file '${tomlFile}' does not exist")
+        eprintln(tr("Error: the file '${tomlFile}' does not exist", "错误：文件 '${tomlFile}' 不存在"))
         return Option<ModuleTomlDocument>.None
     }
 
     let canonicalModulePath = try {
         getCanonicalPath(path)
     } catch (e: Exception) {
-        eprintln("${e.message}\nError: canonicalize the module path '${path}' failed")
+        eprintln(tr("${e.message}\nError: canonicalize the module path '${path}' failed",
+            "${e.message}\n错误：规范化模块路径 '${path}' 失败"))
         return Option<ModuleTomlDocument>.None
     }
 
@@ -426,7 +430,8 @@ public func loadModuleDocument(path: String): Option<ModuleTomlDocument> {
         let mapping = DecoderToml(File.readFrom(tomlFile)).decode()
         return ModuleTomlDocument(mapping, tomlFile, canonicalModulePath)
     } catch (e: Exception) {
-        eprintln("${e.message}\nError: parse the '${tomlFile}' file failed")
+        eprintln(tr("${e.message}\nError: parse the '${tomlFile}' file failed",
+            "${e.message}\n错误：解析文件 '${tomlFile}' 失败"))
         return Option<ModuleTomlDocument>.None
     }
 }
@@ -442,7 +447,7 @@ public func loadStringFromFile(file: String): (String, Bool) {
     try {
         buf = String.fromUtf8(File.readFrom(file))
     } catch (e: Exception) {
-        eprintln("Error: ${e.toString()} at ${file}")
+        eprintln(tr("Error: ${e.toString()} at ${file}", "错误：${file}：${e.toString()}"))
         return (buf, false)
     }
     return (buf, true)
@@ -460,11 +465,12 @@ public func verifyModuleConfigPre(cfg: TomlInfo, path: String, rootPath: String,
     let configFilePath: String = Path(path).join(CONFIG_FILE_NAME).toString()
     let (flag, errInfo) = cfg.isCompatible()
     if (!flag) {
-        eprintln("Error: ${errInfo} at ${configFilePath}")
+        eprintln(tr("Error: ${errInfo} at ${configFilePath}", "错误：${configFilePath}：${errInfo}"))
         return false
     }
     if (cfg.isWorkSpaceConfig && getCanonicalPath(path) != getCanonicalPath(rootPath)) {
-        eprintln("Error: the member module can't be another workspace at ${configFilePath}")
+        eprintln(tr("Error: the member module can't be another workspace at ${configFilePath}",
+            "错误：${configFilePath}：成员模块不能是另一个工作空间"))
         return false
     }
 

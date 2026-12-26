@@ -83,8 +83,9 @@ func checkSubPkgDep(superPkg: String, edges: HashMap<String, ArrayList<String>>,
     usedPkg: HashSet<String>): Bool {
     usedPkg.add(curPkg)
     if (superPkg == curPkg.split(".")[0]) {
-        eprintln("Error: combined package '${superPkg}' is depended (directly or indirectly) " +
-            "by its sub package '${curPkg}', cannot combine it")
+        eprintln(tr("Error: combined package '${superPkg}' is depended (directly or indirectly) " +
+            "by its sub package '${curPkg}', cannot combine it",
+            "错误：合并包 '${superPkg}' 被其子包 '${curPkg}' 直接或间接依赖，无法合并"))
         return false
     }
     for (subPkg in edges.get(curPkg) ?? ArrayList<String>()) {
@@ -117,7 +118,7 @@ func lackPackageCheck(topoData: DepModel) {
     }
     if (lackPackage.size != 0) {
         sort(lackPackage, by: cmpStr, stable: true)
-        eprintln("Error: can not find the following dependencies")
+        eprintln(tr("Error: can not find the following dependencies", "错误：找不到以下依赖"))
         for (packageName in lackPackage) {
             let importers = ArrayList<String>(topoData.edges[packageName])
             sort(importers, by: cmpStr, stable: true)

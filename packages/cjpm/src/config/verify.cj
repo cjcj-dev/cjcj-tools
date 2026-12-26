@@ -46,14 +46,15 @@ let REGEXP_COMMAND_INJECTION = "[|;&$><`!\n]+"
 // Check root package name in cjpm.toml.
 public func nameCheck(text: String, path: String): Bool {
     if (text.size == 0) {
-        eprintln("Error: the 'name' field in ${path} can't be empty")
+        eprintln(tr("Error: the 'name' field in ${path} can't be empty", "错误：${path} 中的 'name' 字段不能为空"))
         return false
     }
     let matched = Regex(REGEXP_CONDITON_VALUE)
     match (matched.find(text)) {
         case Some(_) => return true
-        case None => eprintln("Error: the 'name' field '${text}' in ${path} is wrong, " +
-            "the example is '${EXAMPLE_ROOT_PACKAGE_NAME}'")
+        case None => eprintln(tr("Error: the 'name' field '${text}' in ${path} is wrong, " +
+            "the example is '${EXAMPLE_ROOT_PACKAGE_NAME}'",
+            "错误：${path} 中的 'name' 字段 '${text}' 不正确，示例：'${EXAMPLE_ROOT_PACKAGE_NAME}'"))
     }
     return false
 }
@@ -66,8 +67,9 @@ public func organizationCheck(text: String, path: String): Bool {
     let matched = Regex(REGEXP_CONDITON_VALUE)
     match (matched.find(text)) {
         case Some(_) => return true
-        case None => eprintln("Error: the 'organization' field '${text}' in ${path} is wrong, " +
-            "the example is '${EXAMPLE_ORG_NAME}'")
+        case None => eprintln(tr("Error: the 'organization' field '${text}' in ${path} is wrong, " +
+            "the example is '${EXAMPLE_ORG_NAME}'",
+            "错误：${path} 中的 'organization' 字段 '${text}' 不正确，示例：'${EXAMPLE_ORG_NAME}'"))
     }
     return false
 }
@@ -84,7 +86,8 @@ public func analyzingPackageName(pkgName: String): (String, String) {
 public func dependenciesNameCheck(text: String, path: String): Bool {
     let (org, name) = analyzingPackageName(text)
     if (name.size == 0) {
-        eprintln("Error: the name of dependency in ${path} can't be empty")
+        eprintln(tr("Error: the name of dependency in ${path} can't be empty",
+            "错误：${path} 中的依赖名不能为空"))
         return false
     }
 
@@ -93,8 +96,9 @@ public func dependenciesNameCheck(text: String, path: String): Bool {
         return true
     }
 
-    eprintln("Error: the name of dependency '${text}' in ${path} is wrong, " +
-        "the example is '${EXAMPLE_ROOT_PACKAGE_NAME}' or '${EXAMPLE_NAME_WITH_ORG}'")
+    eprintln(tr("Error: the name of dependency '${text}' in ${path} is wrong, " +
+        "the example is '${EXAMPLE_ROOT_PACKAGE_NAME}' or '${EXAMPLE_NAME_WITH_ORG}'",
+        "错误：${path} 中的依赖名 '${text}' 不正确，示例：'${EXAMPLE_ROOT_PACKAGE_NAME}' 或 '${EXAMPLE_NAME_WITH_ORG}'"))
     return false
 }
 
@@ -106,15 +110,17 @@ public func keepPkgVisibilityPkgCheck(buildConfig: BuildConfig) {
             if (!recordKeepPkgsSet.contains(fullName)) {
                 recordKeepPkgsSet.add(fullName)
             } else {
-                println("Warning: The package '${fullName}' is duplicated within " +
-                    "field 'profile.build.lto.keep-pkg-visibility'")
+                println(tr("Warning: The package '${fullName}' is duplicated within " +
+                    "field 'profile.build.lto.keep-pkg-visibility'",
+                    "警告：包 '${fullName}' 在 'profile.build.lto.keep-pkg-visibility' 字段中重复"))
             }
 
             // check whether the package is associated with the project
             if (!buildConfig.packageList.all.contains(fullName) && !buildConfig.binDepMap.contains(fullName) &&
                 !buildConfig.crossBinDepMap.contains(fullName)) {
-                println("Warning: The package '${fullName}' was not in the project, " +
-                    "which is specified in field 'profile.build.lto.keep-pkg-visibility'")
+                println(tr("Warning: The package '${fullName}' was not in the project, " +
+                    "which is specified in field 'profile.build.lto.keep-pkg-visibility'",
+                    "警告：'profile.build.lto.keep-pkg-visibility' 字段中指定的包 '${fullName}' 不在项目中"))
             }
         }
     }
@@ -123,7 +129,8 @@ public func keepPkgVisibilityPkgCheck(buildConfig: BuildConfig) {
 public func keepPkgVisibilityNameCheck(text: String): Bool {
     let (org, name) = analyzingPackageName(text)
     if (name.size == 0) {
-        eprintln("Error: the name of package in field 'profile.build.lto.keep-pkg-visibility' can't be empty")
+        eprintln(tr("Error: the name of package in field 'profile.build.lto.keep-pkg-visibility' can't be empty",
+            "错误：'profile.build.lto.keep-pkg-visibility' 字段中的包名不能为空"))
         return false
     }
 
@@ -132,37 +139,41 @@ public func keepPkgVisibilityNameCheck(text: String): Bool {
         return true
     }
 
-    eprintln("Error: the name of organization or package '${text}' in field 'profile.build.lto.keep-pkg-visibility'" +
+    eprintln(tr("Error: the name of organization or package '${text}' in field 'profile.build.lto.keep-pkg-visibility'" +
         " does not follow naming conventions, " +
-        "the example is '${EXAMPLE_ROOT_PACKAGE_NAME}' or '${EXAMPLE_NAME_WITH_ORG}'")
+        "the example is '${EXAMPLE_ROOT_PACKAGE_NAME}' or '${EXAMPLE_NAME_WITH_ORG}'",
+        "错误：'profile.build.lto.keep-pkg-visibility' 字段中的组织名或包名 '${text}' 不符合命名规范，示例：'${EXAMPLE_ROOT_PACKAGE_NAME}' 或 '${EXAMPLE_NAME_WITH_ORG}'"))
     return false
 }
 
 // Check initial root package name.
 public func nameCheck(text: String): Bool {
     if (text.size == 0) {
-        eprintln("Error: the 'name' field can't be empty")
+        eprintln(tr("Error: the 'name' field can't be empty", "错误：'name' 字段不能为空"))
         return false
     }
     var matched = Regex(REGEXP_CONDITON_VALUE)
     match (matched.find(text)) {
         case Some(_) => return true
-        case None => eprintln("Error: the 'name' field '${text}' is wrong, " +
-            "the example is '${EXAMPLE_ROOT_PACKAGE_NAME}'")
+        case None => eprintln(tr("Error: the 'name' field '${text}' is wrong, " +
+            "the example is '${EXAMPLE_ROOT_PACKAGE_NAME}'",
+            "错误：'name' 字段 '${text}' 不正确，示例：'${EXAMPLE_ROOT_PACKAGE_NAME}'"))
     }
     return false
 }
 
 func cLibNameCheck(text: String, path: String): Bool {
     if (text.size == 0) {
-        eprintln("Error: the c-library name can't be empty which is listed in 'ffi.c' field at ${path}")
+        eprintln(tr("Error: the c-library name can't be empty which is listed in 'ffi.c' field at ${path}",
+            "错误：${path} 的 'ffi.c' 字段中列出的 C 库名不能为空"))
         return false
     }
     let matched = Regex(REGEXP_C_LIB_NAME)
     match (matched.find(text)) {
         case Some(_) => return true
-        case None => eprintln("Error: the c-library name '${text}' is wrong " +
-            "which is listed in 'ffi.c' field at ${path}")
+        case None => eprintln(tr("Error: the c-library name '${text}' is wrong " +
+            "which is listed in 'ffi.c' field at ${path}",
+            "错误：${path} 的 'ffi.c' 字段中列出的 C 库名 '${text}' 不正确"))
     }
     return false
 }
@@ -170,14 +181,16 @@ func cLibNameCheck(text: String, path: String): Bool {
 // Check version in cjpm.toml.
 func versionCheck(text: String, path: String): Bool {
     if (text.isEmpty()) {
-        eprintln("Error: the 'version' field in ${path} can't be empty")
+        eprintln(tr("Error: the 'version' field in ${path} can't be empty",
+            "错误：${path} 中的 'version' 字段不能为空"))
         return false
     }
     let matched = Regex(REGEXP_VERSION)
     match (matched.find(text)) {
         case Some(_) => return true
-        case None => eprintln("Error: the 'version' field '${text}' in ${path} is wrong, " +
-            "the example is '${EXAMPLE_MODULE_VERSION}'")
+        case None => eprintln(tr("Error: the 'version' field '${text}' in ${path} is wrong, " +
+            "the example is '${EXAMPLE_MODULE_VERSION}'",
+            "错误：${path} 中的 'version' 字段 '${text}' 不正确，示例：'${EXAMPLE_MODULE_VERSION}'"))
     }
     return false
 }
@@ -194,14 +207,16 @@ public func nameVersionCheck(text: String): Bool {
 // Check central dependencies version in cjpm.toml.
 func centralVersionCheck(name: String, text: String, path: String): Bool {
     if (name.isEmpty()) {
-        eprintln("Error: name of dependency from central repository in ${path} can't be empty")
+        eprintln(tr("Error: name of dependency from central repository in ${path} can't be empty",
+            "错误：${path} 中的中心仓依赖名不能为空"))
         return false
     }
     let matched = Regex(REGEXP_DEP_REQUIRE)
     match (matched.find(text)) {
         case Some(_) => return true
-        case None => eprintln("Error: version '${text}' for central repository dependency '${name}' in ${path} " +
-            "is wrong, the example is '1.2.3', '[1.2.3, 1.4.5)' or '(, 1.0.0), [2.0.0, )'")
+        case None => eprintln(tr("Error: version '${text}' for central repository dependency '${name}' in ${path} " +
+            "is wrong, the example is '1.2.3', '[1.2.3, 1.4.5)' or '(, 1.0.0), [2.0.0, )'",
+            "错误：${path} 中的中心仓依赖 '${name}' 的版本 '${text}' 不正确，示例：'1.2.3'、'[1.2.3, 1.4.5)' 或 '(, 1.0.0), [2.0.0, )'"))
     }
     return false
 }
@@ -209,14 +224,16 @@ func centralVersionCheck(name: String, text: String, path: String): Bool {
 // Check cjc_version in cjpm.toml.
 func cjcVersionCheck(text: String, path: String): Bool {
     if (text.isEmpty()) {
-        eprintln("Error: the '${FILE_VERSION}' field in ${path} can't be empty")
+        eprintln(tr("Error: the '${FILE_VERSION}' field in ${path} can't be empty",
+            "错误：${path} 中的 '${FILE_VERSION}' 字段不能为空"))
         return false
     }
     let matched = Regex(REGEXP_VERSION)
     match (matched.find(text)) {
         case Some(_) => return true
-        case None => eprintln("Error: the '${FILE_VERSION}' field '${text}' in ${path} is wrong, " +
-            "the example is '${EXAMPLE_CJC_VERSION}'")
+        case None => eprintln(tr("Error: the '${FILE_VERSION}' field '${text}' in ${path} is wrong, " +
+            "the example is '${EXAMPLE_CJC_VERSION}'",
+            "错误：${path} 中的 '${FILE_VERSION}' 字段 '${text}' 不正确，示例：'${EXAMPLE_CJC_VERSION}'"))
     }
     return false
 }
@@ -224,7 +241,8 @@ func cjcVersionCheck(text: String, path: String): Bool {
 // Check output_type in cjpm.toml.
 func outputTypeCheck(text: String, path: String): Bool {
     if (!OutputType.fromString(text).isValid) {
-        eprintln("Error: the 'output-type' field in ${path} is wrong, optional value are '${Static}/${Dynamic}/${Exe}'.")
+        eprintln(tr("Error: the 'output-type' field in ${path} is wrong, optional value are '${Static}/${Dynamic}/${Exe}'.",
+            "错误：${path} 中的 'output-type' 字段不正确，可选值为 '${Static}/${Dynamic}/${Exe}'。"))
         return false
     }
     return true
@@ -239,7 +257,8 @@ public func ltoValueCheck(text: String, path: String): Bool {
 
     if (!LTO_TYPE_LIST.contains(text)) {
         let options: String = String.join(LTO_TYPE_LIST, delimiter: "/")
-        eprintln("Error: the 'lto' field in ${path} is wrong, optional value are '${options}'")
+        eprintln(tr("Error: the 'lto' field in ${path} is wrong, optional value are '${options}'",
+            "错误：${path} 中的 'lto' 字段不正确，可选值为 '${options}'"))
         return false
     }
 
@@ -314,7 +333,8 @@ public func sourcePathCheck(path: Path): Bool {
 public func customizedOptionCheck(option: String, path: String): Bool {
     let hasPath: Bool = !path.isEmpty()
     if (option.size <= 1) {
-        var errorString: String = "Error: the length of customized key must be greater than 1"
+        var errorString: String = tr("Error: the length of customized key must be greater than 1",
+            "错误：自定义键的长度必须大于 1")
         if (hasPath) {
             errorString += " in ${path}"
         }
@@ -325,11 +345,13 @@ public func customizedOptionCheck(option: String, path: String): Bool {
     match (matched.find(option)) {
         case Some(_) => return true
         case None =>
-            var errorString: String = "Error: the customized key '${option}'"
+            var errorString: String = tr("Error: the customized key '${option}'",
+                "错误：自定义键 '${option}'")
             if (hasPath) {
                 errorString += " in ${path}"
             }
-            errorString += " is wrong, the example is '${EXAMPLE_CONDITON_VALUE}'"
+            errorString += tr(" is wrong, the example is '${EXAMPLE_CONDITON_VALUE}'",
+                " 不正确，示例：'${EXAMPLE_CONDITON_VALUE}'")
             eprintln(errorString)
     }
     return false
@@ -338,12 +360,14 @@ public func customizedOptionCheck(option: String, path: String): Bool {
 // Check dependencies 'path' field in cjpm.toml.
 func depPathCheck(text: String, errLoc: String, modulePath: String, moduleName: String): Bool {
     if (text.isEmpty()) {
-        eprintln("Error: the path can't be empty which is listed in ${errLoc}")
+        eprintln(tr("Error: the path can't be empty which is listed in ${errLoc}",
+            "错误：${errLoc} 中列出的路径不能为空"))
         return false
     }
     let depPath: String = getPath(modulePath, text)
     if (!directoryExists(depPath)) {
-        eprintln("Error: the path '${text}' of module '${moduleName}' does not exist which is listed in ${errLoc}")
+        eprintln(tr("Error: the path '${text}' of module '${moduleName}' does not exist which is listed in ${errLoc}",
+            "错误：${errLoc} 中列出的模块 '${moduleName}' 的路径 '${text}' 不存在"))
         return false
     }
     return true
@@ -355,13 +379,15 @@ public func srcDirCheck(text: String, path: String, configPath: String): Bool {
     }
     let srcDirPath = getPath(path, text)
     if (!directoryExists(srcDirPath)) {
-        eprintln("Error: path of src directory '${text}' in ${configPath} does not exist")
+        eprintln(tr("Error: path of src directory '${text}' in ${configPath} does not exist",
+            "错误：${configPath} 中的源码目录 '${text}' 不存在"))
         return false
     }
     let curDirPath = getCanonicalPath(path)
     if (!srcDirPath.startsWith(curDirPath)) {
-        eprintln("Error: src file directory ${text} must be contained in module directory. " +
-            "Please check field 'src-dir' in ${configPath}")
+        eprintln(tr("Error: src file directory ${text} must be contained in module directory. " +
+            "Please check field 'src-dir' in ${configPath}",
+            "错误：源码目录 ${text} 必须位于模块目录内。请检查 ${configPath} 中的 'src-dir' 字段"))
         return false
     }
     return true
@@ -371,8 +397,9 @@ public func envNameCheck(envName: String, cmd: String, configFilePath: String): 
     var matched = Regex(REGEXP_CONDITON_VALUE)
     match (matched.find(envName)) {
         case Some(_) => return true
-        case None => eprintln("Error: environment name '${envName}' in profile '${cmd}' in ${configFilePath} " +
-            "is wrong, the example is '${EXAMPLE_ENV_NAME}'")
+        case None => eprintln(tr("Error: environment name '${envName}' in profile '${cmd}' in ${configFilePath} " +
+            "is wrong, the example is '${EXAMPLE_ENV_NAME}'",
+            "错误：${configFilePath} 中 profile '${cmd}' 的环境变量名 '${envName}' 不正确，示例：'${EXAMPLE_ENV_NAME}'"))
     }
     return false
 }
@@ -404,8 +431,9 @@ func fixTestOption(compileOption: String, configFilePath: String): String {
     }
 
     if (!flag) {
-        eprintln("Warning: '--test' in compile option of '${configFilePath}' will be ignored, " +
-            "test configuration will be automatically added by 'cjpm test'")
+        eprintln(tr("Warning: '--test' in compile option of '${configFilePath}' will be ignored, " +
+            "test configuration will be automatically added by 'cjpm test'",
+            "警告：'${configFilePath}' 编译选项中的 '--test' 将被忽略，'cjpm test' 会自动添加测试配置"))
     }
 
     return res

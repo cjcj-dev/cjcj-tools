@@ -80,7 +80,7 @@ public class BoundedFileLogger {
                 }
             } catch (e: Exception) {
                 eprintln(e.message)
-                eprintln("Error: failed to read '${logFile}'")
+                eprintln(tr("Error: failed to read '${logFile}'", "错误：读取 '${logFile}' 失败"))
                 return false
             }
             return true

@@ -362,7 +362,8 @@ public func checkCliEnvVars(envVar: String, optionName: String): Bool {
     for (matchData in matchDataArray) {
         let key = matchData.matchString(0)
         if (keyRegex.find(key).isNone()) {
-            eprintln("Error: the environment variable '${key}' is wrong in '${optionName}'")
+            eprintln(tr("Error: the environment variable '${key}' is wrong in '${optionName}'",
+                "错误：'${optionName}' 中的环境变量 '${key}' 不正确"))
             return false
         }
     }
@@ -374,7 +375,8 @@ public func checkEnvKeys(key: String, path: String): Bool {
     var matched = Regex(#"^\${[a-zA-Z]+[_a-zA-Z0-9]*}$"#)
     if (matched.find(key).isNone()) {
         let jsonPath = path + PATH_SPLIT_CHAR + CONFIG_FILE_NAME
-        eprintln("Error: the environment variable '${key}' is wrong in ${jsonPath}")
+        eprintln(tr("Error: the environment variable '${key}' is wrong in ${jsonPath}",
+            "错误：${jsonPath} 中的环境变量 '${key}' 不正确"))
         return false
     }
     return true

@@ -62,6 +62,6 @@ public func checkExpandedCmd(arguments: ArrayList<String>): Bool {
         arguments[0] = filePath
         return runExpandedCmd(arguments)
     }
-    eprintln("Error: unknown command '${arguments[0]}' for cjpm")
+    eprintln(tr("Error: unknown command '${arguments[0]}' for cjpm", "错误：cjpm 不支持命令 '${arguments[0]}'"))
     return false
 }

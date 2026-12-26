@@ -23,6 +23,7 @@ Usage:
 
 Available options:
   -h, --help                  help for run
+  --lang <auto|zh|en>         language of cjpm messages (default: auto)
   --name <value>              name of the executable product to run, default to 'main'
   --build-args <value>        the arguments to pass to the build process
   --skip-build                skip compile, only run the executable product
@@ -36,6 +37,29 @@ Available options:
   -V, --verbose               enable verbose
   --skip-script               disable script 'build.cj'
   -- <values>                 pass all arguments after '--' to the executable product."""
+
+    private let RUN_USAGE_ZH: String = """
+编译并运行可执行产物。
+
+用法：
+  cjpm run [选项]
+
+可用选项：
+  -h, --help                  显示 run 的帮助信息
+  --lang <auto|zh|en>         cjpm 消息的语言（默认：auto）
+  --name <value>              要运行的可执行产物名称，默认为 'main'
+  --build-args <value>        传递给构建过程的参数
+  --skip-build                跳过编译，只运行可执行产物
+  --run-args <value>          传递给可执行产物的参数
+  --target-dir <value>        指定目标目录
+  --target <value>            通过 Node.js 运行 wasm32-wasi 或 wasm32-js 产物
+  --wasm-threads              向目标编译器传递 Wasm 线程特性
+  --enable-features <value>   显式指定要启用的特性列表，以逗号分隔
+  --no-feature-deduce         禁止根据其他选项、机器属性等自动启用特性
+  -g                          启用调试版本
+  -V, --verbose               启用详细输出
+  --skip-script               禁用脚本 'build.cj'
+  -- <values>                 将 '--' 之后的所有参数传递给可执行产物。"""
   
 
     init(args: Array<String>) {
@@ -46,7 +70,7 @@ Available options:
     }
 
     public override func printPass(): Unit {
-        print("\ncjpm run finished\n")
+        print(tr("\ncjpm run finished\n", "\ncjpm run 运行结束\n"))
     }
 
     func handleUnparseArgs(unparseArgs: Array<String>): Bool {
@@ -55,42 +79,45 @@ Available options:
         }
 
         if (unparseArgs.contains("--name")) {
-            eprintln("Error: the '--name' option needs a value")
+            eprintln(tr("Error: the '--name' option needs a value", "错误：选项 '--name' 需要一个值"))
             return false
         }
 
         if (unparseArgs.contains("--build-args")) {
-            eprintln("Error: the '--build-args' option needs a value")
+            eprintln(tr("Error: the '--build-args' option needs a value", "错误：选项 '--build-args' 需要一个值"))
             return false
         }
 
         if (unparseArgs.contains("--run-args")) {
-            eprintln("Error: the '--run-args' option needs a value")
+            eprintln(tr("Error: the '--run-args' option needs a value", "错误：选项 '--run-args' 需要一个值"))
             return false
         }
 
         if (unparseArgs.contains("--target-dir")) {
-            eprintln("Error: the '--target-dir' option needs a value")
+            eprintln(tr("Error: the '--target-dir' option needs a value", "错误：选项 '--target-dir' 需要一个值"))
             return false
         }
 
         if (unparseArgs.contains("--enable-features")) {
             if (state.isExperimental) {
-                eprintln("Error: the '--enable-features' option needs a value")
+                eprintln(tr("Error: the '--enable-features' option needs a value",
+                    "错误：选项 '--enable-features' 需要一个值"))
                 return false
             } else {
-                eprintln("Error: `--enable-features` is part of experimental Cangjie Multiplatform feature, " +
-                    "please enable `experimental = true` in cjpm.toml of this project")
+                eprintln(tr("Error: `--enable-features` is part of experimental Cangjie Multiplatform feature, " +
+                    "please enable `experimental = true` in cjpm.toml of this project",
+                    "错误：`--enable-features` 属于实验性的仓颉多平台特性，请在本项目的 cjpm.toml 中设置 `experimental = true`"))
                 return false
             }
         }
 
-        eprintln("Error: unknown command '${unparseArgs[0]}' for cjpm run")
+        eprintln(tr("Error: unknown command '${unparseArgs[0]}' for cjpm run",
+            "错误：cjpm run 不支持命令 '${unparseArgs[0]}'"))
         return false
     }
 
     public override func printHelp(): Unit {
-        println(RUN_USAGE)
+        println(tr(RUN_USAGE, RUN_USAGE_ZH))
         return
     }
 
@@ -125,8 +152,9 @@ Available options:
         runConfig.runArgs = getArgValue(argMap, "--run-args")[0]
         let (val, succ) = getArgValue(argMap, "--enable-features")
         if (!state.isExperimental && succ) {
-            eprintln("Error: `--enable-features` is part of experimental Cangjie Multiplatform feature, " +
-                "please enable `experimental = true` in cjpm.toml of this project")
+            eprintln(tr("Error: `--enable-features` is part of experimental Cangjie Multiplatform feature, " +
+                "please enable `experimental = true` in cjpm.toml of this project",
+                "错误：`--enable-features` 属于实验性的仓颉多平台特性，请在本项目的 cjpm.toml 中设置 `experimental = true`"))
             return false
         }
         runConfig.enableFeatures = val
@@ -134,19 +162,22 @@ Available options:
         runConfig.globalConfig.isSkipScript = getBoolOption(argMap, "--skip-script")
         runConfig.globalConfig.noFeatureDeduce = getBoolOption(argMap, "--no-feature-deduce")
         if (!state.isExperimental && runConfig.globalConfig.noFeatureDeduce) {
-            eprintln("Error: `--no-feature-deduce` is part of experimental Cangjie Multiplatform feature, " +
-                "please enable `experimental = true` in cjpm.toml of this project")
+            eprintln(tr("Error: `--no-feature-deduce` is part of experimental Cangjie Multiplatform feature, " +
+                "please enable `experimental = true` in cjpm.toml of this project",
+                "错误：`--no-feature-deduce` 属于实验性的仓颉多平台特性，请在本项目的 cjpm.toml 中设置 `experimental = true`"))
             return false
         }
 
         let (runName, nameFlag) = getArgValue(argMap, "--name")
         if (nameFlag) {
             if (runName.isEmpty()) {
-                eprintln("Error: the name of the executable product can't be empty")
+                eprintln(tr("Error: the name of the executable product can't be empty",
+                    "错误：可执行产物的名称不能为空"))
                 return false
             }
             if (!isValidExecutableName(runName)) {
-                eprintln("Error: the '--name' option expects a valid executable name, e.g. '${EXAMPLE_OUTPUT_NAME}'")
+                eprintln(tr("Error: the '--name' option expects a valid executable name, e.g. '${EXAMPLE_OUTPUT_NAME}'",
+                    "错误：选项 '--name' 需要有效的可执行文件名，例如 '${EXAMPLE_OUTPUT_NAME}'"))
                 return false
             }
             runConfig.name = runName
@@ -162,8 +193,9 @@ Available options:
         runConfig.wasmThreads = handleWasmThreads(argMap, isCrossCompile) ?? return false
         if (isCrossCompile) {
             if (!isWasmCrossCompile()) {
-                eprintln("Error: 'cjpm run --target' supports wasm32-wasi and wasm32-js targets, " +
-                    "got '${crossCompileTarget}'")
+                eprintln(tr("Error: 'cjpm run --target' supports wasm32-wasi and wasm32-js targets, " +
+                    "got '${crossCompileTarget}'",
+                    "错误：'cjpm run --target' 仅支持 wasm32-wasi 和 wasm32-js 目标平台，实际为 '${crossCompileTarget}'"))
                 return false
             }
             runConfig.target = crossCompileTarget
@@ -196,8 +228,9 @@ func execPreRun(runConfig: RunConfig): Bool {
         if (state.isExperimental) {
             buildOption.add("--enable-features=${runConfig.enableFeatures}")
         } else {
-            eprintln("Error: `--enable-features` is part of experimental Cangjie Multiplatform feature, " +
-                "please enable `experimental = true` in cjpm.toml of this project")
+            eprintln(tr("Error: `--enable-features` is part of experimental Cangjie Multiplatform feature, " +
+                "please enable `experimental = true` in cjpm.toml of this project",
+                "错误：`--enable-features` 属于实验性的仓颉多平台特性，请在本项目的 cjpm.toml 中设置 `experimental = true`"))
             return false
         }
     }

@@ -21,7 +21,8 @@ public class GitCli {
             "--git-dir=${path.join(".git")}", "config", "--local", "--get", "remote.origin.url"
         ]))
         if (!ok) {
-            eprintln("Error: cannot read the origin of Git cache '${path}'")
+            eprintln(tr("Error: cannot read the origin of Git cache '${path}'",
+                "错误：无法读取 Git 缓存 '${path}' 的 origin"))
             return false
         }
         return origin.trimAscii() == url || deleteDirectory(path.toString())
@@ -116,13 +117,14 @@ public class GitCli {
         let target = branch ?? tag ?? "HEAD"
         if (branch.isSome() || tag.isSome()) {
             if (!isValidRef(target, if (branch.isSome()) { "heads" } else { "tags" })) {
-                eprintln("Error: invalid Git branch or tag name")
+                eprintln(tr("Error: invalid Git branch or tag name", "错误：无效的 Git 分支名或标签名"))
                 return None
             }
         }
         let hash = getRemoteRef(url, target)
         if (hash.isNone()) {
-            eprintln("Error: reference '${target}' not found in git repository with url: ${url}")
+            eprintln(tr("Error: reference '${target}' not found in git repository with url: ${url}",
+                "错误：在 git 仓库 ${url} 中找不到引用 '${target}'"))
         }
         return hash
     }
@@ -139,7 +141,8 @@ func getGitStoragePath(): Path {
 
 func prepareGitCachePath(storage: Path, name: String, commit: String, url: String): ?String {
     if (!isFullGitCommit(commit)) {
-        eprintln("Error: expected a full Git commit ID (40 or 64 hexadecimal digits)")
+        eprintln(tr("Error: expected a full Git commit ID (40 or 64 hexadecimal digits)",
+            "错误：需要完整的 Git 提交 ID（40 或 64 位十六进制数字）"))
         return None
     }
     try {
@@ -152,7 +155,8 @@ func prepareGitCachePath(storage: Path, name: String, commit: String, url: Strin
         let root = canonicalize(storage).toString() + PATH_SPLIT_CHAR
         for (part in [path.parent, path]) {
             if (exists(part) && !canonicalize(part).toString().startsWith(root)) {
-                eprintln("Error: Git dependency path is outside the cache directory")
+                eprintln(tr("Error: Git dependency path is outside the cache directory",
+                    "错误：Git 依赖路径位于缓存目录之外"))
                 return None
             }
         }
@@ -171,13 +175,14 @@ public func downloadGitDep(name: String, v: DepInfo): ?(String, String, Bool) {
     let git = GitCli()
 
     if (!git.isAvailable()) {
-        eprintln("Error: git is not available. Please install it or make it available through $PATH.")
+        eprintln(tr("Error: git is not available. Please install it or make it available through $PATH.",
+            "错误：git 不可用。请安装 git，或确保可以通过 $PATH 找到它。"))
         return None
     }
 
     let url = v.git ?? return None
     if (!checkSafeUrl(url)) {
-        eprintln("Error: invalid remote url: '${url}'")
+        eprintln(tr("Error: invalid remote url: '${url}'", "错误：无效的远程 URL：'${url}'"))
         return None
     }
     let targetCommit = v.commitId ?? git.getCommitHashFromName(url, v.branch, v.tag) ?? return None

@@ -103,7 +103,7 @@ public func resolveCangjieHome(): ?String {
 public func resolveWasmNode(): ?String {
     if (let Some(node) <- getVariable("CJPM_WASM_NODE")) {
         if (!fileExists(node)) {
-            eprintln("Error: CJPM_WASM_NODE='${node}' does not exist")
+            eprintln(tr("Error: CJPM_WASM_NODE='${node}' does not exist", "错误：CJPM_WASM_NODE='${node}' 不存在"))
             return None
         }
         return Some(node)
@@ -121,15 +121,17 @@ public func resolveWasmNode(): ?String {
 // None when no Node.js is available.
 public func resolveWasmRunner(scratchDir: String, target: String): ?WasmRunner {
     if (isWasmComponentTarget(target)) {
-        eprintln("Error: cjpm cannot run '${target}' products: they are components and Node.js runs only core modules, " +
-            "use a component runtime instead")
+        eprintln(tr("Error: cjpm cannot run '${target}' products: they are components and Node.js runs only core modules, " +
+            "use a component runtime instead",
+            "错误：cjpm 无法运行 '${target}' 产物：它们是组件，而 Node.js 只能运行核心模块，请改用组件运行时"))
         return None
     }
     let node = match (resolveWasmNode()) {
         case Some(n) => n
         case None =>
-            eprintln("Error: running '${target}' modules needs Node.js: set CJPM_WASM_NODE, " +
-                "install the SDK node at CANGJIE_HOME/tools/bin/node, or put 'node' on PATH")
+            eprintln(tr("Error: running '${target}' modules needs Node.js: set CJPM_WASM_NODE, " +
+                "install the SDK node at CANGJIE_HOME/tools/bin/node, or put 'node' on PATH",
+                "错误：运行 '${target}' 模块需要 Node.js：请设置 CJPM_WASM_NODE，或在 CANGJIE_HOME/tools/bin/node 安装 SDK 自带的 node，或将 'node' 加入 PATH"))
             return None
     }
     let isJs = isWasmJsTarget(target)
@@ -140,7 +142,8 @@ public func resolveWasmRunner(scratchDir: String, target: String): ?WasmRunner {
         }
         File.writeTo(script, (if (isJs) { JS_RUNNER_SOURCE } else { WASI_RUNNER_SOURCE }).toArray())
     } catch (e: Exception) {
-        eprintln("Error: cannot write the wasm runner ${script}: ${e.message}")
+        eprintln(tr("Error: cannot write the wasm runner ${script}: ${e.message}",
+            "错误：无法写入 wasm 运行器 ${script}：${e.message}"))
         return None
     }
     return Some(WasmRunner(node, script.toString(), target))

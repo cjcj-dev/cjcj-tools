@@ -337,7 +337,8 @@ func normalizeWasmJsAssets(assets: ArrayList<String>, packageRoot: String): ?Arr
     }
     let root = getCanonicalPath(packageRoot)
     if (root.isEmpty()) {
-        eprintln("Error: cannot resolve package root '${packageRoot}' for 'target.wasm32-js.js-assets'")
+        eprintln(tr("Error: cannot resolve package root '${packageRoot}' for 'target.wasm32-js.js-assets'",
+            "错误：无法解析 'target.wasm32-js.js-assets' 的包根目录 '${packageRoot}'"))
         return None
     }
     let rootPrefix = if (root.endsWith(PATH_SPLIT_CHAR)) { root } else { root + PATH_SPLIT_CHAR }
@@ -348,7 +349,8 @@ func normalizeWasmJsAssets(assets: ArrayList<String>, packageRoot: String): ?Arr
             asset.split("/", removeEmpty: false).contains("..") ||
             asset.split("\\", removeEmpty: false).contains("..")
         if (badTraversal) {
-            eprintln("Error: 'target.wasm32-js.js-assets' path '${asset}' escapes package root")
+            eprintln(tr("Error: 'target.wasm32-js.js-assets' path '${asset}' escapes package root",
+                "错误：'target.wasm32-js.js-assets' 的路径 '${asset}' 超出包根目录"))
             valid = false
             continue
         }
@@ -359,12 +361,14 @@ func normalizeWasmJsAssets(assets: ArrayList<String>, packageRoot: String): ?Arr
             ""
         }
         if (canonical.isEmpty() || !fileExists(canonical)) {
-            eprintln("Error: 'target.wasm32-js.js-assets' entry '${asset}' must be an existing regular file")
+            eprintln(tr("Error: 'target.wasm32-js.js-assets' entry '${asset}' must be an existing regular file",
+                "错误：'target.wasm32-js.js-assets' 的条目 '${asset}' 必须是已存在的普通文件"))
             valid = false
             continue
         }
         if (!canonical.startsWith(rootPrefix)) {
-            eprintln("Error: 'target.wasm32-js.js-assets' path '${asset}' escapes package root")
+            eprintln(tr("Error: 'target.wasm32-js.js-assets' path '${asset}' escapes package root",
+                "错误：'target.wasm32-js.js-assets' 的路径 '${asset}' 超出包根目录"))
             valid = false
             continue
         }
@@ -387,16 +391,18 @@ func verifyBinDependencies(targetInfo: TargetInfo, path: String, configFilePath:
             return false
         }
         if (!directoryExists(binDependencies.pathOption[k])) {
-            eprintln("Error: can not find path '${binDependencies.pathOption[k]}' which is listed in " +
-                "'target.${targetInfo.targetName}.bin-dependencies' field at ${configFilePath}")
+            eprintln(tr("Error: can not find path '${binDependencies.pathOption[k]}' which is listed in " +
+                "'target.${targetInfo.targetName}.bin-dependencies' field at ${configFilePath}",
+                "错误：找不到 ${configFilePath} 的 'target.${targetInfo.targetName}.bin-dependencies' 字段中列出的路径 '${binDependencies.pathOption[k]}'"))
             flag = false
         }
     }
 
     for ((k, _) in binDependencies.packageOption) {
         if (k.isEmpty()) {
-            eprintln("Error: the package name can't be empty which is listed in " +
-                "'target.${targetInfo.targetName}.bin-dependencies' field at ${configFilePath}")
+            eprintln(tr("Error: the package name can't be empty which is listed in " +
+                "'target.${targetInfo.targetName}.bin-dependencies' field at ${configFilePath}",
+                "错误：${configFilePath} 的 'target.${targetInfo.targetName}.bin-dependencies' 字段中列出的包名不能为空"))
             flag = false
             continue
         }
@@ -412,8 +418,9 @@ func verifyBinDependencies(targetInfo: TargetInfo, path: String, configFilePath:
 
         // File exist Check.
         if (!fileExists(binDependencies.packageOption[k])) {
-            eprintln("Error: can not find '${binDependencies.packageOption[k]}' which is listed in " +
-                "'target.${targetInfo.targetName}.bin-dependencies' field at ${configFilePath}")
+            eprintln(tr("Error: can not find '${binDependencies.packageOption[k]}' which is listed in " +
+                "'target.${targetInfo.targetName}.bin-dependencies' field at ${configFilePath}",
+                "错误：找不到 ${configFilePath} 的 'target.${targetInfo.targetName}.bin-dependencies' 字段中列出的 '${binDependencies.packageOption[k]}'"))
             flag = false
         }
     }
@@ -535,8 +542,9 @@ public func combineDependencies(path: String, oriDeps: HashMap<String, DepInfo>,
             }
             let (flag, errInfo) = oriDep.isAlternative(newDep)
             if (!errInfo.isEmpty()) {
-                eprintln("Error: modules with name '${depName}' in dependency tree are conflicted. Please check " +
-                    "'${Path(path).join(CONFIG_FILE_NAME).toString()}' when target=${targetName}")
+                eprintln(tr("Error: modules with name '${depName}' in dependency tree are conflicted. Please check " +
+                    "'${Path(path).join(CONFIG_FILE_NAME).toString()}' when target=${targetName}",
+                    "错误：依赖树中名为 '${depName}' 的模块存在冲突。请检查 target=${targetName} 时的 '${Path(path).join(CONFIG_FILE_NAME).toString()}'"))
                 eprintln(errInfo)
                 return false
             } else if (flag) {
