@@ -61,7 +61,7 @@ for (const alias of ['wasm32-wasip1', 'wasm32-unknown-wasi', 'wasm32-unknown-was
   const s = sha(path.join(work, 'app', REL, 'bin/main.wasm'));
   results.push({name: `alias-${alias}-same-artifact`, rc: s === first ? 0 : 1, expectRc: 0, expect: `sha ${first}`, pass: s !== null && s === first, tail: String(s)});
 }
-for (const t of ['wasm32-unknown-unknown', 'wasm32-wasip2', 'wasm64-wasi', 'wasm32-unknown-emscripten', 'wasm32-wasi-threads']) {
+for (const t of ['wasm32-unknown-unknown', 'wasm32-wasip4', 'wasm64-wasi', 'wasm32-unknown-emscripten', 'wasm32-wasi-threads']) {
   run(`reject-${t}`, 'app', [cjpm, 'build', '--target', t], {expectRc: 1, expect: new RegExp(`wasm target '${t}' is not supported`)});
 }
 run('run-rejects-non-wasm-target', 'app', [cjpm, 'run', '--target', 'aarch64-unknown-linux-gnu'], {expectRc: 1, expect: /supports wasm32-wasi and wasm32-js targets/});
