@@ -79,7 +79,7 @@ const cases=[
  {name:'named-argument',input:'func value(n!:Int64=7):Int64{return n}\nmain(){println(value(n:7))}\n',output:'7',pattern:/n!: Int64 = 7/},
  {name:'blank-line',input:'main(){let n=7\n\n\nprintln(n)}\n',expected:'main() {\n    let n = 7\n\n    println(n)\n}\n',output:'7'},
  {name:'annotated-import',input:'import std.collection.*\n@When[os == "Windows"]\nimport std.unittest.*\nmain(){println(7)}\n',output:'7',pattern:/import std.collection.\*\n@When/},
- {name:'asm-and-runtime-annotations-r2g',input:'@RuntimeFn @NoHeapAlloc @NoStackGrow func leaf(value:Int64):Int64{return value}\n@When[os == "JS"] @JS[module: "./host.mjs"] foreign func host():Int64\n@When[os == "JS"] @JSExport public func exported():Int64{return 1}\n@C[align:16] struct Aligned{var value:Int64=0}\n@C[packed] struct Packed{var value:Int64=0}\nfunc modal(value:Int64 @local!):Int64 @local? { value }\nunsafe func demo(value:Int64):Unit{var output:Int64=0\nasm!(\n"mov {dst}, {src}",\n// preserve asm comment\ndst=out("rax") output,\nsrc=in(reg) value,\noptions(nomem,nostack),\nclobber_abi("C")\n)}\n@When[arch == "x86_64"]\nglobal_asm!(\n".text",\n"nop",\noptions(att_syntax)\n)\nmain(){println(leaf(7))}\n',pattern:/asm!\(\n"mov \{dst\}, \{src\}"[\s\S]*preserve asm comment[\s\S]*options\(nomem,nostack\)[\s\S]*clobber_abi\("C"\)[\s\S]*global_asm!/},
+ {name:'asm-and-runtime-annotations-r2g',input:'@RuntimeFn @NoHeapAlloc @NoStackGrow func leaf(value:Int64):Int64{return value}\n@When[os == "JS"] @JS[module: "./host.mjs"] foreign func host():Int64\n@When[os == "JS"] @JSExport public func exported():Int64{return 1}\n@C[align:16] struct Aligned{var value:Int64=0}\n@C[packed] struct Packed{var value:Int64=0}\nfunc modal(value:Int64 @local!):Int64 @local? { value }\nunsafe func demo(value:Int64):Unit{var output:Int64=0\nasm!(\n"mov {dst}, {src}",\n// preserve asm comment\ndst=out("rax") output,\nsrc=in(reg) value,\noptions(nomem,nostack),\nclobber_abi("C")\n)}\n@When[arch == "x86_64"]\nglobal_asm!(\n".text",\n"nop",\noptions(att_syntax)\n)\nmain(){println(leaf(7))}\n',output:'7',cjcArgs:['--experimental','--enable-local-mode'],pattern:/asm!\(\n"mov \{dst\}, \{src\}"[\s\S]*preserve asm comment[\s\S]*options\(nomem,nostack\)[\s\S]*clobber_abi\("C"\)[\s\S]*global_asm!/},
  {name:'foreign-block',input:'foreign{func abs(n:Int32):Int32\nfunc labs(n:Int64):Int64}\nmain(){unsafe{println(abs(-7))}}\n',output:'7',pattern:/foreign \{\n\s+func abs/},
  {name:'chain-threshold',input:chainInput,config:'chain-threshold.toml',output:'7',pattern:/a\.next\(\)\.next\(\)\.value\(\)/},
  {name:'chain-length',input:chainInput,config:'chain-length.toml',output:'7',pattern:/a\n\s+\.next/},
@@ -101,7 +101,7 @@ for(const item of cases){
  await run(item.name+'-idempotence',[fmt,'-f',first,'-o',second,...opts]);
  await check(item.name+'-idempotent',async()=>assert.equal(await fs.readFile(second,'utf8'),out));
  const executable=path.join(productDirectory,item.name+'-program');
- const compiled=await run(item.name+'-compile',[cjc,first,'--set-runtime-rpath','-o',executable]);
+ const compiled=await run(item.name+'-compile',[cjc,...(item.cjcArgs??[]),first,'--set-runtime-rpath','-o',executable]);
  if(compiled.status===0){const p=await run(item.name+'-run',[executable]);await check(item.name+'-semantics',()=>assert.equal(p.stdout.trim(),item.output));}
 }
 await run('help',[fmt,'-h']);await run('version',[fmt,'-v']);
