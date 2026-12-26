@@ -9,6 +9,7 @@ package cjpm.implement
 import std.collection.*
 import std.env.getVariable
 import std.fs.*
+import cjpm.util.tr
 import cjpm.config.*
 
 // Node.js node:wasi host used by `cjpm run` / `cjpm test` for wasm32-wasi command modules (M0).

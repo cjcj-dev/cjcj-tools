@@ -6,6 +6,7 @@
 
 package cjpm.config
 
+import cjpm.util.tr
 import std.env.*
 import std.fs.*
 import std.collection.*

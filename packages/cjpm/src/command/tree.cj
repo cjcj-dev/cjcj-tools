@@ -9,6 +9,7 @@ package cjpm.command
 import std.collection.*
 import std.convert.*
 import cjpm.implement.*
+import cjpm.util.tr
 import cjpm.config.*
 
 let TREE_LONG_OPTION: Array<String> = ["verbose", "depth=", "package=", "invert=", "target=", "no-tests",

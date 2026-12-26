@@ -6,6 +6,7 @@
 
 package cjpm.toml
 
+import cjpm.util.tr
 import std.convert.*
 import std.collection.*
 
@@ -21,7 +22,7 @@ struct Position <: ToString {
     }
 
     public func toString(): String {
-        return "at line ${line}; start ${start}; length ${len}"
+        return tr("at line ${line}; start ${start}; length ${len}", "第 ${line} 行；起始 ${start}；长度 ${len}")
     }
 }
 
@@ -223,6 +224,7 @@ class Lexer {
     }
 
     func errorControlChar(c: Rune): LEXSTATE {
-        return this.errorPos(this.pos - 1, 1, LexException("TOML files cannot contain control characters: '0x%${c}'"))
+        return this.errorPos(this.pos - 1, 1, LexException(tr("TOML files cannot contain control characters: '0x%${c}'",
+            "TOML 文件不能包含控制字符：'0x%${c}'")))
     }
 }

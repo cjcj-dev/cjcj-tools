@@ -10,6 +10,7 @@ import std.collection.*
 import std.env.getVariable
 import std.fs.*
 import std.regex.*
+import cjpm.util.tr
 import cjpm.config.*
 
 const WINDOWS_LOCAL_FILE_REGEX = "^[A-Za-z]:.+$"

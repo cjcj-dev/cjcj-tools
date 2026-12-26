@@ -6,6 +6,8 @@
 
 package cjpm.toml
 
+import cjpm.util.tr
+
 let TOML_EOF = r'\u{00}'
 let MAX_CHAR = 0x0010FFFFu32 // Maximum valid Unicode code point.
 let SURROGATE_MIN = 0xD800u32
@@ -23,7 +25,7 @@ func validChar(c: Rune) {
 
 func charOrEOF(c: Rune): String {
     if (c == TOML_EOF) {
-        return "end of file"
+        return tr("end of file", "文件末尾")
     }
     return "'${c}'"
 }

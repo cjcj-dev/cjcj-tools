@@ -13,6 +13,7 @@ import std.fs.*
 import std.env.getVariables
 import stdx.encoding.json.*
 import stdx.serialization.serialization.*
+import cjpm.util.tr
 import cjpm.config.*
 import cjpm.util.{Result, PackageFqName, unorderedHash}
 

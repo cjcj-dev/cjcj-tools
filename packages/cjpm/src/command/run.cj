@@ -8,6 +8,7 @@ package cjpm.command
 
 import std.collection.*
 import cjpm.implement.*
+import cjpm.util.tr
 import cjpm.config.*
 
 let RUN_SHORT_OPTION: String = "gV"

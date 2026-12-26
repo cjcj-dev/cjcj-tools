@@ -10,6 +10,7 @@ import std.collection.*
 import std.convert.*
 import std.regex.*
 import cjpm.implement.*
+import cjpm.util.tr
 import cjpm.config.*
 
 let BUILD_LONG_OPTION: Array<String> = ["verbose", "coverage", "output=", "target=", "enable-features=",

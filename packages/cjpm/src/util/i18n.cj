@@ -4,7 +4,7 @@
 //
 // See https://cangjie-lang.cn/pages/LICENSE for license information.
 
-package cjpm.config
+package cjpm.util
 
 import std.collection.ArrayList
 import std.env.{getVariable, setVariable}

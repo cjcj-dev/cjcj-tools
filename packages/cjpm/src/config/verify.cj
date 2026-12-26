@@ -10,6 +10,7 @@ import std.collection.*
 import std.regex.*
 import std.fs.*
 
+import cjpm.util.tr
 import cjpm.util.Result
 
 // Regexp root package name.

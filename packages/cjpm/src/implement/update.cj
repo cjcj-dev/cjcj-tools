@@ -9,6 +9,7 @@ package cjpm.implement
 import std.collection.*
 import std.fs.*
 import std.sync.*
+import cjpm.util.tr
 import cjpm.config.*
 
 let UPDATE_GLOBAL_CONFIG = GlobalConfig()

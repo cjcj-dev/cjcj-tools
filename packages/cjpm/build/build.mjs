@@ -53,7 +53,7 @@ try {
    common.push(o['build-type']==='debug'?'-g':'-O2');
    if(target==='windows-x86_64')common.push('--target=x86_64-windows-gnu');
    if(ohos){const arch=target.slice(5);common.push('--target='+arch+'-linux-ohos','--toolchain='+path.join(sdk,'lib','linux_ohos_'+arch+'_cjnative'));}
-   const packages=['toml','util','config','watcher','implement','command'];
+   const packages=['util','toml','config','watcher','implement','command'];
    for(const name of packages)run([cjc,...common,'-p',path.join(root,'src',name),'--import-path',stdx,'--output-type=staticlib','--output-dir',out,'-o','libcjpm.'+name+'.a']);
    const links=['-L',out,...[...packages].reverse().map(n=>'-lcjpm.'+n),'-L',stdx];
    for(const n of ['encoding.json','serialization.serialization','net.tls','net.http','net.tls.common','logger','log','encoding.url','encoding.json.stream','crypto.x509','crypto.keys','encoding.hex','crypto.crypto','crypto.digest','crypto.common','encoding.base64','compress','compress.zlib','compress.tar'])links.push('-lstdx.'+n);

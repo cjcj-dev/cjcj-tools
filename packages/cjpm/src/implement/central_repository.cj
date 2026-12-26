@@ -7,6 +7,7 @@
 package cjpm.implement
 
 import std.fs.*
+import cjpm.util.tr
 import cjpm.config.*
 import stdx.crypto.common.CryptoException
 import stdx.net.tls.common.TlsException

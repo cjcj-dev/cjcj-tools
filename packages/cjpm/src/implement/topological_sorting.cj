@@ -8,6 +8,7 @@ package cjpm.implement
 
 import std.collection.*
 import std.sort.*
+import cjpm.util.tr
 import cjpm.config.*
 
 // Topological sorting by BFS.

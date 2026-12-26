@@ -6,6 +6,7 @@
 
 package cjpm.toml
 
+import cjpm.util.tr
 import std.collection.*
 
 enum LEXSTATE <: Hashable & Equatable<LEXSTATE> {
@@ -189,7 +190,7 @@ class LexStateMachine {
             case r'[' => return LEXSTATE.LEXTABLESTART
             case r'\u{00}' =>
                 if (lex.pos > lex.start) {
-                    return lex.errorf("unexpected EOF")
+                    return lex.errorf(tr("unexpected EOF", "意外的文件末尾"))
                 }
                 lex.emit(ITEMTYPE.EOF)
                 return LEXNIL
@@ -215,7 +216,8 @@ class LexStateMachine {
                 return LEXNIL
             case _ => ()
         }
-        return lex.errorf("expected a top-level item to end with a newline, comment, or EOF, but got ${c} instead")
+        return lex.errorf(tr("expected a top-level item to end with a newline, comment, or EOF, but got ${c} instead",
+            "顶层条目应以换行、注释或文件末尾结束，实际为 ${c}"))
     }
 
     static func lexTableStart(lex: Lexer): LEXSTATE {
@@ -238,7 +240,8 @@ class LexStateMachine {
     static func lexArrayTableEnd(lex: Lexer): LEXSTATE {
         let c = lex.next()
         if (c != r']') {
-            return lex.errorf("expected end of table array name delimiter ']', but got ${c} instead")
+            return lex.errorf(tr("expected end of table array name delimiter ']', but got ${c} instead",
+                "表数组名应以 ']' 结束，实际为 ${c}"))
         }
         lex.emit(ITEMTYPE.ARRAYTABLEEND)
         return LEXTOPEND
@@ -249,8 +252,9 @@ class LexStateMachine {
         let c = lex.peek()
         match {
             case c == r']' || c == TOML_EOF => return lex.errorf(
-                "unexpected end of table name (table names cannot be empty)")
-            case c == r'.' => return lex.errorf("unexpected table separator (table names cannot be empty)")
+                tr("unexpected end of table name (table names cannot be empty)", "表名意外结束（表名不能为空）"))
+            case c == r'.' => return lex.errorf(tr("unexpected table separator (table names cannot be empty)",
+                "意外的表分隔符（表名不能为空）"))
             case c == r'"' || c == r'\'' =>
                 lex.ignore()
                 lex.push(LEXTABLENAMEEND)
@@ -270,7 +274,8 @@ class LexStateMachine {
                 lex.ignore()
                 return LEXTABLENAMESTART
             case c == r']' => return lex.pop()
-            case _ => return lex.errorf("expected '.' or ']' to end table name, but got ${c} instead")
+            case _ => return lex.errorf(tr("expected '.' or ']' to end table name, but got ${c} instead",
+                "表名后应为 '.' 或 ']'，实际为 ${c}"))
         }
     }
 
@@ -294,8 +299,9 @@ class LexStateMachine {
             case c == r'\'' =>
                 lex.ignore()
                 return LEXRAWSTRING
-            case c == TOML_EOF => return lex.errorf("unexpected EOF; expected value")
-            case _ => return lex.errorf("expected value but found ${c} instead")
+            case c == TOML_EOF => return lex.errorf(tr("unexpected EOF; expected value",
+                "意外的文件末尾，应为值"))
+            case _ => return lex.errorf(tr("expected value but found ${c} instead", "应为值，实际为 ${c}"))
         }
     }
 
@@ -303,8 +309,10 @@ class LexStateMachine {
         lex.skip(isWhitespace)
         let c = lex.peek()
         match {
-            case c == r'=' || c == TOML_EOF => return lex.errorf("unexpected '=': key name appears blank")
-            case c == r'.' => return lex.errorf("unexpected '.': keys cannot start with a '.'")
+            case c == r'=' || c == TOML_EOF => return lex.errorf(tr("unexpected '=': key name appears blank",
+                "意外的 '='：键名为空"))
+            case c == r'.' => return lex.errorf(tr("unexpected '.': keys cannot start with a '.'",
+                "意外的 '.'：键不能以 '.' 开头"))
             case c == r'"' || c == r'\'' => lex.ignore()
             case _ => ()
         }
@@ -316,8 +324,9 @@ class LexStateMachine {
         lex.skip(isWhitespace)
         let c = lex.peek()
         match {
-            case c == r'=' || c == TOML_EOF => return lex.errorf("unexpected '='")
-            case c == r'.' => return lex.errorf("unexpected '.'")
+            case c == r'=' || c == TOML_EOF => return lex.errorf(tr("unexpected '='",
+                "意外的 '='"))
+            case c == r'.' => return lex.errorf(tr("unexpected '.'", "意外的 '.'"))
             case c == r'"' || c == r'\'' =>
                 lex.ignore()
                 lex.push(LEXKEYEND)
@@ -333,14 +342,16 @@ class LexStateMachine {
         let c = lex.next()
         match {
             case isWhitespace(c) => return lexSkip(lex, LEXKEYEND)
-            case c == TOML_EOF => return lex.errorf("unexpected EOF; expected key separator '='")
+            case c == TOML_EOF => return lex.errorf(tr("unexpected EOF; expected key separator '='",
+                "意外的文件末尾，应为键分隔符 '='"))
             case c == r'.' =>
                 lex.ignore()
                 return LEXKEYNAMESTART
             case c == r'=' =>
                 lex.emit(ITEMTYPE.KEYEND)
                 return lexSkip(lex, LEXVALUE)
-            case _ => return lex.errorf("expected '.' or '=', but got ${c} instead")
+            case _ => return lex.errorf(tr("expected '.' or '=', but got ${c} instead",
+                "应为 '.' 或 '='，实际为 ${c}"))
         }
     }
 
@@ -379,7 +390,8 @@ class LexStateMachine {
                 }
                 lex.ignore()
                 return LEXRAWSTRING
-            case c == r'.' => return lex.errorf("floats must start with a digit, not '.'")
+            case c == r'.' => return lex.errorf(tr("floats must start with a digit, not '.'",
+                "浮点数必须以数字开头，不能以 '.' 开头"))
             case c == r'i' || c == r'n' =>
                 if ((lex.accept(r'n') && lex.accept(r'f')) ||
                     (lex.accept(r'a') && lex.accept(r'n'))) {
@@ -390,10 +402,12 @@ class LexStateMachine {
             case isLetter(c) =>
                 lex.backup()
                 return LEXBOOL
-            case c == TOML_EOF => return lex.errorf("unexpected EOF; expected value")
-            case _ => return lex.errorf("expected '.' or '=', but got ${c} instead")
+            case c == TOML_EOF => return lex.errorf(tr("unexpected EOF; expected value",
+                "意外的文件末尾，应为值"))
+            case _ => return lex.errorf(tr("expected '.' or '=', but got ${c} instead",
+                "应为 '.' 或 '='，实际为 ${c}"))
         }
-        return lex.errorf("expected value, but got ${c} instead")
+        return lex.errorf(tr("expected value, but got ${c} instead", "应为值，实际为 ${c}"))
     }
 
     static func lexArrayValue(lex: Lexer): LEXSTATE {
@@ -403,7 +417,7 @@ class LexStateMachine {
             case c == r'#' =>
                 lex.push(LEXARRAYVALUE)
                 return LEXCOMMENTSTART
-            case c == r',' => return lex.errorf("unexpected comma")
+            case c == r',' => return lex.errorf(tr("unexpected comma", "意外的逗号"))
             case c == r']' => return LEXARRAYEND
             case _ => ()
         }
@@ -423,7 +437,8 @@ class LexStateMachine {
                 lex.ignore()
                 return LEXARRAYVALUE
             case c == r']' => return LEXARRAYEND
-            case _ => return lex.errorf("expected a comma (',') or array terminator (']'), but got ${charOrEOF(c)}")
+            case _ => return lex.errorf(tr("expected a comma (',') or array terminator (']'), but got ${charOrEOF(c)}",
+                "应为逗号（','）或数组结束符（']'），实际为 ${charOrEOF(c)}"))
         }
     }
 
@@ -441,7 +456,7 @@ class LexStateMachine {
             case c == r'#' =>
                 lex.push(LEXINLINETABLEVALUE)
                 return LEXCOMMENTSTART
-            case c == r',' => return lex.errorf("unexpected comma")
+            case c == r',' => return lex.errorf(tr("unexpected comma", "意外的逗号"))
             case c == r'}' => return LEXINLINETABLEEND
             case _ => ()
         }
@@ -462,11 +477,13 @@ class LexStateMachine {
                 lex.ignore()
                 lex.skip(isWhitespace)
                 if (lex.peek() == r'}') {
-                    return lex.errorf("trailing comma not allowed in inline tables")
+                    return lex.errorf(tr("trailing comma not allowed in inline tables",
+                        "内联表不允许末尾逗号"))
                 }
                 return LEXINLINETABLEVALUE
             case c == r'}' => return LEXINLINETABLEEND
-            case _ => lex.errorf("expected a comma or an inline table terminator '}', but got ${charOrEOF(c)} instead")
+            case _ => lex.errorf(tr("expected a comma or an inline table terminator '}', but got ${charOrEOF(c)} instead",
+                "应为逗号或内联表结束符 '}'，实际为 ${charOrEOF(c)}"))
         }
     }
 
@@ -479,7 +496,8 @@ class LexStateMachine {
     static func lexString(lex: Lexer): LEXSTATE {
         let c = lex.next()
         match {
-            case c == TOML_EOF => return lex.errorf("unexpected EOF; expected '\"'")
+            case c == TOML_EOF => return lex.errorf(tr("unexpected EOF; expected '\"'",
+                "意外的文件末尾，应为 '\"'"))
             case isNL(c) => return lex.errorPrevLine(LexException("errLexStringNL"))
             case c == r'\\' =>
                 lex.push(LEXSTRING)
@@ -600,7 +618,8 @@ class LexStateMachine {
         for (_ in 0..2) {
             c = lex.next()
             if (!isHexadecimal(c)) {
-                return lex.errorf("expected two hexadecimal digits after '\\x', but got ${lex.current()} instead")
+                return lex.errorf(tr("expected two hexadecimal digits after '\\x', but got ${lex.current()} instead",
+                    "'\\x' 后应为两位十六进制数字，实际为 ${lex.current()}"))
             }
         }
         return lex.pop()
@@ -611,7 +630,8 @@ class LexStateMachine {
         for (_ in 0..4) {
             c = lex.next()
             if (!isHexadecimal(c)) {
-                return lex.errorf("expected four hexadecimal digits after '\\u', but got ${lex.current()} instead")
+                return lex.errorf(tr("expected four hexadecimal digits after '\\u', but got ${lex.current()} instead",
+                    "'\\u' 后应为四位十六进制数字，实际为 ${lex.current()}"))
             }
         }
         return lex.pop()
@@ -622,7 +642,8 @@ class LexStateMachine {
         for (_ in 0..8) {
             c = lex.next()
             if (!isHexadecimal(c)) {
-                return lex.errorf("expected four hexadecimal digits after '\\U', but got ${lex.current()} instead")
+                return lex.errorf(tr("expected four hexadecimal digits after '\\U', but got ${lex.current()} instead",
+                    "'\\U' 后应为八位十六进制数字，实际为 ${lex.current()}"))
             }
         }
         return lex.pop()
@@ -634,7 +655,7 @@ class LexStateMachine {
             return LEXBASENUMBERORDATE
         }
         if (!isDigit(c)) {
-            return lex.errorf("expected a digit but got ${c} instead")
+            return lex.errorf(tr("expected a digit but got ${c} instead", "应为数字，实际为 ${c}"))
         }
         return LEXNUMBERORDATE
     }
@@ -728,13 +749,13 @@ class LexStateMachine {
         match (c) {
             case r'i' =>
                 if (!lex.accept(r'n') || !lex.accept(r'f')) {
-                    return lex.errorf("invalid float: '${lex.current()}'")
+                    return lex.errorf(tr("invalid float: '${lex.current()}'", "无效的浮点数：'${lex.current()}'"))
                 }
                 lex.emit(ITEMTYPE.FLOAT)
                 return lex.pop()
             case r'n' =>
                 if (!lex.accept(r'a') || !lex.accept(r'n')) {
-                    return lex.errorf("invalid float: '${lex.current()}'")
+                    return lex.errorf(tr("invalid float: '${lex.current()}'", "无效的浮点数：'${lex.current()}'"))
                 }
                 lex.emit(ITEMTYPE.FLOAT)
                 return lex.pop()
@@ -742,16 +763,18 @@ class LexStateMachine {
                 let p = lex.peek()
                 match (p) {
                     case r'b' | r'o' | r'x' => return lex.errorf(
-                        "cannot use sign with non-decimal numbers: '${lex.current()}${p}'")
+                        tr("cannot use sign with non-decimal numbers: '${lex.current()}${p}'",
+                            "非十进制数不能带符号：'${lex.current()}${p}'"))
                     case _ => ()
                 }
-            case r'.' => return lex.errorf("floats must start with a digit, not '.'")
+            case r'.' => return lex.errorf(tr("floats must start with a digit, not '.'",
+                "浮点数必须以数字开头，不能以 '.' 开头"))
             case _ => ()
         }
         if (isDigit(c)) {
             return LEXDECIMALNUMBER
         }
-        return lex.errorf("expected a digit but got ${c}")
+        return lex.errorf(tr("expected a digit but got ${c}", "应为数字，实际为 ${c}"))
     }
 
     static func lexBaseNumberOrDate(lex: Lexer): LEXSTATE {
@@ -765,19 +788,22 @@ class LexStateMachine {
             case r'b' =>
                 c = lex.peek()
                 if (!isBinary(c)) {
-                    return lex.errorf("not an binary number: '${lex.current()}${c}'")
+                    return lex.errorf(tr("not an binary number: '${lex.current()}${c}'",
+                        "不是二进制数：'${lex.current()}${c}'"))
                 }
                 return LEXBINARYINTEGER
             case r'o' =>
                 c = lex.peek()
                 if (!isOctal(c)) {
-                    return lex.errorf("not an octal number: '${lex.current()}${c}'")
+                    return lex.errorf(tr("not an octal number: '${lex.current()}${c}'",
+                        "不是八进制数：'${lex.current()}${c}'"))
                 }
                 return LEXOCTALINTEGER
             case r'x' =>
                 c = lex.peek()
                 if (!isHexadecimal(c)) {
-                    return lex.errorf("not an hexidecimal number: '${lex.current()}${c}'")
+                    return lex.errorf(tr("not an hexidecimal number: '${lex.current()}${c}'",
+                        "不是十六进制数：'${lex.current()}${c}'"))
                 }
                 return LEXHEXINTEGER
             case _ => ()
@@ -814,7 +840,7 @@ class LexStateMachine {
             lex.emit(ITEMTYPE.BOOL)
             return lex.pop()
         }
-        return lex.errorf("expected bool value but found ${s} instead")
+        return lex.errorf(tr("expected bool value but found ${s} instead", "应为布尔值，实际为 ${s}"))
     }
 
     static func lexCommentStart(lex: Lexer): LEXSTATE {

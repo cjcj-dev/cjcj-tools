@@ -6,6 +6,7 @@
 
 package cjpm.config
 
+import cjpm.util.tr
 import std.collection.*
 import std.fs.*
 import std.io.*
@@ -79,7 +80,7 @@ public class ModuleLock <: Serializable<ModuleLock> {
         }
         let version = UInt64.deserialize(dms.get(VERSION));
         if (version > MODULE_LOCK_VERSION) {
-            throw Exception("cjpm.lock file has incompatible version")
+            throw Exception(tr("cjpm.lock file has incompatible version", "cjpm.lock 文件的版本不兼容"))
         }
         var result = ModuleLock(deserializeLockDeps(dms.get("requires"), version))
         result.version = version
@@ -105,7 +106,7 @@ public func loadLockFile(rootPath: String): (Bool, ModuleLock) {
         let to = de.decode()
         res = ModuleLock.deserialize(DataModel.fromToml(to))
     } catch (e: Exception) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         eprintln(tr("Error: parse the '${LOCK_FILE_NAME}' file failed", "错误：解析文件 '${LOCK_FILE_NAME}' 失败"))
         return (false, res)
     }
@@ -135,7 +136,7 @@ public func creatLockFile(rootPath: String, lockFile: ModuleLock): Bool {
             File.writeTo(lockFilePath, bytes)
         }
     } catch (e: Exception) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         eprintln(tr("Error: generate the '${LOCK_FILE_NAME}' file failed", "错误：生成文件 '${LOCK_FILE_NAME}' 失败"))
         return false
     }
@@ -150,7 +151,7 @@ public func creatLockFile(rootPath: String, lockFile: ModuleLock): Bool {
 // Keep lock fields separate from DepInfo.serialize(), which also writes cjpm.toml.
 func serializeLockDep(dep: DepInfo): DataModelStruct {
     if (dep.version.isNone() || dep.source.isNone()) {
-        throw Exception("resolve dependencies before migrating cjpm.lock to v1")
+        throw Exception(tr("resolve dependencies before migrating cjpm.lock to v1", "请先解析依赖，再将 cjpm.lock 迁移到 v1"))
     }
     validateLockSource(dep)
     let result = DataModelStruct()
@@ -195,10 +196,12 @@ func deserializeLockDeps(dm: DataModel, version: UInt64): HashMap<String, DepInf
     if (version == 0) {
         return HashMap<String, DepInfo>.deserialize(dm)
     }
-    let table = (dm as DataModelStruct) ?? throw Exception("invalid cjpm.lock dependency table")
+    let table = (dm as DataModelStruct) ?? throw Exception(tr("invalid cjpm.lock dependency table",
+        "cjpm.lock 中的依赖表无效"))
     let result = HashMap<String, DepInfo>()
     for (entry in table.getFields()) {
-        let fields = (entry.getData() as DataModelStruct) ?? throw Exception("invalid v1 lock entry")
+        let fields = (entry.getData() as DataModelStruct) ?? throw Exception(tr("invalid v1 lock entry",
+            "无效的 v1 锁定条目"))
         let dep = DepInfo.deserialize(fields)
         dep.version = String.deserialize(fields.get("version"))
         dep.source = String.deserialize(fields.get("source"))
@@ -215,22 +218,25 @@ public func isFullGitCommit(commit: String): Bool {
 }
 
 func validateLockSource(dep: DepInfo): Unit {
-    let source = dep.source ?? throw Exception("missing source in v1 lock entry")
+    let source = dep.source ?? throw Exception(tr("missing source in v1 lock entry", "v1 锁定条目缺少 source"))
     if (source.startsWith("registry+")) {
         if (source.removePrefix("registry+").isEmpty()) {
-            throw Exception("empty registry URL in cjpm.lock")
+            throw Exception(tr("empty registry URL in cjpm.lock", "cjpm.lock 中的注册表 URL 为空"))
         }
-        let checksum = dep.checksum ?? throw Exception("missing checksum in registry lock entry")
+        let checksum = dep.checksum ?? throw Exception(tr("missing checksum in registry lock entry",
+            "注册表锁定条目缺少 checksum"))
         if (!checksum.isEmpty() && !Regex("^sha256:[0-9a-f]{64}$").matches(checksum)) {
-            throw Exception("registry checksum must be sha256: followed by 64 lowercase hexadecimal digits")
+            throw Exception(tr("registry checksum must be sha256: followed by 64 lowercase hexadecimal digits",
+                "注册表 checksum 必须为 sha256: 后接 64 位小写十六进制数字"))
         }
     } else if (source.startsWith("git+")) {
         if (dep.checksum.isSome()) {
-            throw Exception("Git lock entry cannot contain checksum")
+            throw Exception(tr("Git lock entry cannot contain checksum", "Git 锁定条目不能包含 checksum"))
         }
         let parts = source.removePrefix("git+").split("#")
         if (parts.size != 2 || parts[0].isEmpty() || !Regex("^([0-9a-f]{40}|[0-9a-f]{64})$").matches(parts[1])) {
-            throw Exception("Git source must contain a URL and full resolved commit")
+            throw Exception(tr("Git source must contain a URL and full resolved commit",
+                "Git 源必须包含 URL 和完整的已解析提交"))
         }
         let url = parts[0].split("?")
         dep.git = url[0]
@@ -241,13 +247,13 @@ func validateLockSource(dep: DepInfo): Unit {
             } else if (url[1].startsWith("tag=")) {
                 dep.tag = decodeLockRef(url[1].removePrefix("tag="))
             } else {
-                throw Exception("invalid Git selector in cjpm.lock")
+                throw Exception(tr("invalid Git selector in cjpm.lock", "cjpm.lock 中的 Git 选择器无效"))
             }
         } else if (url.size != 1) {
-            throw Exception("invalid Git selector in cjpm.lock")
+            throw Exception(tr("invalid Git selector in cjpm.lock", "cjpm.lock 中的 Git 选择器无效"))
         }
     } else {
-        throw Exception("lock source must start with registry+ or git+")
+        throw Exception(tr("lock source must start with registry+ or git+", "锁定条目的 source 必须以 registry+ 或 git+ 开头"))
     }
 }
 
@@ -280,10 +286,13 @@ func decodeLockRef(ref: String): String {
     var i: Int64 = 0
     while (i < bytes.size) {
         if (bytes[i] == b'%') {
-            if (i + 2 >= bytes.size) { throw Exception("invalid Git selector in cjpm.lock") }
+            if (i + 2 >= bytes.size) { throw Exception(tr("invalid Git selector in cjpm.lock",
+                "cjpm.lock 中的 Git 选择器无效")) }
             let hex = "0123456789abcdef"
-            let hi = hex.indexOf(ref[i + 1..i + 2].toAsciiLower()) ?? throw Exception("invalid Git selector in cjpm.lock")
-            let lo = hex.indexOf(ref[i + 2..i + 3].toAsciiLower()) ?? throw Exception("invalid Git selector in cjpm.lock")
+            let hi = hex.indexOf(ref[i + 1..i + 2].toAsciiLower()) ?? throw Exception(tr("invalid Git selector in cjpm.lock",
+                "cjpm.lock 中的 Git 选择器无效"))
+            let lo = hex.indexOf(ref[i + 2..i + 3].toAsciiLower()) ?? throw Exception(tr("invalid Git selector in cjpm.lock",
+                "cjpm.lock 中的 Git 选择器无效"))
             result.writeByte(UInt8(hi * 16 + lo))
             i += 3
         } else {

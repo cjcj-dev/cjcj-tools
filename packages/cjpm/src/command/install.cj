@@ -9,6 +9,7 @@ package cjpm.command
 import std.collection.*
 import std.fs.*
 import cjpm.implement.*
+import cjpm.util.tr
 import cjpm.config.*
 
 let INSTALL_USAGE: String = """

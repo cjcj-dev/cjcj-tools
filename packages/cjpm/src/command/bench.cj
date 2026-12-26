@@ -6,7 +6,7 @@
 
 package cjpm.command
 
-import cjpm.config.tr
+import cjpm.util.tr
 import cjpm.implement.*
 
 let BENCH_LONG_OPTION: Array<String> = ["filter=", "include-tags=", "exclude-tags=", "verbose", "no-run", "skip-build",

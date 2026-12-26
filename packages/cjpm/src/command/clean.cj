@@ -7,6 +7,7 @@
 package cjpm.command
 
 import cjpm.implement.*
+import cjpm.util.tr
 import cjpm.config.*
 
 let CLEAN_SHORT_OPTION: String = "g"

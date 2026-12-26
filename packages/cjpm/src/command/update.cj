@@ -6,7 +6,7 @@
 
 package cjpm.command
 
-import cjpm.config.tr
+import cjpm.util.tr
 import cjpm.implement.*
 
 let UPDATE_SHORT_OPTION: String = ""

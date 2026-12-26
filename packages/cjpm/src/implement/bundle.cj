@@ -12,6 +12,7 @@ import std.regex.*
 import stdx.serialization.serialization.*
 import stdx.encoding.json.*
 import stdx.compress.*
+import cjpm.util.tr
 import cjpm.config.*
 import stdx.crypto.common.CryptoException
 

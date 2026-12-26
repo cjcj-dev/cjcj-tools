@@ -8,6 +8,7 @@ package cjpm.command
 
 import std.collection.*
 import std.fs.*
+import cjpm.util.tr
 import cjpm.config.*
 
 let WASM_FEATURE_OPTIONS: Array<String> = ["--wasm-async", "--wasm-jspi", "--wasm-stack-switching",

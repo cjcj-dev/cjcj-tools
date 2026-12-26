@@ -10,6 +10,7 @@ import std.collection.*
 import std.fs.*
 import stdx.serialization.serialization.*
 import cjpm.toml.*
+import cjpm.util.tr
 import cjpm.config.*
 
 public let INSTALL_LIST: String = ".packages.toml"

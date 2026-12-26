@@ -8,7 +8,7 @@ package cjpm
 
 import std.env.*
 import cjpm.command.*
-import cjpm.config.extractLocaleOption
+import cjpm.util.extractLocaleOption
 import cjpm.implement.finishCommandLocks
 import cjpm.util.CliFailError
 

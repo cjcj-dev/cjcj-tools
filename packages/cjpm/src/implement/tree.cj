@@ -8,6 +8,7 @@ package cjpm.implement
 
 import std.collection.*
 import std.fs.*
+import cjpm.util.tr
 import cjpm.config.*
 
 public func doTree(treeConfig: TreeConfig): Bool {

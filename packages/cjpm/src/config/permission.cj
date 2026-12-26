@@ -7,6 +7,7 @@
 package cjpm.config
 
 @When[os == "Linux" || os == "macOS"]
+import cjpm.util.tr
 import std.fs.*
 
 @When[os == "Linux" || os == "macOS"]

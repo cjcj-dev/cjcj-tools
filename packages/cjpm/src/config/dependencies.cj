@@ -6,10 +6,12 @@
 
 package cjpm.config
 
+import cjpm.util.tr
 import std.collection.*
 import stdx.serialization.serialization.*
 
 const TYPE_ERR_INFO: String = "  - incompatible import type, only one of 'path' or 'git' is allowed"
+const TYPE_ERR_INFO_ZH: String = "  - 导入类型不兼容，'path' 与 'git' 只能指定其一"
 
 public class DepInfo <: Serializable<DepInfo> & Equatable<DepInfo> {
     public var version: ?String = None
@@ -132,14 +134,14 @@ public class DepInfo <: Serializable<DepInfo> & Equatable<DepInfo> {
             if (other.isPathDep()) {
                 return (false, this.isSameDep(other))
             } else if (other.isGitDep()) {
-                return (false, TYPE_ERR_INFO)
+                return (false, tr(TYPE_ERR_INFO, TYPE_ERR_INFO_ZH))
             } else {
                 return (false, "")
             }
         } else if (this.isGitDep()) {
             // Current dependency is a git dependency
             if (other.isPathDep()) {
-                return (false, TYPE_ERR_INFO)
+                return (false, tr(TYPE_ERR_INFO, TYPE_ERR_INFO_ZH))
             } else if (other.isGitDep()) {
                 return (false, this.isSameDep(other))
             } else {

@@ -6,6 +6,7 @@
 
 package cjpm.config
 
+import cjpm.util.tr
 import std.collection.*
 
 // Manifest lookup, build scripts, compiler invocations and output directories share the same spelling.

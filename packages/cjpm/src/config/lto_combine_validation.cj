@@ -6,6 +6,7 @@
 
 package cjpm.config
 
+import cjpm.util.tr
 import std.fs.*
 
 // LTO/combine validation at cjpm.toml load time (called from verifyModuleConfigPre).

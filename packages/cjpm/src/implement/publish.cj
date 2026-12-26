@@ -11,6 +11,7 @@ import std.collection.*
 import std.fs.*
 import stdx.serialization.serialization.*
 import stdx.encoding.json.*
+import cjpm.util.tr
 import cjpm.config.*
 import stdx.crypto.common.CryptoException
 import stdx.net.tls.common.TlsException

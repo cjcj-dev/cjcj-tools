@@ -10,6 +10,7 @@ import std.collection.*
 import std.fs.*
 import std.regex.*
 import cjpm.toml.Encoder as EncoderToml
+import cjpm.util.tr
 import cjpm.config.*
 
 // Command init implement.

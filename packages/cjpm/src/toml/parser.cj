@@ -6,6 +6,7 @@
 
 package cjpm.toml
 
+import cjpm.util.tr
 import std.collection.*
 import std.convert.Parsable
 import std.regex.*
@@ -70,7 +71,8 @@ public func parse(data: Array<Byte>): Parser {
     }
     for (i in contentOffset..data.size) {
         if (data[i] == 0) {
-            throw Exception("files cannot contain NULL bytes; probably using UTF-16; TOML files must be UTF-8")
+            throw Exception(tr("files cannot contain NULL bytes; probably using UTF-16; TOML files must be UTF-8",
+                "文件不能包含 NULL 字节，可能使用了 UTF-16 编码；TOML 文件必须为 UTF-8 编码"))
         }
     }
     let lex = Lexer(data, contentOffset)
@@ -126,7 +128,7 @@ public class Parser {
 
     func assertEqual(expected: ITEMTYPE, got: ITEMTYPE) {
         if (expected != got) {
-            throw ParseException("Expected '${expected}' but got '${got}'.")
+            throw ParseException(tr("Expected '${expected}' but got '${got}'.", "应为 '${expected}'，实际为 '${got}'。"))
         }
     }
 
@@ -190,7 +192,8 @@ public class Parser {
                 this.context = outerContext
                 this.currentKey = ""
 
-            case _ => throw ParseException("Unexpected type at top level: ${item.typ}")
+            case _ => throw ParseException(tr("Unexpected type at top level: ${item.typ}",
+                "顶层出现意外的类型：${item.typ}"))
         }
         return
     }
@@ -202,9 +205,9 @@ public class Parser {
                 let (s, _) = this.value(it, false)
                 match (s) {
                     case v: TomlString => return v.value
-                    case _ => throw ParseException("Unexpected key type")
+                    case _ => throw ParseException(tr("Unexpected key type", "意外的键类型"))
                 }
-            case _ => throw ParseException("Unexpected key type ${it.typ}")
+            case _ => throw ParseException(tr("Unexpected key type ${it.typ}", "意外的键类型 ${it.typ}"))
         }
     }
 
@@ -224,7 +227,8 @@ public class Parser {
             case ITEMTYPE.BOOL => match (it.val) {
                 case "true" => return (TomlBoolean(true), TOML_BOOL)
                 case "false" => return (TomlBoolean(false), TOML_BOOL)
-                case _ => throw ParseException("Expected boolean value, but got '${it.val}'.")
+                case _ => throw ParseException(tr("Expected boolean value, but got '${it.val}'.",
+                    "应为布尔值，实际为 '${it.val}'。"))
             }
             case ITEMTYPE.DATETIME =>
                 let (v, t) = valueDatetime(it)
@@ -253,7 +257,8 @@ public class Parser {
                         let ldt = LocalDatetime(ld, lt)
                         return (TomlLocalDatetime(ldt), t)
                     case t.toString() == TOML_OFFSET_DATETIME.toString() => return (TomlOffsetDatetime(v), t)
-                    case _ => throw ParseException("Expected datetime value, but got '${it.val}|${t}'.")
+                    case _ => throw ParseException(tr("Expected datetime value, but got '${it.val}|${t}'.",
+                        "应为日期时间值，实际为 '${it.val}|${t}'。"))
                 }
             case ITEMTYPE.ARRAY =>
                 let (v, t) = valueArray(it)
@@ -261,20 +266,22 @@ public class Parser {
             case ITEMTYPE.INLINETABLESTART =>
                 let (v, t) = valueInlineTable(it, parentIsArray)
                 return (TomlObject(v), t)
-            case _ => throw ParseException("Unexpected value type: ${it.typ}")
+            case _ => throw ParseException(tr("Unexpected value type: ${it.typ}", "意外的值类型：${it.typ}"))
         }
     }
 
     func valueInteger(it: Item): (Int64, TomlType) {
         if (!numUnderscoresOK(it.val)) {
             throw ParseException(
-                "Invalid integer ${it.val}: underscores must be surrounded by digits",
+                tr("Invalid integer ${it.val}: underscores must be surrounded by digits",
+                    "无效的整数 ${it.val}：下划线两侧必须为数字"),
                 it.pos,
                 current()
             )
         }
         if (numHasLeadingZero(it.val)) {
-            throw ParseException("Invalid integer ${it.val}: cannot have leading zeroes", it.pos, current())
+            throw ParseException(tr("Invalid integer ${it.val}: cannot have leading zeroes",
+                "无效的整数 ${it.val}：不能有前导零"), it.pos, current())
         }
         
         try {
@@ -282,7 +289,7 @@ public class Parser {
             return (num, this.typeOfPrimitive(it))
         } catch (e: Exception) {
             eprintln(e.message)
-            throw ParseException("Invalid integer ${it.val}: out of Int64 range", it.pos, current())
+            throw ParseException(tr("Invalid integer ${it.val}: out of Int64 range", "无效的整数 ${it.val}：超出 Int64 范围"), it.pos, current())
         }
     }
 
@@ -296,18 +303,21 @@ public class Parser {
         for (part in parts) {
             if (!numUnderscoresOK(part)) {
                 throw ParseException(
-                    "Invalid float ${it.val}: underscores must be surrounded by digits",
+                    tr("Invalid float ${it.val}: underscores must be surrounded by digits",
+                        "无效的浮点数 ${it.val}：下划线两侧必须为数字"),
                     it.pos,
                     current()
                 )
             }
         }
         if (parts.size > 0 && numHasLeadingZero(parts[0])) {
-            throw ParseException("Invalid float ${it.val}: cannot have leading zeroes", it.pos, current())
+            throw ParseException(tr("Invalid float ${it.val}: cannot have leading zeroes",
+                "无效的浮点数 ${it.val}：不能有前导零"), it.pos, current())
         }
         if (!numPeriodsOK(it.val)) {
             throw ParseException(
-                "Invalid float ${it.val}: '.' must be followed by one or more digits",
+                tr("Invalid float ${it.val}: '.' must be followed by one or more digits",
+                    "无效的浮点数 ${it.val}：'.' 后必须有一位或多位数字"),
                 it.pos,
                 current()
             )
@@ -322,7 +332,8 @@ public class Parser {
             return (num, this.typeOfPrimitive(it))
         } catch (e: Exception) {
             eprintln(e.message)
-            throw ParseException("Invalid integer ${it.val}: out of Float64 range", it.pos, current())
+            throw ParseException(tr("Invalid integer ${it.val}: out of Float64 range",
+                "无效的数值 ${it.val}：超出 Float64 范围"), it.pos, current())
         }
     }
 
@@ -380,7 +391,7 @@ public class Parser {
         }
 
         throw ParseException(
-            "Invalid TOML Datetime: ${it.val}.",
+            tr("Invalid TOML Datetime: ${it.val}.", "无效的 TOML 日期时间：${it.val}。"),
             it.pos,
             current()
         )
@@ -479,7 +490,8 @@ public class Parser {
                 match (keyInfo.get(keyContext.toString())) {
                     case Some(info) =>
                         if (info.tomlType.typeString() == TOML_INLINE_TABLE.typeString()) {
-                            throw ParseException("Cannot extend inline table '${keyContext}' with sub-title '${key}'")
+                            throw ParseException(tr("Cannot extend inline table '${keyContext}' with sub-title '${key}'",
+                                "不能用子标题 '${key}' 扩展内联表 '${keyContext}'"))
                         }
                     case _ => ()
                 }
@@ -494,7 +506,8 @@ public class Parser {
                     case ja: TomlArray =>
                         let jv = ja[ja.size - 1]
                         hashContext = jv.asObject()
-                    case _ => throw ParseException("Key '${keyContext}' was already created as a hash.")
+                    case _ => throw ParseException(tr("Key '${keyContext}' was already created as a hash.",
+                        "键 '${keyContext}' 已创建为表。"))
                 }
                 case _ => ()
             }
@@ -509,10 +522,12 @@ public class Parser {
                 case Some(v) => match (v) {
                     case hash: TomlArray => hash.append(TomlObject())
                     case _ => throw ParseException(
-                        "Key '${keyContext}' was already created and cannot be used as an array.")
+                        tr("Key '${keyContext}' was already created and cannot be used as an array.",
+                            "键 '${keyContext}' 已创建，不能用作数组。"))
                 }
                 case _ => throw ParseException(
-                    "Key '${keyContext}' was already created and cannot be used as an array.")
+                    tr("Key '${keyContext}' was already created and cannot be used as an array.",
+                        "键 '${keyContext}' 已创建，不能用作数组。"))
             }
         } else {
             setValue(myKey[myKey.size - 1], TomlObject(), pos)
@@ -537,7 +552,8 @@ public class Parser {
         for (k in this.context) {
             keyContext.append(k)
             match (hash.get(k)) {
-                case None => throw ParseException("Context for key '${keyContext}' has not been established.", pos)
+                case None => throw ParseException(tr("Context for key '${keyContext}' has not been established.",
+                    "键 '${keyContext}' 的上下文尚未建立。"), pos)
                 case Some(v) => tmpHash = v
             }
             match (tmpHash) {
@@ -549,7 +565,8 @@ public class Parser {
 
                 // TomlObject is HashMap<String, TomlValue>
                 case ha: TomlObject => hash = ha
-                case _ => throw ParseException("Key '${keyContext}' has already been defined.", pos)
+                case _ => throw ParseException(tr("Key '${keyContext}' has already been defined.",
+                    "键 '${keyContext}' 重复定义。"), pos)
             }
         }
         keyContext.append(key)
@@ -558,7 +575,7 @@ public class Parser {
                 removeImplicit(keyContext)
                 return
             }
-            throw ParseException("Key '${keyContext}' has already been defined.", pos)
+            throw ParseException(tr("Key '${keyContext}' has already been defined.", "键 '${keyContext}' 重复定义。"), pos)
         }
         hash.put(key, value)
     }
@@ -634,7 +651,7 @@ public class Parser {
                 continue
             }
             if (i == split.size - 1) {
-                throw ParseException("invalid escape: '\\ '")
+                throw ParseException(tr("invalid escape: '\\ '", "无效的转义：'\\ '"))
             }
             split[i] = line[0..line.size - 1]
             if (split.size - 1 > i) {
@@ -660,7 +677,8 @@ public class Parser {
                 throw ParseException("BUG: Escape sequence at end of string.")
             }
             match (s[r]) {
-                case ' ' | '\t' => throw ParseException("invalid escape: '\\${s[r]}'", it.pos)
+                case ' ' | '\t' => throw ParseException(tr("invalid escape: '\\${s[r]}'",
+                    "无效的转义：'\\${s[r]}'"), it.pos)
                 case 'b' =>
                     replaced.add(Rune(8))
                     r += 1
@@ -692,7 +710,8 @@ public class Parser {
                     let escaped = asciiEscapeToUnicode(it, s[r + 1..r + 9])
                     replaced.add(escaped)
                     r += 9
-                case _ => throw ParseException("Expected valid escape code after \\, but got ${s[r]}.", it.pos)
+                case _ => throw ParseException(tr("Expected valid escape code after \\, but got ${s[r]}.",
+                    "\\ 后应为有效的转义码，实际为 ${s[r]}。"), it.pos)
             }
         }
         return String(replaced)
@@ -707,7 +726,8 @@ public class Parser {
             case ITEMTYPE.RAWSTRING => return TOML_STRING
             case ITEMTYPE.RAWMULTILINESTRING => return TOML_STRING
             case ITEMTYPE.BOOL => return TOML_BOOL
-            case _ => throw ParseException("Cannot infer primitive type of lex item '${it.typ}'.")
+            case _ => throw ParseException(tr("Cannot infer primitive type of lex item '${it.typ}'.",
+                "无法推断词法项 '${it.typ}' 的基本类型。"))
         }
     }
 }
@@ -771,9 +791,10 @@ func asciiEscapeToUnicode(it: Item, bs: Array<Byte>): Rune {
     let s = String.fromUtf8(bs)
     if (let Some(u) <- UInt32.tryParse("0x${s}")) {
         if (!validChar(Rune(u))) {
-            throw ParseException("Escaped character '\\u${s}' is not valid UTF-8.", it.pos)
+            throw ParseException(tr("Escaped character '\\u${s}' is not valid UTF-8.",
+                "转义字符 '\\u${s}' 不是有效的 UTF-8。"), it.pos)
         }
         return Rune(u)
     }
-    throw ParseException("Escaped character '\\u${s}' is not valid UTF-8.", it.pos)
+    throw ParseException(tr("Escaped character '\\u${s}' is not valid UTF-8.", "转义字符 '\\u${s}' 不是有效的 UTF-8。"), it.pos)
 }

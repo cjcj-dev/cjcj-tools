@@ -9,6 +9,7 @@ package cjpm.command
 import std.collection.*
 import std.convert.*
 import cjpm.implement.*
+import cjpm.util.tr
 import cjpm.config.*
 
 public let TEST_LONG_OPTION: Array<String> = ["filter=", "include-tags=", "exclude-tags=", "verbose", "no-run",

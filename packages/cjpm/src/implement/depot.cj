@@ -18,6 +18,7 @@ import stdx.crypto.digest.*
 import stdx.encoding.hex.*
 import stdx.serialization.serialization.*
 import stdx.encoding.json.*
+import cjpm.util.tr
 import cjpm.config.*
 import stdx.crypto.common.CryptoException
 

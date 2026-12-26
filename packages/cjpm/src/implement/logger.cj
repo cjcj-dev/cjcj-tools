@@ -9,6 +9,7 @@ package cjpm.implement
 import std.collection.concurrent.*
 import std.fs.*
 
+import cjpm.util.tr
 import cjpm.config.*
 
 private enum MessageKind {

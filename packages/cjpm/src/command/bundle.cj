@@ -6,6 +6,7 @@
 
 package cjpm.command
 
+import cjpm.util.tr
 import cjpm.config.*
 import cjpm.implement.*
 

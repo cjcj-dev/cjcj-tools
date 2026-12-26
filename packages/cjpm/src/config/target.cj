@@ -6,6 +6,7 @@
 
 package cjpm.config
 
+import cjpm.util.tr
 import std.collection.*
 import std.fs.*
 import stdx.serialization.serialization.*

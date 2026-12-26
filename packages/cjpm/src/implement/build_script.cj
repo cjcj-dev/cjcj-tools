@@ -9,6 +9,7 @@ package cjpm.implement
 import std.collection.*
 import std.fs.*
 import std.env.*
+import cjpm.util.tr
 import cjpm.config.*
 import cjpm.util.Result
 

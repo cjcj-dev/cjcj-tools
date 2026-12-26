@@ -9,6 +9,7 @@ package cjpm.implement
 import std.fs.*
 import std.collection.*
 import std.env.*
+import cjpm.util.tr
 import cjpm.config.*
 
 let CJPM_PREFIX: String = "cjpm-"

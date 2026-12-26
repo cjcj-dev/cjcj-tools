@@ -6,6 +6,7 @@
 
 package cjpm.toml
 
+import cjpm.util.tr
 import std.time.{DateTime, Month}
 import std.collection.*
 import stdx.serialization.serialization.*
@@ -26,42 +27,42 @@ public abstract class TomlValue <: ToString {
     public func asBool(): TomlBoolean {
         match (this) {
             case v: TomlBoolean => v
-            case _ => throw TomlException("Fail to convert to TomlBoolean")
+            case _ => throw TomlException(tr("Fail to convert to TomlBoolean", "无法转换为 TomlBoolean"))
         }
     }
 
     public func asInt(): TomlInteger {
         match (this) {
             case v: TomlInteger => v
-            case _ => throw TomlException("Fail to convert to TomlInteger")
+            case _ => throw TomlException(tr("Fail to convert to TomlInteger", "无法转换为 TomlInteger"))
         }
     }
 
     public func asFloat(): TomlFloat {
         match (this) {
             case v: TomlFloat => v
-            case _ => throw TomlException("Fail to convert to TomlFloat")
+            case _ => throw TomlException(tr("Fail to convert to TomlFloat", "无法转换为 TomlFloat"))
         }
     }
 
     public func asString(): TomlString {
         match (this) {
             case v: TomlString => v
-            case _ => throw TomlException("Fail to convert to TomlString")
+            case _ => throw TomlException(tr("Fail to convert to TomlString", "无法转换为 TomlString"))
         }
     }
 
     public func asArray(): TomlArray {
         match (this) {
             case v: TomlArray => v
-            case _ => throw TomlException("Fail to convert to TomlArray")
+            case _ => throw TomlException(tr("Fail to convert to TomlArray", "无法转换为 TomlArray"))
         }
     }
 
     public func asObject(): TomlObject {
         match (this) {
             case v: TomlObject => v
-            case _ => throw TomlException("Fail to convert to TomlObject")
+            case _ => throw TomlException(tr("Fail to convert to TomlObject", "无法转换为 TomlObject"))
         }
     }
 }
@@ -244,7 +245,8 @@ public class TomlArray <: TomlValue {
     public operator func [](index: Int64): TomlValue {
         return match (value_.get(index)) {
             case Some(v) => v
-            case None => throw TomlException("The index ${index} of TomlArray does not exist.")
+            case None => throw TomlException(tr("The index ${index} of TomlArray does not exist.",
+                "TomlArray 的索引 ${index} 不存在。"))
         }
     }
 
@@ -294,7 +296,8 @@ public class TomlObject <: TomlValue {
     public operator func [](key: String): TomlValue {
         return match (data.get(key)) {
             case Some(v) => v
-            case None => throw TomlException("The Value of TomlObject does not exist")
+            case None => throw TomlException(tr("The Value of TomlObject does not exist",
+                "TomlObject 的值不存在"))
         }
     }
 

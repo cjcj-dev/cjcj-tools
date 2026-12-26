@@ -14,6 +14,7 @@ import std.time.*
 import std.regex.*
 import stdx.serialization.serialization.*
 import stdx.encoding.json.*
+import cjpm.util.tr
 import cjpm.config.*
 import stdx.crypto.common.CryptoException
 import stdx.net.tls.common.TlsException

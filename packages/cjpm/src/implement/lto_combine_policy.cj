@@ -7,6 +7,7 @@
 package cjpm.implement
 
 import std.collection.*
+import cjpm.util.tr
 import cjpm.config.*
 
 // LTO/combine validation and user-facing messages, grouped by build pipeline phase:

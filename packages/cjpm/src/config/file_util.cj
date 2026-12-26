@@ -6,6 +6,7 @@
 
 package cjpm.config
 
+import cjpm.util.tr
 import std.fs.*
 import std.sync.*
 import std.fs.remove as fsRemove

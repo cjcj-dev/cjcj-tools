@@ -7,6 +7,7 @@
 package cjpm.implement
 
 import std.collection.*
+import cjpm.util.tr
 import cjpm.config.*
 @When[os == "macOS"]
 import std.env.*

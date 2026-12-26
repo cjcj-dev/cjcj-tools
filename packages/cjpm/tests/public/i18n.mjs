@@ -77,6 +77,13 @@ test('command line errors are localized',()=>{
     r=run(['build'],{},empty);check(r.rc===1&&/Error: the file '.*cjpm\.toml' does not exist/.test(r.err),'missing cjpm.toml in English',r)
 })
 
+test('a malformed cjpm.toml is reported in the selected language',()=>{
+    const bad=path.join(work,'malformed');mkdirSync(bad)
+    writeFileSync(path.join(bad,'cjpm.toml'),'[package]\nname = "a"\nname = "b"\n')
+    let r=run(['build','--lang=zh'],{},bad);check(r.rc===1&&/toml：第 3 行：键 'package.name' 重复定义。/.test(r.err),'Chinese diagnostic',r)
+    r=run(['build'],{},bad);check(r.rc===1&&/toml: line 3: Key 'package.name' has already been defined./.test(r.err)&&!han.test(r.err),'English diagnostic',r)
+})
+
 // A cjc on PATH that records the language it was started with and then runs the real compiler.
 const real=spawnSync('sh',['-c','command -v cjc'],{encoding:'utf8'}).stdout.trim()
 const shim=path.join(work,'shim'),log=path.join(work,'cjc-lang.log')

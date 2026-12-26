@@ -6,17 +6,19 @@
 
 package cjpm.toml
 
+import cjpm.util.tr
+
 class ParseException <: Exception {
     public init(message: String) {
         super(message)
     }
 
     public init(message: String, pos: Position) {
-        super("toml: line ${pos.line}: ${message}")
+        super(tr("toml: line ${pos.line}: ${message}", "toml：第 ${pos.line} 行：${message}"))
     }
 
     public init(message: String, pos: Position, lastKey: String) {
-        super("toml: line ${pos.line} (last key ${lastKey}): ${message}")
+        super(tr("toml: line ${pos.line} (last key ${lastKey}): ${message}", "toml：第 ${pos.line} 行（上一个键 ${lastKey}）：${message}"))
     }
 
     protected override func getClassName(): String {

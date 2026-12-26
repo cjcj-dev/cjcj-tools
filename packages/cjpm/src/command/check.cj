@@ -6,7 +6,7 @@
 
 package cjpm.command
 
-import cjpm.config.tr
+import cjpm.util.tr
 import cjpm.implement.*
 
 let CHECK_SHORT_OPTION: String = "m:"

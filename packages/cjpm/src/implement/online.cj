@@ -7,6 +7,7 @@
 package cjpm.implement
 
 import std.fs.*
+import cjpm.util.tr
 import cjpm.config.*
 
 func freshGitPathDep(depInfo: DepInfo, globalConfig: GlobalConfig): Unit {

@@ -568,7 +568,8 @@ extend Path <: ConfigString<Path> {
     }
     public static func parse(ctx: ParseContext<Path>, value: String): Result<Path, Array<CJMPError>> {
         if (value.isEmpty()) {
-            Err([ErrorWrapper(ctx.location, "value of type `path` cannot be empty")])
+            Err([ErrorWrapper(ctx.location, tr("value of type `path` cannot be empty",
+                "`path` 类型的值不能为空"))])
         } else { Ok(Path(value)) }
     }
 }
@@ -616,7 +617,8 @@ public struct QName <: ToString {
         if (regex.matches(value)) {
             return Ok(QName(value.replace(" ", "")))
         } else {
-            return Err("value `${value}` should be dot-separated qname, where each part matches regex `${single}`")
+            return Err(tr("value `${value}` should be dot-separated qname, where each part matches regex `${single}`",
+                "值 `${value}` 应为以点分隔的限定名，且每一部分匹配正则表达式 `${single}`"))
         }
     }
 }
@@ -959,7 +961,8 @@ public class SourceLocations {
                 allSelected.map { it => CJMPPackageInfo.fromSourceSetEntry(modulePath, it)} |> collectArray,
                 globalFeatures
             )
-            return Err("Cannot compile multiple source sets without common parent source set\n${printer}")
+            return Err(tr("Cannot compile multiple source sets without common parent source set\n${printer}",
+                "多个源集没有共同的父源集，无法编译\n${printer}"))
         }
 
         if (globalBelow.size == 0) {
@@ -967,7 +970,7 @@ public class SourceLocations {
                 toposort.map { it => CJMPPackageInfo.fromSourceSetEntry(modulePath, it)} |> collectArray,
                 globalFeatures
             )
-            return Err("No source set was selected\n${printer}")
+            return Err(tr("No source set was selected\n${printer}", "未选中任何源集\n${printer}"))
         }
 
         assertion { globalBelow.size == 1 }
@@ -977,7 +980,8 @@ public class SourceLocations {
                 allSelected.map { it => CJMPPackageInfo.fromSourceSetEntry(modulePath, it)} |> collectArray,
                 globalFeatures
             )
-            return Err("Provided feature set doesn't specify product to compile\n${printer}")
+            return Err(tr("Provided feature set doesn't specify product to compile\n${printer}",
+                "提供的特性集合未指定要编译的产物\n${printer}"))
         }
 
         let indegGraph = HashMap<String, ArrayList<String>>()
@@ -1050,10 +1054,12 @@ private func verifySourceSetsPost(modulePath: String, sourceSetDecls: Array<Node
             let srcdircheck = Ok<String, String>(envreplaced)
                 .flatMap { it => safeCheckResult(it) }
                 .assert({ it => directoryExists(getPath(modulePath, it)) }) { it => 
-                    "directory '${getPath(modulePath, it)}' does not exist or path is too long"
+                    tr("directory '${getPath(modulePath, it)}' does not exist or path is too long",
+                        "目录 '${getPath(modulePath, it)}' 不存在或路径过长")
                 }
                 .assert({ it => checkParentDir(modulePath, Path(modulePath).join(it).toString()) }) { _ => 
-                    "source set cannot be declared outside of module path `${canonicalize(Path(modulePath))}`"
+                    tr("source set cannot be declared outside of module path `${canonicalize(Path(modulePath))}`",
+                        "源集不能声明在模块路径 `${canonicalize(Path(modulePath))}` 之外")
                 }
                 .inspect { newPath => resolvedPaths[newPath.toString()] = location }
                 .map { path => Path(path) }
@@ -1097,7 +1103,8 @@ private func checkNoOverlappingSourceSets(paths: HashMap<String, Location>, decl
     for ((parent, parentLoc) in paths) {
         for ((child, childLoc) in paths where parent != child) {
             if (checkParentDir(parent, child)) {
-                errors.add(ErrorWrapper(childLoc, "source set is declared inside of another source set `${parentLoc}`"))
+                errors.add(ErrorWrapper(childLoc, tr("source set is declared inside of another source set `${parentLoc}`",
+                    "源集声明在另一个源集 `${parentLoc}` 内部")))
             }
         }
     }
@@ -1234,33 +1241,42 @@ public enum CJMPError <: ToString {
     public func toString(): String {
         match (this) {
             case TypeError(loc, expectedType) => 
-                PrettyPrinter.printInternal(loc, "field type error. Expected type is `${expectedType}`")
+                PrettyPrinter.printInternal(loc, tr("field type error. Expected type is `${expectedType}`",
+                    "字段类型错误，应为 `${expectedType}` 类型"))
             case MissingFieldError(loc, expectedType) => 
-                PrettyPrinter.printInternal(loc, "field not found. Expected type is `${expectedType}`")
+                PrettyPrinter.printInternal(loc, tr("field not found. Expected type is `${expectedType}`",
+                    "找不到字段，应为 `${expectedType}` 类型"))
             case MultipleAlternativesError(loc, alternatives) => 
                 let sb = StringBuilder()
-                sb.append("failed to parse `${loc}`:\n")
+                sb.append(tr("failed to parse `${loc}`:\n", "解析 `${loc}` 失败：\n"))
                 for ((alt, errs) in alternatives.iterator().enumerate()) {
-                    sb.append("  alternative ${alt + 1}:\n")
+                    sb.append(tr("  alternative ${alt + 1}:\n", "  候选 ${alt + 1}：\n"))
                     for (err in errs) {
                         sb.append("    ${err}\n")
                     }
                 }
                 sb.toString()
             case FeatureDeclDuplicate(loc, decl, origLoc) => 
-                PrettyPrinter.printInternal(loc, "feature `${decl}` was already declared at `${origLoc}`")
+                PrettyPrinter.printInternal(loc, tr("feature `${decl}` was already declared at `${origLoc}`",
+                    "特性 `${decl}` 已在 `${origLoc}` 处声明"))
             case FeatureDeclWithBuiltinName(loc, decl) =>
-                PrettyPrinter.printInternal(loc, "cannot declare feature with the name of a builtin `${decl}` without specifying mapping")
+                PrettyPrinter.printInternal(loc, tr("cannot declare feature with the name of a builtin `${decl}` without specifying mapping",
+                    "未指定映射时，不能声明与内置特性 `${decl}` 同名的特性"))
             case FeatureDeclNameNotMatchPkgName(loc, decl, packageName) =>
-                PrettyPrinter.printInternal(loc, "The name of feature declaration `${decl}` should start with `user.${packageName}.`" )
+                PrettyPrinter.printInternal(loc, tr("The name of feature declaration `${decl}` should start with `user.${packageName}.`",
+                    "声明的特性名 `${decl}` 应以 `user.${packageName}.` 开头") )
             case SourceSetDeclNameDuplicate(loc, name, origLoc) =>
-                PrettyPrinter.printInternal(loc, "source set with the same name `${name}` is declared at `${origLoc}`")
+                PrettyPrinter.printInternal(loc, tr("source set with the same name `${name}` is declared at `${origLoc}`",
+                    "同名源集 `${name}` 已在 `${origLoc}` 处声明"))
             case SourceSetSrcDirDuplicate(loc, maybeName, path, origLoc) =>
                 let name = if (let Some(name) <- maybeName) { " `${name}`"} else { "" }
-                PrettyPrinter.printInternal(loc, "source set${name} with the same src-dir `${path}` is declared at `${origLoc}`")
+                PrettyPrinter.printInternal(loc, tr("source set${name} with the same src-dir `${path}` is declared at `${origLoc}`",
+                    "src-dir 同为 `${path}` 的源集${name} 已在 `${origLoc}` 处声明"))
             case SourceSetFeaturesDuplicate(loc, name, origLoc) =>
-                PrettyPrinter.printInternal(loc, "source set ${name} with the same features is declared at `${origLoc}`")
-            case FeatureIsNotDeclared(loc, feature, depName) => PrettyPrinter.printInternal(loc, "feature `${feature}` is not declared by dependency `${depName}`")
+                PrettyPrinter.printInternal(loc, tr("source set ${name} with the same features is declared at `${origLoc}`",
+                    "特性相同的源集 ${name} 已在 `${origLoc}` 处声明"))
+            case FeatureIsNotDeclared(loc, feature, depName) => PrettyPrinter.printInternal(loc, tr("feature `${feature}` is not declared by dependency `${depName}`",
+                "依赖 `${depName}` 未声明特性 `${feature}`"))
             case MultipleEntrySourceSets(locations) => 
                 let sb = StringBuilder()
                 sb.append(tr("Error: multiple entry source sets, only one is allowed.\n",
@@ -1270,7 +1286,8 @@ public enum CJMPError <: ToString {
                 }
                 sb.toString()
             case FeatureParseError(loc, qname) =>
-                PrettyPrinter.printInternal(loc, "feature `${qname}` should be either builtin (like `${Feature.OS_LINUX}`) or start with `user.packageName.`") 
+                PrettyPrinter.printInternal(loc, tr("feature `${qname}` should be either builtin (like `${Feature.OS_LINUX}`) or start with `user.packageName.`",
+                    "特性 `${qname}` 应为内置特性（如 `${Feature.OS_LINUX}`），或以 `user.packageName.` 开头"))
             case ErrorWrapper(loc, message) => PrettyPrinter.printInternal(loc, message)
         }
     }
@@ -1293,13 +1310,15 @@ public struct SourceLocationsPrinter <: ToString {
         let sb = StringBuilder()
 
         if (let res <- (features |> collectString(delimiter: ", ")) && !res.isEmpty()) {
-            sb.append("Enabled features: { ${res} }\n")
-        } else { sb.append("Enabled features: { }\n")}
+            sb.append(tr("Enabled features: { ${res} }\n", "已启用的特性：{ ${res} }\n"))
+        } else { sb.append(tr("Enabled features: { }\n", "已启用的特性：{ }\n"))}
 
         if (let Some(projectName) <- project) {
-            sb.append("Source code locations for the multiplatform dependency `${projectName}`:")
+            sb.append(tr("Source code locations for the multiplatform dependency `${projectName}`:",
+                "多平台依赖 `${projectName}` 的源码位置："))
         } else {
-            sb.append("Source code locations for the current multiplatform project:")
+            sb.append(tr("Source code locations for the current multiplatform project:",
+                "当前多平台项目的源码位置："))
         }
         sb.append('\n')
         sb.append('\n')
@@ -1318,8 +1337,9 @@ private struct SourcesPrinter <: ToString {
     SourcesPrinter(private let source: CJMPPackageInfo) {}
 
     public func toString(): String {
-        let productStr = if (source.product) { "; product" } else { "" }
-        let featuresStr = if (source.features.size == 0) { "features: <none>" } else { "features: ${source.features |> collectString(delimiter: ", ")}" }
+        let productStr = if (source.product) { tr("; product", "；产物") } else { "" }
+        let featuresStr = if (source.features.size == 0) { tr("features: <none>", "特性：<无>") } else { tr("features: ${source.features |> collectString(delimiter: ", ")}",
+            "特性：${source.features |> collectString(delimiter: ", ")}") }
         "  ${source.srcDir}  [${featuresStr}${productStr}]\n"
     }
 }
@@ -1328,7 +1348,7 @@ private struct EnabledFeaturesPrinter <: ToString {
     EnabledFeaturesPrinter(let features: Array<Feature>) {}
 
     public func toString() {
-        "Enabled features: ${features |> collectString(delimiter: ", ")}"
+        tr("Enabled features: ${features |> collectString(delimiter: ", ")}", "已启用的特性：${features |> collectString(delimiter: ", ")}")
     }
 }
 
@@ -1342,7 +1362,8 @@ private struct NoSourceSetWasSelectedError <: ToString {
         let sb = StringBuilder()
         sb.append(EnabledFeaturesPrinter(features).toString());
         sb.append('\n')
-        sb.append("No source set specified in ${Path(path).join(CONFIG_FILE_NAME).toString()} was selected");
+        sb.append(tr("No source set specified in ${Path(path).join(CONFIG_FILE_NAME).toString()} was selected",
+            "${Path(path).join(CONFIG_FILE_NAME).toString()} 中指定的源集均未被选中"));
         sb.append('\n')
         sb.toString()
     }
