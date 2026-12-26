@@ -24,7 +24,8 @@ class HeadPackage {
 // macro expansion and type checking must all succeed before any output is written.
 func compilePackage(path: String, options: HeadOptions): HeadPackage {
     let home = FileUtil.GetAbsPath(getVariable("CANGJIE_HOME") ?? "") ??
-        throw Exception("Can not find realpath of CANGJIE_HOME, please setup CANGJIE_HOME")
+        throw Exception(tr("Can not find realpath of CANGJIE_HOME, please setup CANGJIE_HOME",
+            "找不到 CANGJIE_HOME 的真实路径，请设置 CANGJIE_HOME"))
     let invocation = CompilerInvocation()
     let opts = invocation.globalOptions
     opts.cangjieHome = home
@@ -37,7 +38,7 @@ func compilePackage(path: String, options: HeadOptions): HeadPackage {
     // The target selects conditional declarations, the standard library modules and
     // the JavaScript interop annotations, which the parser knows only for wasm32-js.
     if (!options.target.isEmpty() && !ParseTargetTriple(opts, options.target)) {
-        throw Exception("Unsupported target: " + options.target)
+        throw Exception(tr("Unsupported target: ", "不支持的目标平台：") + options.target)
     }
     opts.compilePackage = true
     opts.outputMode = OutputMode.STATIC_LIB
@@ -53,19 +54,20 @@ func compilePackage(path: String, options: HeadOptions): HeadPackage {
     let diag = DiagnosticEngine()
     let compiler = CompilerInstance(invocation, diag)
     if (!compiler.Compile(stage: CompileStage.SEMA) || diag.GetErrorCount() != 0) {
-        throw Exception("Semantic analysis failed: " + path)
+        throw Exception(tr("Semantic analysis failed: ", "语义分析失败：") + path)
     }
     let packages = compiler.GetSourcePackages()
-    if (packages.size != 1) { throw Exception("Expected one source package: " + path) }
+    if (packages.size != 1) { throw Exception(tr("Expected one source package: ", "应当只有一个源码包：") + path) }
     return HeadPackage(compiler, packages[0])
 }
 
 func writeHeader(path: String, content: String): Unit {
     let parent = FileUtil.GetDirPath(path)
     if (!parent.isEmpty() && FileUtil.CreateDirs(parent) != 0) {
-        throw Exception("Cannot create output directory: " + parent)
+        throw Exception(tr("Cannot create output directory: ", "无法创建输出目录：") + parent)
     }
-    if (!FileUtil.WriteToFile(path, installedCopyright() + content)) { throw Exception("Cannot write header: " + path) }
+    if (!FileUtil.WriteToFile(path, installedCopyright() + content)) { throw Exception(tr("Cannot write header: ",
+        "无法写入头文件：") + path) }
 }
 
 func runHead(options: HeadOptions): Unit {
@@ -107,7 +109,8 @@ func runHead(options: HeadOptions): Unit {
                 let path = if (FileUtil.IsDir(options.output) || !inputFile) {
                     FileUtil.JoinPath(options.output, file.filePath[root.size + 1..] + ".d")
                 } else { options.output }
-                if (outputs.contains(path)) { throw Exception("Duplicate output path: " + path) }
+                if (outputs.contains(path)) { throw Exception(tr("Duplicate output path: ",
+                    "输出路径重复：") + path) }
                 outputs[path] = emitter.emitFiles(ArrayList<File>([file]), false)
             }
         }
@@ -117,12 +120,13 @@ func runHead(options: HeadOptions): Unit {
 }
 
 main(args: Array<String>): Int64 {
+    let arguments = extractLocaleOption(args) ?? return 1
     try {
         let options = HeadOptions()
-        options.parse(args)
-        if (options.help) { print(helpText); return 0 }
+        options.parse(arguments)
+        if (options.help) { print(tr(helpText, helpTextZh)); return 0 }
         runHead(options)
-        println("execute successfully")
+        println(tr("execute successfully", "执行成功"))
         return 0
     } catch (e: Exception) {
         println("cjhead: " + e.message)
