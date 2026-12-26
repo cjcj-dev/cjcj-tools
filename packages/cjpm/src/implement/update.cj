@@ -278,12 +278,12 @@ func logDownloadErrors(downloadErrorLogs: ArrayList<String>): Unit {
 
     for (output in downloadErrorLogs) {
         if (output.contains("Can not load openssl library") && !hasOpenSSLError) {
-            eprintln("Warning: ${output}")
+            eprintln(tr("Warning: ${output}", "警告：${output}"))
             eprintln(tr("Warning: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
                 "警告：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
             hasOpenSSLError = true
         } else if (output.contains("HttpEngine1#connect") && !hasConnectError) {
-            eprintln("Warning: ${output}")
+            eprintln(tr("Warning: ${output}", "警告：${output}"))
             eprintln(tr("Warning: unable to connect to https server.", "警告：无法连接到 https 服务器。"))
             hasConnectError = true
         } else {
@@ -292,7 +292,7 @@ func logDownloadErrors(downloadErrorLogs: ArrayList<String>): Unit {
     }
 
     for (msg in unknownErrors) {
-        eprintln("Warning: ${msg}")
+        eprintln(tr("Warning: ${msg}", "警告：${msg}"))
     }
 }
 

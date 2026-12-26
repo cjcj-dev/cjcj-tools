@@ -298,7 +298,7 @@ func writeResolvedLocks(locks: HashMap<String, ModuleLock>): Bool {
             let _ = lock.serialize()
         }
     } catch (e: Exception) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         return false
     }
     for ((modulePath, lock) in locks) {

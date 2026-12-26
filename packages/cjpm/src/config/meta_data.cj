@@ -174,7 +174,7 @@ public class ArtifactIndex <: Serializable<ArtifactIndex> {
             this.sha256sum = toHexString(sha256Instance.finish())
             return true
         } catch (e: CryptoException) { 
-            eprintln("Error: ${e.message}")
+            eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
             eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
                 "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
             return false
@@ -221,8 +221,9 @@ public class ArtifactIndex <: Serializable<ArtifactIndex> {
         var flag = true
         for ((name, depInfo) in deps) {
             if (!depInfo.isCenterRepoDep()) {
-                eprintln("Error: dependency '${name}' from field '${getDepField(depListName, target, depType)}' " +
-                    "should be in format of centray repository while bundling")
+                eprintln(tr("Error: dependency '${name}' from field '${getDepField(depListName, target, depType)}' " +
+                    "should be in format of centray repository while bundling",
+                    "错误：打包时，字段 '${getDepField(depListName, target, depType)}' 中的依赖 '${name}' 应使用中心仓格式"))
                 flag = false
                 continue
             }
@@ -380,13 +381,14 @@ public func checkSafeUrl(url: String): Bool {
 
 public func checkBundleName(val: String, nameType: String): Bool {
     if ((val.size < 3) || (val.size > 64)) {
-        eprintln("Error: size of ${nameType} name '${val}' is wrong, which should be in [3, 64]")
+        eprintln(tr("Error: size of ${nameType} name '${val}' is wrong, which should be in [3, 64]",
+            "错误：${nameType} 名称 '${val}' 的长度有误，应在 [3, 64] 范围内"))
         return false
     }
 
     let lowerOrgName = val.toAsciiLower()
     if (BLACK_NAME_LIST.contains(lowerOrgName)) {
-        eprintln("Error: ${nameType} name cannot be '${val}'")
+        eprintln(tr("Error: ${nameType} name cannot be '${val}'", "错误：${nameType} 名称不能为 '${val}'"))
         return false
     }
 

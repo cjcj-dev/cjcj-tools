@@ -514,16 +514,18 @@ private func registerCompilerCallTaskWithDeps(engine: IncrementalEngine, compile
     
     let comp: () -> ArtifactGroup = { => 
         if (!createDirectory(compileTask.targetPath)) {
-            throw Exception("Failed to create directory: `${compileTask.targetPath}`")
+            throw Exception(tr("Failed to create directory: `${compileTask.targetPath}`",
+                "创建目录失败：`${compileTask.targetPath}`"))
         }
         if (!createDirectory(compileTask.logPath)) {
-            throw Exception("Failed to create directory: `${compileTask.logPath}`")
+            throw Exception(tr("Failed to create directory: `${compileTask.logPath}`",
+                "创建目录失败：`${compileTask.logPath}`"))
         }
         let cjcCall = constructCjcInvocation(compileTask, buildConfig)
         let envBuilder = EnvironmentBuilder()
         envBuilder.prepend(LD_PATH, buildConfig.globalConfig.ldPath)
         if (!callCompiler(compileTask, cjcCall, envBuilder, buildConfig)) {
-            throw Exception("Failed to run task: `${compileTask.id}`")
+            throw Exception(tr("Failed to run task: `${compileTask.id}`", "运行任务失败：`${compileTask.id}`"))
         }
         artifacts
     }
@@ -549,7 +551,8 @@ private func registerMonitorTask(engine: IncrementalEngine, compileTask: Compile
     
     let comp: () -> Artifact = { => 
         if (!createDirectory(compileTask.logPath)) {
-            throw Exception("Failed to create directory: `${compileTask.logPath}`")
+            throw Exception(tr("Failed to create directory: `${compileTask.logPath}`",
+                "创建目录失败：`${compileTask.logPath}`"))
         }
 
         let monitorDiagnosticsEnabled = engine.config.verbose || getVariable("CJPM_WAIT_DEPS_DIAG").isSome()

@@ -57,7 +57,7 @@ public class GitCli {
         let (success, outInfo, _) = result
         if (!success) {
             let (_, _, errInfo) = result
-            eprintln("Error invoking git:")
+            eprintln(tr("Error invoking git:", "调用 git 出错："))
             eprintln(errInfo + outInfo)
             return None
         }
@@ -87,7 +87,7 @@ public class GitCli {
         ]
         for (command in commands) {
             if (let Some(error) <- execAndGetError(command, env)) {
-                eprintln("Error invoking git:")
+                eprintln(tr("Error invoking git:", "调用 git 出错："))
                 eprintln(error)
                 return false
             }
@@ -166,7 +166,7 @@ func prepareGitCachePath(storage: Path, name: String, commit: String, url: Strin
         }
         return path.toString()
     } catch (e: FSException) {
-        eprintln("Error checking Git cache: ${e.message}")
+        eprintln(tr("Error checking Git cache: ${e.message}", "检查 Git 缓存出错：${e.message}"))
         return None
     }
 }
@@ -194,7 +194,8 @@ public func downloadGitDep(name: String, v: DepInfo): ?(String, String, Bool) {
         try {
             Directory.create(dependencyPath, recursive: true)
         } catch (e: FSException) {
-            eprintln("Error while working with cjpm shared directory(`${gitStoragePath}`): ${e.message}")
+            eprintln(tr("Error while working with cjpm shared directory(`${gitStoragePath}`): ${e.message}",
+                "访问 cjpm 共享目录（`${gitStoragePath}`）出错：${e.message}"))
         }
 
         let result = git.clone(url, dependencyPath, targetCommit)

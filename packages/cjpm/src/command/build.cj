@@ -217,7 +217,7 @@ class BuildCommand <: Handle {
         buildConfig.mockSupported = getBoolOption(argMap, "--mock")
         buildConfig.globalConfig.isSkipScript = getBoolOption(argMap, "--skip-script")
         buildConfig.globalConfig.enabledFeatures = handleEnableFeaturesOption(argMap)
-            .inspectErr { errs => for (err in errs) { eprintln("Error: ${err}") } }
+            .inspectErr { errs => for (err in errs) { eprintln(tr("Error: ${err}", "错误：${err}")) } }
             .ok ?? return false
         buildConfig.globalConfig.noFeatureDeduce = getBoolOption(argMap, "--no-feature-deduce")
         if (!handleOutputName(argMap, buildConfig)) {

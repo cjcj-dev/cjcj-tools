@@ -124,7 +124,7 @@ func lackPackageCheck(topoData: DepModel) {
             let importers = ArrayList<String>(topoData.edges[packageName])
             sort(importers, by: cmpStr, stable: true)
             let importedBy = String.join(importers.toArray(), delimiter: ", ")
-            eprintln("    ${packageName} (imported by: ${importedBy})")
+            eprintln(tr("    ${packageName} (imported by: ${importedBy})", "    ${packageName}（导入者：${importedBy}）"))
         }
         return false
     }
@@ -283,7 +283,7 @@ func cyclicPrint(cyclicList: ArrayList<String>, topoData: DepModel): Unit {
     if (cyclicList.size == 0) {
         return
     }
-    eprintln("cyclic dependency:")
+    eprintln(tr("cyclic dependency:", "循环依赖："))
     var size = cyclicList.size
     for (i in size - 1..=0 : -1) {
         var prePackage: String = cyclicList[i]

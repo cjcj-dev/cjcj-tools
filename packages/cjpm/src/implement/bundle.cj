@@ -30,10 +30,11 @@ let META_DATA_FILE = "meta-data.json"
  * 4. Make tarball, excluding specific files.
  */
 public func doBundle(bundleConfig: BundleConfig): Bool {
-    printBundle("cjpm bundle: start bundling...", bundleConfig.isVerbose)
+    printBundle(tr("cjpm bundle: start bundling...", "cjpm bundle：开始打包……"), bundleConfig.isVerbose)
 
     let tomlInfo: TomlInfo = loadModuleFile(DIR_CURRENT) ?? return false
-    printBundle("cjpm bundle: checking related configuration of current module...", bundleConfig.isVerbose)
+    printBundle(tr("cjpm bundle: checking related configuration of current module...",
+        "cjpm bundle：正在检查当前模块的相关配置……"), bundleConfig.isVerbose)
 
     // verify some configuration
     if (!verifyBundleToml(tomlInfo)) {
@@ -75,13 +76,13 @@ public func doBundle(bundleConfig: BundleConfig): Bool {
     }
 
     // Verify build/test
-    printBundle("cjpm bundle: checking build and test...", bundleConfig.isVerbose)
+    printBundle(tr("cjpm bundle: checking build and test...", "cjpm bundle：正在检查构建和测试……"), bundleConfig.isVerbose)
     if (!checkBuildTest(bundleConfig, tomlInfo)) {
         return false
     }
 
     // Verify cjlint rules
-    printBundle("cjpm bundle: checking lint warnings...", bundleConfig.isVerbose)
+    printBundle(tr("cjpm bundle: checking lint warnings...", "cjpm bundle：正在检查 lint 告警……"), bundleConfig.isVerbose)
     if (bundleConfig.isLint && !doLint(tomlInfo, bundleConfig.isVerbose)) {
         return false
     }
@@ -170,13 +171,13 @@ func makeTarball(bundleConfig: BundleConfig, tomlInfo: TomlInfo, metaData: MetaD
     bundleConfig.scriptDir = getScriptDirectory(BUILD_SCRIPT_DIR, bundleConfig.currentDir, tomlInfo.pkg.scriptDir, false) ?? return false
 
     // make tarball
-    printBundle("cjpm bundle: making tarball of source code...", bundleConfig.isVerbose)
+    printBundle(tr("cjpm bundle: making tarball of source code...", "cjpm bundle：正在生成源码压缩包……"), bundleConfig.isVerbose)
     if (!compressCjp(bundleConfig, tomlInfo, metaData)) {
         return false
     }
 
     // write meta-data
-    printBundle("cjpm bundle: making meta-data of source code...", bundleConfig.isVerbose)
+    printBundle(tr("cjpm bundle: making meta-data of source code...", "cjpm bundle：正在生成源码元数据……"), bundleConfig.isVerbose)
     let metaDataJson = metaData.serialize().toJson().toJsonString()
     try {
         File.writeTo(Path(bundleConfig.targetDir).join(META_DATA_FILE), metaDataJson.toArray())
@@ -228,12 +229,12 @@ func compressCjp(bundleConfig: BundleConfig, tomlInfo: TomlInfo, metaData: MetaD
             return false
         }
     } catch (e: CryptoException) { 
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
             "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
         return false
     } catch (e: Exception) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         eprintln("Error: failed to generate check-sum of artifact package '${tarPath}")
         return false
     }
@@ -499,15 +500,16 @@ func uncompressCjp(org: String, name: String, version: String, buffer: Array<UIn
             }
             rename(Path(repositoryTempPath).join(finalDirName), to: finalRepositoryPath, overwrite: true)
         } else {
-            return (false, "${finalDirName} load failed with incorrect content in cjp package")
+            return (false, tr("${finalDirName} load failed with incorrect content in cjp package",
+                "${finalDirName} 加载失败：cjp 包内容不正确"))
         }
         if ((dirList.size > 1) || getFileList(repositoryTempPath).size > 1) {
             eprint(tr("Warning: extra contents will be ignored in package '${finalDirName}'",
                 "警告：包 '${finalDirName}' 中的多余内容将被忽略"))
             if (!org.isEmpty()) {
-                eprint(" from org '${org}'")
+                eprint(tr(" from org '${org}'", "（组织 '${org}'）"))
             }
-            eprintln(", please report to cangjie team")
+            eprintln(tr(", please report to cangjie team", "，请向仓颉团队反馈"))
         }
 
         return (true, tr("${finalDirName} load success", "${finalDirName} 加载成功"))

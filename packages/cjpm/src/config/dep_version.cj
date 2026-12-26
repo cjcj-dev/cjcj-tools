@@ -6,6 +6,7 @@
 
 package cjpm.config
 
+import cjpm.util.tr
 import std.convert.*
 import std.collection.*
 
@@ -162,7 +163,8 @@ public class RequireVersion {
 
         // if all ranges are invalid, throw exception
         if (ranges.isEmpty()) {
-            throw NoneValueException("None of version in '${versionStr}' is valid")
+            throw NoneValueException(tr("None of version in '${versionStr}' is valid",
+                "'${versionStr}' 中没有有效的版本"))
         }
 
         this.name = name

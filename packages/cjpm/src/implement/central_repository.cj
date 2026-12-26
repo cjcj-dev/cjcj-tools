@@ -22,7 +22,7 @@ func processRepoDependencyModule(name: String, version: String, modulePath: Stri
     let (result, output) = loadModuleFromRepo(name, version)
     if (!result) {
         if (!output.isEmpty()) {
-            eprintln("Error: ${output}")
+            eprintln(tr("Error: ${output}", "错误：${output}"))
         }
         return (false, "")
     }
@@ -65,12 +65,12 @@ public func setRepoRoot(installConfig: InstallConfig, artifact: String): Bool {
             return false
         }
     } catch (e: CryptoException | TlsException) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
             "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
         return false
     } catch (e: Exception) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         if (e.message.contains("HttpEngine1#connect")) {
             eprintln(tr("Error: unable to connect to https server.", "错误：无法连接到 https 服务器。"))
         } else {
@@ -87,7 +87,7 @@ func downloadArtifact(depot: Depot, name: String, org: String, version: String, 
     }
     let (result, output) = depot.download(name, org, version)
     if (!result) {
-        eprintln("Error: ${output}")
+        eprintln(tr("Error: ${output}", "错误：${output}"))
         return false
     }
     if (installConfig.verbose) {
@@ -124,12 +124,12 @@ func loadModuleFromRepo(fullName: String, version: String, depot: Depot): (Bool,
         }
         return (true, dependencyPath)
     } catch (e: CryptoException | TlsException) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
             "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
         return (false, "catch exception while downloading ${name}-${version} from central repository")
     } catch (e: Exception) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         if (e.message.contains("HttpEngine1#connect")) {
             eprintln(tr("Error: unable to connect to https server.", "错误：无法连接到 https 服务器。"))
         }

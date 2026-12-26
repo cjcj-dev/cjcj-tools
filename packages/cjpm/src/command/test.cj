@@ -175,7 +175,7 @@ class TestCommand <: Handle {
 
         testConfig.globalConfig.noFeatureDeduce = noFeatureDeduce
         testConfig.globalConfig.enabledFeatures = handleEnableFeaturesOption(argMap)
-            .inspectErr { errs => for (err in errs) { eprintln("Error: ${err}") } }
+            .inspectErr { errs => for (err in errs) { eprintln(tr("Error: ${err}", "错误：${err}")) } }
             .ok ?? return None
 
         let (testModule, hasTestModule) = getArgValue(argMap, "--module")

@@ -14,6 +14,7 @@ import std.env.getTempDirectory
 import std.fs.*
 import std.sync.*
 
+import cjpm.util.tr
 import cjpm.config.EnvironmentBuilder
 
 @When[os == "Windows"]
@@ -252,7 +253,7 @@ class Jobserver {
             if (implicit) {
                 implicitHeld = false
             } else if (!writeToken(token)) {
-                eprintln("warning: failed to return GNU jobserver token")
+                eprintln(tr("warning: failed to return GNU jobserver token", "警告：归还 GNU jobserver 令牌失败"))
             }
             if (activeCount > 0) {
                 activeCount--
@@ -273,7 +274,7 @@ class Jobserver {
                 0
             }
             if (!seedTokens()) {
-                eprintln("warning: failed to restore GNU jobserver tokens")
+                eprintln(tr("warning: failed to restore GNU jobserver tokens", "警告：恢复 GNU jobserver 令牌失败"))
             }
             if ((getVariable("CJPM_JOBSERVER_TRACE") ?? "") == "1") {
                 println("CJPM_JOBSERVER tokens initial=${initialTokenCount} returned=${returnedTokens} " +
@@ -383,20 +384,23 @@ private func createNativeJobserver(tokenCount: Int64): ?Jobserver {
     try (nativePath = unsafe { LibC.mallocCString(path.toString()) }.asResource()) {
         if (nativePath.value.isNull() || unsafe { mkfifo(nativePath.value, JOBSERVER_FIFO_MODE) } != 0) {
             remove(directory, recursive: true)
-            eprintln("warning: failed to create GNU jobserver FIFO; using legacy cjpm concurrency")
+            eprintln(tr("warning: failed to create GNU jobserver FIFO; using legacy cjpm concurrency",
+                "警告：创建 GNU jobserver FIFO 失败，改用 cjpm 原有的并发方式"))
             return None
         }
         descriptor = openJobserverFifo(nativePath.value)
     }
     if (descriptor < 0) {
         remove(directory, recursive: true)
-        eprintln("warning: failed to open GNU jobserver FIFO; using legacy cjpm concurrency")
+        eprintln(tr("warning: failed to open GNU jobserver FIFO; using legacy cjpm concurrency",
+            "警告：打开 GNU jobserver FIFO 失败，改用 cjpm 原有的并发方式"))
         return None
     }
     let server = Jobserver(directory, path, descriptor, tokenCount)
     if (!server.seedTokens()) {
         server.closeServer()
-        eprintln("warning: failed to seed GNU jobserver FIFO; using legacy cjpm concurrency")
+        eprintln(tr("warning: failed to seed GNU jobserver FIFO; using legacy cjpm concurrency",
+            "警告：初始化 GNU jobserver FIFO 失败，改用 cjpm 原有的并发方式"))
         return None
     }
     return Some(server)
@@ -405,7 +409,8 @@ private func createNativeJobserver(tokenCount: Int64): ?Jobserver {
 @When[os == "Windows"]
 private func createNativeJobserver(tokenCount: Int64): ?Jobserver {
     if (tokenCount > Int64(Int32.Max)) {
-        eprintln("warning: GNU jobserver token count exceeds the Windows semaphore limit")
+        eprintln(tr("warning: GNU jobserver token count exceeds the Windows semaphore limit",
+            "警告：GNU jobserver 令牌数超出 Windows 信号量上限"))
         return None
     }
     let initial = Int32(tokenCount)
@@ -426,7 +431,8 @@ private func createNativeJobserver(tokenCount: Int64): ?Jobserver {
             let _ = unsafe { CloseHandle(handle) }
         }
     }
-    eprintln("warning: failed to create GNU jobserver semaphore; using legacy cjpm concurrency")
+    eprintln(tr("warning: failed to create GNU jobserver semaphore; using legacy cjpm concurrency",
+        "警告：创建 GNU jobserver 信号量失败，改用 cjpm 原有的并发方式"))
     return None
 }
 

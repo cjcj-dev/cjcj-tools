@@ -183,7 +183,7 @@ class DepModel {
         }
 
         this.globalConfig.verifiedEnabledFeatures = verifyCliEnabledFeatures(this.globalConfig.enabledFeatures, this.resolvedModuleMap)
-            .inspectErr { errs => for (err in errs) { eprintln("Error: ${err}") } }
+            .inspectErr { errs => for (err in errs) { eprintln(tr("Error: ${err}", "错误：${err}")) } }
             .ok ?? return FAILED_BUILD_CHECK_RESULT
 
         loadDepIncrementalCache()
@@ -500,7 +500,7 @@ class DepModel {
             .setFeatureMapping(cjmpModuleInfo.mapping)
 
         let (actualSource, features) = constructSource(path, tomlInfo.pkg.srcDir.value, cjmpModuleInfo.sourceSets, deducer, this.globalConfig.verifiedEnabledFeatures, this.propagatedFeatures[tomlInfo.pkg.name])
-            .inspectErr { err => eprintln("Error: ${err}") }
+            .inspectErr { err => eprintln(tr("Error: ${err}", "错误：${err}")) }
             .ok ?? return FAILED_BUILD_CHECK_RESULT
 
         tomlInfo.pkg.actualSources = actualSource
@@ -806,7 +806,8 @@ class DepModel {
                 let errors = ArrayList<String>()
                 let anyDifferent = scans |> any { it => it.packageName != name || it.isMacroPackage != isMacro  }
                 if (anyDifferent) {
-                    errors.add("Multiplatform package contains different package headers.")
+                    errors.add(tr("Multiplatform package contains different package headers.",
+                        "多平台包包含不同的包头。"))
                     for ((i, scan) in scans.iterator().enumerate()) {
                         errors.add("  `${scan.packageName}` at `${paths[i]}`")
                     }

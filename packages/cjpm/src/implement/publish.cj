@@ -51,12 +51,12 @@ public func doPublish(isVerbose: Bool): Bool {
                 needBundle = true
             }
         } catch (e: CryptoException) {
-            eprintln("Error: ${e.message}")
+            eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
             eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
                 "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
             return false 
         } catch (e: Exception) {
-            eprintln("Error: ${e.message}")
+            eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
             println(tr("Warning: meta-data.json in target directory '${targetDir}' is broken, " +
                 "run 'cjpm bundle' before publish",
                 "警告：目标目录 '${targetDir}' 中的 meta-data.json 已损坏，将在发布前运行 'cjpm bundle'"))
@@ -83,17 +83,17 @@ public func doPublish(isVerbose: Bool): Bool {
                 return true
             }
             if (!output.isEmpty()) {
-                eprintln("Error: ${output}")
+                eprintln(tr("Error: ${output}", "错误：${output}"))
             }
         }
         return false
     } catch (e: CryptoException | TlsException) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
             "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
         return false
     } catch (e: Exception) {
-        eprintln("Error: ${e.message}")
+        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
         if (e.message.contains("HttpEngine1#connect")) {
             eprintln(tr("Error: unable to connect to https server.", "错误：无法连接到 https 服务器。"))
         }

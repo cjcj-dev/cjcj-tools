@@ -118,7 +118,7 @@ class TreeCommand <: Handle {
         }
 
         treeConfig.globalConfig.enabledFeatures = handleEnableFeaturesOption(argMap)
-            .inspectErr { errs => for (err in errs) { eprintln("Error: ${err}") } }
+            .inspectErr { errs => for (err in errs) { eprintln(tr("Error: ${err}", "错误：${err}")) } }
             .ok ?? return false
 
         return doTree(treeConfig)

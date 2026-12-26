@@ -273,14 +273,14 @@ public func ltoValueCheck(_: String, _: String): Bool {
 
 public func safeCheck(text: String, path: String): Bool {
     safeCheckResult(text, path: path)
-        .inspectErr { err => eprintln("Error: ${err}") }
+        .inspectErr { err => eprintln(tr("Error: ${err}", "错误：${err}")) }
         .isOk
 }
 
 public func safeCheckResult(text: String, path!: String = ""): Result<String, String> {
     let hasPath: Bool = !path.isEmpty()
     if (Regex(REGEXP_COMMAND_INJECTION).matches(text)) {
-        var errorString: String = "the '${text}' contains illegal characters"
+        var errorString: String = tr("the '${text}' contains illegal characters", "'${text}' 包含非法字符")
         if (hasPath) {
             errorString += " in ${path}"
         }

@@ -22,7 +22,8 @@ func deserializeJsAssets(dm: DataModel): ArrayList<String> {
     match (dm) {
         case files: DataModelSeq => ArrayList<String>.deserialize(files)
         case _: DataModelNull => ArrayList<String>()
-        case _ => throw DataModelException("'js-assets' must be an array of file paths")
+        case _ => throw DataModelException(tr("'js-assets' must be an array of file paths",
+            "'js-assets' 必须为文件路径数组"))
     }
 }
 

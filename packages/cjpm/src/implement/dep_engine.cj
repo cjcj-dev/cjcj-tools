@@ -98,18 +98,18 @@ public class DepAnalysisEngine {
                     let _ = DepRecord(fullName, version, OutputType.Unknown(""), this.depot, this.indexMap)
                 } catch (ne: NoneValueException) {
                     // cannot find index or no available version for requirement
-                    eprintln("Error: ${ne.message}")
+                    eprintln(tr("Error: ${ne.message}", "错误：${ne.message}"))
                     eprintln(tr("Error: module '${fullName}' from central repository in field 'replace' does not exist",
                         "错误：'replace' 字段中的中心仓模块 '${fullName}' 不存在"))
                     return false
                 } catch (e: CryptoException | TlsException) {
-                    eprintln("Error: ${e.message}")
+                    eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
                     eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
                         "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
                     return false
                 } catch (e: Exception) {
                     if (e.message.contains("HttpEngine1#connect")) {
-                        eprintln("Error: ${e.message}")
+                        eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
                         eprintln(tr("Error: unable to connect to https server.",
                             "错误：无法连接到 https 服务器。"))
                         return false
@@ -155,12 +155,12 @@ public class DepAnalysisEngine {
                     conflictDepMap[name].add(repoDep)
                 }
             } catch (e: CryptoException | TlsException) {
-                eprintln("Error: ${e.message}")
+                eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
                 eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
                     "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
                 return false
             } catch (e: Exception) {
-                eprintln("Error: ${e.message}")
+                eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
                 if (e.message.contains("HttpEngine1#connect")) {
                     eprintln(tr("Error: unable to connect to https server.",
                         "错误：无法连接到 https 服务器。"))
@@ -178,8 +178,9 @@ public class DepAnalysisEngine {
                 "错误：模块 '${conflictDep}' 没有可用制品能同时满足以下模块的要求："))
             for (depInfo in conflictDepMap[conflictDep]) {
                 let outputInfo = if (let Some(outputType) <- depInfo.outputType) { " with output-type = ${outputType.toString()}" } else { "" }
-                eprintln("    - '${depInfo.importedModuleName}' from '${depInfo.importedPath}', " +
-                    "which requirement for '${conflictDep}' is '${depInfo.version ?? ""}'${outputInfo}")
+                eprintln(tr("    - '${depInfo.importedModuleName}' from '${depInfo.importedPath}', " +
+                    "which requirement for '${conflictDep}' is '${depInfo.version ?? ""}'${outputInfo}",
+                    "    - 来自 '${depInfo.importedPath}' 的 '${depInfo.importedModuleName}'，对 '${conflictDep}' 的要求为 '${depInfo.version ?? ""}'${outputInfo}"))
             }
         }
         if (!conflictSet.isEmpty()) {
@@ -192,13 +193,13 @@ public class DepAnalysisEngine {
         try {
             return doStateProcessing()
         } catch (e: CryptoException | TlsException) {
-            eprintln("Error: ${e.message}")
+            eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
             eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
                 "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
             return false
         } catch (e: Exception) {
             if (e.message.contains("HttpEngine1#connect")) {
-                eprintln("Error: ${e.message}")
+                eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
                 eprintln(tr("Error: unable to connect to https server.", "错误：无法连接到 https 服务器。"))
                 return false
             }
@@ -403,13 +404,15 @@ public class DepAnalysisEngine {
             "错误：中心仓依赖之间存在冲突："))
         for ((name, repoDep) in this.repoDepList) {
             let versionStr = repoDep.version ?? continue
-            eprintln("\t- '${name} = \"${versionStr}\"' depended by '${repoDep.importedModuleName}'")
+            eprintln(tr("\t- '${name} = \"${versionStr}\"' depended by '${repoDep.importedModuleName}'",
+                "\t- '${repoDep.importedModuleName}' 依赖 '${name} = \"${versionStr}\"'"))
         }
 
         let conflicts: Array<(String, Int64)> = this.conflictCounter.toArray()
         sort(conflicts, lessThan: { l: (String, Int64), r: (String, Int64) => l[1] > r[1] })
         eprintln("")
-        eprintln("\tThese are modules which cause the most conflictions, please try to force them with field 'replace':")
+        eprintln(tr("\tThese are modules which cause the most conflictions, please try to force them with field 'replace':",
+            "\t以下模块引起的冲突最多，请尝试使用 'replace' 字段强制指定："))
         for (index in 0..conflicts.size) {
             if (index >= 3) {
                 break
@@ -419,9 +422,11 @@ public class DepAnalysisEngine {
 
         if (!this.brokenRecord.isEmpty()) {
             eprintln("")
-            eprintln("\tThese index may be broken, please try to fix them with 'cjpm update':")
+            eprintln(tr("\tThese index may be broken, please try to fix them with 'cjpm update':",
+                "\t以下索引可能已损坏，请尝试使用 'cjpm update' 修复："))
             for ((sourceName, depName) in this.brokenRecord) {
-                eprintln("\t\tRequire for module '${depName}' in index of '${sourceName}'")
+                eprintln(tr("\t\tRequire for module '${depName}' in index of '${sourceName}'",
+                    "\t\t'${sourceName}' 的索引中要求模块 '${depName}'"))
             }
         }
     }
@@ -443,7 +448,7 @@ public class DepAnalysisEngine {
                         DepRecord(name, version, replaceInfo.outputType ?? OutputType.Unknown(""), this.depot, this.indexMap))
                 } catch (ne: NoneValueException) {
                     // cannot find index or no available version for requirement
-                    eprintln("Error: ${ne.message}")
+                    eprintln(tr("Error: ${ne.message}", "错误：${ne.message}"))
                     eprintln(tr("Error: dependency '${name}' in field 'replace' is not valid",
                         "错误：'replace' 字段中的依赖 '${name}' 无效"))
                     return false
@@ -477,16 +482,16 @@ public class DepAnalysisEngine {
                                 } else { None }
                                 let (flag, output) = this.depot.download(name, org, version, lockedChecksum: checksum)
                                 if (!flag) {
-                                    eprintln("Error: ${output}")
+                                    eprintln(tr("Error: ${output}", "错误：${output}"))
                                     return false
                                 }
                             } catch (e: CryptoException | TlsException) {
-                                eprintln("Error: ${e.message}")
+                                eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
                                 eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
                                     "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
                                 return false
                             } catch (e: Exception) {
-                                eprintln("Error: ${e.message}")
+                                eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
                                 if (e.message.contains("HttpEngine1#connect")) {
                                     eprintln(tr("Error: unable to connect to https server.",
                                         "错误：无法连接到 https 服务器。"))
@@ -642,7 +647,8 @@ public class DepRecord {
             // no local index, try to update
             if (!depot.updateIndex(this.name, this.org)) {
                 // failed to update with error log in updateIndex
-                throw NoneValueException("cannot get index for '${this.fullName}'")
+                throw NoneValueException(tr("cannot get index for '${this.fullName}'",
+                    "无法获取 '${this.fullName}' 的索引"))
             }
             indexPath = depot.getIndex(this.name, this.org)
             newDownloadFlag = true
@@ -657,14 +663,16 @@ public class DepRecord {
             (DateTime.now().toUnixTimeStamp().toHours() - FileInfo(indexPath).lastModificationTime.toUnixTimeStamp().toHours() >= 24))) { // index is too old
             if (!depot.updateIndex(this.name, this.org)) {
                 // failed to update with error log in updateIndex
-                throw NoneValueException("cannot get index for '${this.fullName}', and local index is invalid")
+                throw NoneValueException(tr("cannot get index for '${this.fullName}', and local index is invalid",
+                    "无法获取 '${this.fullName}' 的索引，且本地索引无效"))
             }
             getAvailableSet(indexPath, indexMap, availableSet, true)
         }
 
         // no available version for first requirement
         if (availableSet.isEmpty()) {
-            throw NoneValueException("no available version for module '${this.fullName}' by require '${require}'")
+            throw NoneValueException(tr("no available version for module '${this.fullName}' by require '${require}'",
+                "模块 '${this.fullName}' 没有满足要求 '${require}' 的可用版本"))
         }
 
         // sort available list
@@ -679,7 +687,8 @@ public class DepRecord {
         func dealWithBrokenIndex(): Unit {
             if (isNewest) {
                 // index is newest, report unexpected failure
-                throw NoneValueException("broken index for '${this.fullName}' in repository, please contact relative authors")
+                throw NoneValueException(tr("broken index for '${this.fullName}' in repository, please contact relative authors",
+                    "仓库中 '${this.fullName}' 的索引已损坏，请联系相关作者"))
             }
 
             // index is not newest, delete broken index
@@ -891,7 +900,7 @@ func waitForRegistryDownloads(tasks: ArrayList<Future<Bool>>): Bool {
                 succeeded = false
             }
         } catch (e: Exception) {
-            eprintln("Error: ${e.message}")
+            eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
             succeeded = false
         }
     }

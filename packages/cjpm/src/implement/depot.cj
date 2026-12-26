@@ -48,7 +48,8 @@ public class Depot {
     public func loadConfiguration(isError!: Bool = true): Bool {
         let alertLevel =  if (isError) { "Error" } else { "Warning" }
         if (!FINAL_CJPM_CONFIG_INFO.repository.contains(REPO_HOME_NAME)) {
-            eprintln("${alertLevel}: get data of [repository.home] failed, please check if cangjie-repo.toml is set up correctly")
+            eprintln(tr("${alertLevel}: get data of [repository.home] failed, please check if cangjie-repo.toml is set up correctly",
+                "${alertLevel}：获取 [repository.home] 的数据失败，请检查 cangjie-repo.toml 是否配置正确"))
             return false
         }
 
@@ -57,7 +58,8 @@ public class Depot {
         this.token = FINAL_CJPM_CONFIG_INFO.repository[REPO_HOME_NAME].token
 
         if (baseUrl.isEmpty()) {
-            eprintln("${alertLevel}: get registry of [repository.home] failed, please check if cangjie-repo.toml is set up correctly")
+            eprintln(tr("${alertLevel}: get registry of [repository.home] failed, please check if cangjie-repo.toml is set up correctly",
+                "${alertLevel}：获取 [repository.home] 的注册表失败，请检查 cangjie-repo.toml 是否配置正确"))
             return false
         }
 
@@ -169,13 +171,20 @@ public class Depot {
             case 200 => ()
             case 400 =>
                 let respMsg = extractErrorMessage(resp)
-                (flag, errLog) = (false, "${name}-${version} ${orgStr}load failed with status ${resp.status}: invalid parameters: ${respMsg}")
-            case 401 => (flag, errLog) = (false, "${name}-${version} ${orgStr}load failed with status ${resp.status}: authentication failed")
-            case 403 => (flag, errLog) = (false, "${name}-${version} ${orgStr}load failed with status ${resp.status}: permission denied")
-            case 404 => (flag, errLog) = (false, "${name}-${version} ${orgStr}load failed with status ${resp.status}: file does not exist")
-            case 429 => (flag, errLog) = (false, "${name}-${version} ${orgStr}load failed with status ${resp.status}: rate limit exceeded, retry after one day")
-            case s where (s >= 500) => (flag, errLog) = (false, "${name}-${version} ${orgStr}load failed with status ${resp.status}: server error")
-            case _ => (flag, errLog) = (false, "${name}-${version} ${orgStr}load failed, unknown error with status ${resp.status}")
+                (flag, errLog) = (false, tr("${name}-${version} ${orgStr}load failed with status ${resp.status}: invalid parameters: ${respMsg}",
+                    "${name}-${version} ${orgStr}加载失败，状态码 ${resp.status}：参数无效：${respMsg}"))
+            case 401 => (flag, errLog) = (false, tr("${name}-${version} ${orgStr}load failed with status ${resp.status}: authentication failed",
+                "${name}-${version} ${orgStr}加载失败，状态码 ${resp.status}：身份认证失败"))
+            case 403 => (flag, errLog) = (false, tr("${name}-${version} ${orgStr}load failed with status ${resp.status}: permission denied",
+                "${name}-${version} ${orgStr}加载失败，状态码 ${resp.status}：权限不足"))
+            case 404 => (flag, errLog) = (false, tr("${name}-${version} ${orgStr}load failed with status ${resp.status}: file does not exist",
+                "${name}-${version} ${orgStr}加载失败，状态码 ${resp.status}：文件不存在"))
+            case 429 => (flag, errLog) = (false, tr("${name}-${version} ${orgStr}load failed with status ${resp.status}: rate limit exceeded, retry after one day",
+                "${name}-${version} ${orgStr}加载失败，状态码 ${resp.status}：超出访问频率限制，请一天后重试"))
+            case s where (s >= 500) => (flag, errLog) = (false, tr("${name}-${version} ${orgStr}load failed with status ${resp.status}: server error",
+                "${name}-${version} ${orgStr}加载失败，状态码 ${resp.status}：服务器错误"))
+            case _ => (flag, errLog) = (false, tr("${name}-${version} ${orgStr}load failed, unknown error with status ${resp.status}",
+                "${name}-${version} ${orgStr}加载失败，未知错误，状态码 ${resp.status}"))
         }
         if (!flag) {
             client.close()
@@ -233,7 +242,7 @@ public class Depot {
                 return (false, "cannot find index data while downloading ${name}-${version} ${orgStr}, please try 'cjpm update'")
             }
         } catch (e: CryptoException) {
-            eprintln("Error: ${e.message}")
+            eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
             eprintln(tr("Error: please ensure that openssl has been correctly installed and configured according to the \"Usage Instruction\" section of the documentation",
                 "错误：请确认已按照文档中“使用说明”一节正确安装并配置 openssl"))
             return (false, "failed to check sha256 check-sum due to missing OpenSSL")
@@ -278,17 +287,23 @@ public class Depot {
             case 200 => ()
             case 400 =>
                 let respMsg = extractErrorMessage(resp)
-                (flag, errLog) = (false, "index of module '${name}'${orgStr} load failed with status ${resp.status}: invalid parameters: ${respMsg}")
+                (flag, errLog) = (false, tr("index of module '${name}'${orgStr} load failed with status ${resp.status}: invalid parameters: ${respMsg}",
+                    "模块 '${name}'${orgStr} 的索引加载失败，状态码 ${resp.status}：参数无效：${respMsg}"))
             case 401 =>
-                (flag, errLog) = (false, "index of module '${name}'${orgStr} load failed with status ${resp.status}: authentication failed")
+                (flag, errLog) = (false, tr("index of module '${name}'${orgStr} load failed with status ${resp.status}: authentication failed",
+                    "模块 '${name}'${orgStr} 的索引加载失败，状态码 ${resp.status}：身份认证失败"))
             case 403 =>
-                (flag, errLog) = (false, "index of module '${name}'${orgStr} load failed with status ${resp.status}: permission denied")
+                (flag, errLog) = (false, tr("index of module '${name}'${orgStr} load failed with status ${resp.status}: permission denied",
+                    "模块 '${name}'${orgStr} 的索引加载失败，状态码 ${resp.status}：权限不足"))
             case 404 =>
-                (flag, errLog) = (false, "index of module '${name}'${orgStr} load failed with status ${resp.status}: file does not exist")
+                (flag, errLog) = (false, tr("index of module '${name}'${orgStr} load failed with status ${resp.status}: file does not exist",
+                    "模块 '${name}'${orgStr} 的索引加载失败，状态码 ${resp.status}：文件不存在"))
             case s where (s >= 500) =>
-                (flag, errLog) = (false, "index of module '${name}'${orgStr} load failed with status ${resp.status}: server error")
+                (flag, errLog) = (false, tr("index of module '${name}'${orgStr} load failed with status ${resp.status}: server error",
+                    "模块 '${name}'${orgStr} 的索引加载失败，状态码 ${resp.status}：服务器错误"))
             case _ =>
-                (flag, errLog) = (false, "index of module '${name}'${orgStr} load failed, unknown error with status ${resp.status}")
+                (flag, errLog) = (false, tr("index of module '${name}'${orgStr} load failed, unknown error with status ${resp.status}",
+                    "模块 '${name}'${orgStr} 的索引加载失败，未知错误，状态码 ${resp.status}"))
         }
         if (!flag) {
             client.close()
@@ -323,7 +338,7 @@ public class Depot {
     public func updateIndex(name: String, org: String): Bool {
         let (flag, output) = this.updateIndexWithOutput(name, org)
         if (!flag) {
-            eprintln("Error: ${output}")
+            eprintln(tr("Error: ${output}", "错误：${output}"))
         }
         return flag
     }

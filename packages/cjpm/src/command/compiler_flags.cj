@@ -16,7 +16,7 @@ let WASM_FEATURE_OPTIONS: Array<String> = ["--wasm-async", "--wasm-jspi", "--was
 let WASM_COMPONENT_OPTIONS: Array<String> = ["--wasm-wit", "--wasm-world", "--wasm-adapter"]
 
 func compilerFlagError(message: String): ?ArrayList<String> {
-    eprintln("Error: ${message}")
+    eprintln(tr("Error: ${message}", "错误：${message}"))
     None
 }
 

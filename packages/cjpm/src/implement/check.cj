@@ -122,8 +122,9 @@ func checkParentChildPkg(parentPkg: String, parentLevel: String, subPkg: String,
     if (leverErr) {
         eprintln(tr("Error: the access level of child package can't be higher than that of parent package",
             "错误：子包的访问级别不能高于父包"))
-        eprintln("    parent package '${parentPkg}' access level: '${parentLevel}'")
-        eprintln("    child package '${subPkg}' access level: '${subLevel}'")
+        eprintln(tr("    parent package '${parentPkg}' access level: '${parentLevel}'",
+            "    父包 '${parentPkg}' 的访问级别：'${parentLevel}'"))
+        eprintln(tr("    child package '${subPkg}' access level: '${subLevel}'", "    子包 '${subPkg}' 的访问级别：'${subLevel}'"))
         return false
     }
 
