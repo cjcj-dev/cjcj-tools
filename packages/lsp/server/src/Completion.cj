@@ -6,6 +6,7 @@ import stdx.encoding.json.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*
 import cjcj::basic.DiagKindRefactor
+import cjcj::basic.tr
 
 class CompletionRequest {
     let sdk: String
@@ -153,49 +154,49 @@ class CompletionRequest {
         }
         if (at >= 0) {
             for (entry in [
-                ("RuntimeFn", "runtime function annotation"),
-                ("NoHeapAlloc", "no-heap-allocation annotation"),
-                ("NoStackGrow", "no-stack-growth annotation"),
-                ("FastNative", "native fast-call annotation"),
-                ("JS", "JavaScript import annotation"),
-                ("JSExport", "JavaScript export annotation"),
-                ("C", "C ABI annotation"),
-                ("When", "conditional compilation annotation"),
-                ("local", "local-mode annotation"),
-                ("local!", "local-mode force annotation"),
-                ("local?", "local-mode optional annotation")]) { candidates.add(entry) }
+                ("RuntimeFn", tr("runtime function annotation", "运行时函数注解")),
+                ("NoHeapAlloc", tr("no-heap-allocation annotation", "不在堆上分配内存的注解")),
+                ("NoStackGrow", tr("no-stack-growth annotation", "不扩展栈的注解")),
+                ("FastNative", tr("native fast-call annotation", "本地快速调用注解")),
+                ("JS", tr("JavaScript import annotation", "JavaScript 导入注解")),
+                ("JSExport", tr("JavaScript export annotation", "JavaScript 导出注解")),
+                ("C", tr("C ABI annotation", "C ABI 注解")),
+                ("When", tr("conditional compilation annotation", "条件编译注解")),
+                ("local", tr("local-mode annotation", "本地模式注解")),
+                ("local!", tr("local-mode force annotation", "强制本地模式注解")),
+                ("local?", tr("local-mode optional annotation", "可选本地模式注解"))]) { candidates.add(entry) }
             if (before[at..].contains("@C[")) {
-                candidates.add(("align", "C layout alignment option"))
-                candidates.add(("packed", "C packed layout option"))
+                candidates.add(("align", tr("C layout alignment option", "C 布局对齐选项")))
+                candidates.add(("packed", tr("C packed layout option", "C 紧凑布局选项")))
             }
             if (before[at..].contains("@When[")) {
-                candidates.add(("os == \"JS\"", "JavaScript conditional"))
-                candidates.add(("wasm32_wasip2", "WASI 0.2 conditional"))
-                candidates.add(("wasm32_wasip3", "WASI 0.3 conditional"))
-                candidates.add(("wasm_stack_switching", "Wasm stack-switching conditional"))
+                candidates.add(("os == \"JS\"", tr("JavaScript conditional", "JavaScript 条件")))
+                candidates.add(("wasm32_wasip2", tr("WASI 0.2 conditional", "WASI 0.2 条件")))
+                candidates.add(("wasm32_wasip3", tr("WASI 0.3 conditional", "WASI 0.3 条件")))
+                candidates.add(("wasm_stack_switching", tr("Wasm stack-switching conditional", "Wasm 栈切换条件")))
             }
         }
         if (prefix == "asm" || prefix == "global_asm") {
-            candidates.add(("asm!", "inline assembly expression"))
-            candidates.add(("global_asm!", "global assembly declaration"))
+            candidates.add(("asm!", tr("inline assembly expression", "内联汇编表达式")))
+            candidates.add(("global_asm!", tr("global assembly declaration", "全局汇编声明")))
         }
         if (before.contains("asm!(") || before.contains("global_asm!(")) {
             for (entry in [
-                ("in", "inline assembly input operand"),
-                ("out", "inline assembly output operand"),
-                ("lateout", "inline assembly late output operand"),
-                ("inout", "inline assembly input/output operand"),
-                ("inlateout", "inline assembly late input/output operand"),
-                ("const", "inline assembly constant operand"),
-                ("sym", "inline assembly symbol operand"),
-                ("options", "inline assembly options clause"),
-                ("clobber_abi", "inline assembly ABI clobber clause")]) { candidates.add(entry) }
+                ("in", tr("inline assembly input operand", "内联汇编输入操作数")),
+                ("out", tr("inline assembly output operand", "内联汇编输出操作数")),
+                ("lateout", tr("inline assembly late output operand", "内联汇编延迟输出操作数")),
+                ("inout", tr("inline assembly input/output operand", "内联汇编输入输出操作数")),
+                ("inlateout", tr("inline assembly late input/output operand", "内联汇编延迟输入输出操作数")),
+                ("const", tr("inline assembly constant operand", "内联汇编常量操作数")),
+                ("sym", tr("inline assembly symbol operand", "内联汇编符号操作数")),
+                ("options", tr("inline assembly options clause", "内联汇编选项子句")),
+                ("clobber_abi", tr("inline assembly ABI clobber clause", "内联汇编 ABI clobber 子句"))]) { candidates.add(entry) }
             if (before.contains("options(")) {
                 for (entry in [
-                    ("pure", "assembly option"), ("nomem", "assembly option"),
-                    ("readonly", "assembly option"), ("preserves_flags", "assembly option"),
-                    ("nostack", "assembly option"), ("noreturn", "assembly option"),
-                    ("att_syntax", "assembly option")]) { candidates.add(entry) }
+                    ("pure", tr("assembly option", "汇编选项")), ("nomem", tr("assembly option", "汇编选项")),
+                    ("readonly", tr("assembly option", "汇编选项")), ("preserves_flags", tr("assembly option", "汇编选项")),
+                    ("nostack", tr("assembly option", "汇编选项")), ("noreturn", tr("assembly option", "汇编选项")),
+                    ("att_syntax", tr("assembly option", "汇编选项"))]) { candidates.add(entry) }
             }
         }
         let items = ArrayList<JsonValue>()
@@ -218,7 +219,7 @@ class CompletionRequest {
             let names = candidates.toArray()
             sort(names)
             let items = ArrayList<JsonValue>()
-            for (name in names where name.startsWith(span.prefix)) { items.add(item(name, "project package")) }
+            for (name in names where name.startsWith(span.prefix)) { items.add(item(name, tr("project package", "项目包"))) }
             if (!items.isEmpty()) { return Some(items.toArray()) }
             for (diag in probe.records where diag.rKind == DiagKindRefactor.package_multiple_package_declarations) {
                 // A mismatched source declaration cannot override the selected module.

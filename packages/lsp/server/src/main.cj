@@ -1,13 +1,13 @@
 package cangjie_lsp
 
 import std.collection.*
-import std.env.{getStdOut, getStdErr}
+import std.env.{getStdOut, getStdErr, getVariable}
 import std.convert.*
 import std.fs.*
 import stdx.encoding.json.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*
-import cjcj::basic.DiagSeverity
+import cjcj::basic.{DiagSeverity, applyLocaleOption, tr}
 
 // JSON-RPC lengths count bytes. The Windows CRT defaults pipes to text mode.
 @When[os == "Windows"]
@@ -128,6 +128,69 @@ func error(id: JsonValue, code: Int64, message: String): Unit {
     send(object([("jsonrpc", JsonString("2.0")), ("id", id), ("error", object([("code", JsonInt(code)), ("message", JsonString(message))]))]))
 }
 
+func isAutoLocale(raw: String): Bool { return raw.trimAscii().toAsciiLower() == "auto" }
+func applyEnvironmentLocale(): Unit {
+    for (name in ["CJCJ_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]) {
+        if (let Some(raw) <- getVariable(name)) {
+            if (!raw.trimAscii().isEmpty()) {
+                if (!applyRequestedLocale(raw)) { applyRequestedLocale("en") }
+                return
+            }
+        }
+    }
+    applyRequestedLocale("en")
+}
+func applyRequestedLocale(raw: String): Bool {
+    if (raw.trimAscii().isEmpty()) { return false }
+    if (isAutoLocale(raw)) { applyEnvironmentLocale(); return true }
+    return applyLocaleOption(raw)
+}
+func localeOption(value: JsonValue): Option<String> {
+    let object = value.asObject()
+    for (key in ["lang", "locale"]) {
+        if (let Some(raw) <- object.get(key)) {
+            if (let Some(text) <- (raw as JsonString)) { return Some(text.getValue()) }
+        }
+    }
+    return None
+}
+func localeValue(value: JsonValue): Option<String> {
+    if (let Some(raw) <- value.asObject().get("locale")) {
+        if (let Some(text) <- (raw as JsonString)) { return Some(text.getValue()) }
+    }
+    return None
+}
+func usageText(): String {
+    return tr("Usage: cangjie-lsp --sdk <target SDK> [--lang <auto|zh|en>]",
+        "用法：cangjie-lsp --sdk <目标 SDK> [--lang <auto|zh|en>]")
+}
+func cliFailure(message: String): Int64 {
+    getStdErr().writeln(message)
+    getStdErr().writeln(usageText())
+    return 2
+}
+func applyCliLocale(args: Array<String>): Option<String> {
+    var found: Option<String> = None
+    var index: Int64 = 0
+    while (index < args.size) {
+        let arg = args[index]
+        if (arg == "--lang") {
+            if (index + 1 >= args.size) {
+                throw IllegalArgumentException(tr("Option '--lang' requires a value.", "选项 '--lang' 需要一个值。"))
+            }
+            found = Some(args[index + 1]); index += 2; continue
+        }
+        if (arg.startsWith("--lang=")) { found = Some(arg[7..]); index++; continue }
+        index++
+    }
+    if (let Some(raw) <- found) {
+        if (!applyRequestedLocale(raw)) {
+            throw IllegalArgumentException(tr("Invalid --lang value: '" + raw + "'.", "--lang 值无效：'" + raw + "'。"))
+        }
+    }
+    return found
+}
+
 class Server {
     let sdk: String
     let documents = DocumentStore()
@@ -140,12 +203,15 @@ class Server {
     var currentGraph: Option<ProjectGraph> = None
     var analyzedDatabase = ""
     var compilationDatabase = ""
+    let cliLocaleExplicit: Bool
     var versionedEdits = false
     var initialized = false
     var stopped = false
     var exiting = false
     var exitCode: Int64 = 1
-    init(sdk: String) { this.sdk = sdk }
+    init(sdk: String, cliLocaleExplicit!: Bool = false) {
+        this.sdk = sdk; this.cliLocaleExplicit = cliLocaleExplicit
+    }
 
     func documentUri(path: String): String {
         return openedUris.get(path).getOrDefault({ => fileUri(path) })
@@ -176,12 +242,19 @@ class Server {
         return object([("range", rangeJson(ProtocolPosition(0, 0), ProtocolPosition(0, 0))), ("severity", JsonInt(1)),
             ("source", JsonString("cangjie")), ("message", JsonString(message))])
     }
-    func configure(value: JsonValue): Unit {
+    func configure(value: JsonValue): Bool {
+        var localeExplicit = false
+        if (!cliLocaleExplicit) {
+            if (let Some(raw) <- localeOption(value)) {
+                if (applyRequestedLocale(raw)) { localeExplicit = !isAutoLocale(raw) }
+            }
+        }
         if (let Some(database) <- value.asObject().get("compilationDatabase")) {
             let next = database.asString().getValue()
             if (next != compilationDatabase) { removedSources.clear(); lastSelectedFiles = [] }
             compilationDatabase = next
         }
+        return localeExplicit
     }
     func projectLocations(key: String, declarationsOnly!: Bool = false, includeDeclaration!: Bool = false): Array<SemanticLocation> {
         let result = ArrayList<SemanticLocation>(); let seen = HashSet<String>()
@@ -292,7 +365,7 @@ class Server {
                     first = ProtocolPositionAt(source.buffer, beginOffset)
                     last = ProtocolPositionAt(source.buffer, max(beginOffset, endOffset))
                 }
-                let message = diag.errorMessage
+                let message = localizedDiagnosticMessage(diag)
                 if (begin.fileID == 0) {
                     getStdErr().writeln("LSP_ANALYSIS_DIAGNOSTIC sdk=" + sdk + " file=" + snapshot.uri +
                         " succeeded=" + semantic.succeeded.toString() + " message=" + message)
@@ -313,7 +386,8 @@ class Server {
                 // this snapshot and must not look like successful analysis.
                 items.add(object([("range", rangeJson(ProtocolPosition(0, 0), ProtocolPosition(0, 0))),
                     ("severity", JsonInt(1)), ("source", JsonString("cangjie")),
-                    ("message", JsonString("Frontend analysis failed; see compiler diagnostics for this snapshot"))]))
+                    ("message", JsonString(tr("Frontend analysis failed; see compiler diagnostics for this snapshot",
+                        "前端分析失败；请查看此快照的编译器诊断信息"))) ]))
             }
             if (let Some(version) <- openVersions.get(snapshot.uri)) { publish(snapshot.uri, version, items.toArray()) }
         }
@@ -340,8 +414,14 @@ class Server {
                     }
                 }
             }
+            var initializationLocaleExplicit = false
             if (let Some(params) <- request.get("params")) {
-                if (let Some(options) <- params.asObject().get("initializationOptions")) { configure(options) }
+                if (let Some(options) <- params.asObject().get("initializationOptions")) {
+                    initializationLocaleExplicit = configure(options)
+                }
+                if (!cliLocaleExplicit && !initializationLocaleExplicit) {
+                    if (let Some(raw) <- localeValue(params)) { applyRequestedLocale(raw) }
+                }
             }
             if (let Some(params) <- request.get("params")) {
                 if (let Some(capabilities) <- params.asObject().get("capabilities")) {
@@ -473,9 +553,36 @@ class Server {
 }
 
 main(args: Array<String>): Int64 {
-    if (args.size != 2 || args[0] != "--sdk") { getStdErr().writeln("Usage: cangjie-lsp --sdk <target SDK>"); return 2 }
+    applyEnvironmentLocale()
+    var cliLocale: Option<String> = None
+    try { cliLocale = applyCliLocale(args) }
+    catch (exception: Exception) { return cliFailure(exception.message) }
+
+    var help = false
+    var version = false
+    var sdk = ""
+    var index: Int64 = 0
+    while (index < args.size) {
+        let arg = args[index]
+        if (arg == "--help" || arg == "-h") { help = true; index++; continue }
+        if (arg == "--version" || arg == "-v") { version = true; index++; continue }
+        if (arg == "--lang") { index += 2; continue }
+        if (arg.startsWith("--lang=")) { index++; continue }
+        if (arg == "--sdk") {
+            if (index + 1 >= args.size) {
+                return cliFailure(tr("Option '--sdk' requires a value.", "选项 '--sdk' 需要一个值。"))
+            }
+            sdk = args[index + 1]; index += 2; continue
+        }
+        if (arg.startsWith("--sdk=")) { sdk = arg[6..]; index++; continue }
+        return cliFailure(tr("Unknown option: '" + arg + "'.", "未知选项：'" + arg + "'。"))
+    }
+    if (help) { getStdOut().writeln(usageText()); return 0 }
+    if (version) { getStdOut().writeln(tr("cangjie-lsp 0.1.0", "仓颉语言服务器 0.1.0")); return 0 }
+    if (sdk.isEmpty()) { return cliFailure(tr("Option '--sdk' is required.", "必须提供选项 '--sdk'。")) }
     prepareStdio()
-    let server = Server(args[1]); let framer = MessageFramer(); let buffer = Array<UInt8>(4096, repeat: 0)
+    let explicit = cliLocale.map { raw => !isAutoLocale(raw) }.getOrDefault({ => false })
+    let server = Server(sdk, cliLocaleExplicit: explicit); let framer = MessageFramer(); let buffer = Array<UInt8>(4096, repeat: 0)
     try {
         while (!server.exiting) {
             let count = readInput(buffer)
