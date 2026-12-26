@@ -904,6 +904,8 @@ public enum CjcParallelConfig {
 
 public class BuildConfig <: CommandConfig {
     public var wasmThreads: Bool = false
+    // Validated compiler options for the packages of the selected target. Host-only macro packages do not get them.
+    public var compilerFlags = ArrayList<String>()
     public var cliOptLevel: ?String = None
     public var cliOverrideCompileOption: String = ""
     public var cliLinkOption: String = ""

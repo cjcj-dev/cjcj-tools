@@ -10,15 +10,27 @@ import std.collection.*
 
 // Manifest lookup, build scripts, compiler invocations and output directories share the same spelling.
 public const WASM_WASI_TARGET: String = "wasm32-unknown-wasi"
+public const WASM_WASIP2_TARGET: String = "wasm32-unknown-wasip2"
+public const WASM_WASIP3_TARGET: String = "wasm32-unknown-wasip3"
 public const WASM_JS_TARGET: String = "wasm32-js"
 
 public const WASM_WASI_ALIASES: String = "wasm32-wasi, wasm32-wasip1, wasm32-unknown-wasi, wasm32-unknown-wasip1"
+public const WASM_WASIP2_ALIASES: String = "wasm32-wasip2, wasm32-unknown-wasip2"
+public const WASM_WASIP3_ALIASES: String = "wasm32-wasip3, wasm32-unknown-wasip3"
 public const WASM_JS_ALIASES: String = "wasm32-js, wasm32-unknown-js"
+
+let WASM_TARGETS: Array<String> = [WASM_WASI_TARGET, WASM_WASIP2_TARGET, WASM_WASIP3_TARGET, WASM_JS_TARGET]
 
 public func canonicalWasmTarget(target: String): ?String {
     if (target == "wasm32-wasi" || target == "wasm32-wasip1" || target == "wasm32-unknown-wasi" ||
         target == "wasm32-unknown-wasip1") {
         return Some(WASM_WASI_TARGET)
+    }
+    if (target == "wasm32-wasip2" || target == WASM_WASIP2_TARGET) {
+        return Some(WASM_WASIP2_TARGET)
+    }
+    if (target == "wasm32-wasip3" || target == WASM_WASIP3_TARGET) {
+        return Some(WASM_WASIP3_TARGET)
     }
     if (target == "wasm32-js" || target == "wasm32-unknown-js") {
         return Some(WASM_JS_TARGET)
@@ -28,6 +40,15 @@ public func canonicalWasmTarget(target: String): ?String {
 
 public func isWasmWasiTarget(target: String): Bool {
     canonicalWasmTarget(target) == Some(WASM_WASI_TARGET)
+}
+
+public func isWasmWasip3Target(target: String): Bool {
+    canonicalWasmTarget(target) == Some(WASM_WASIP3_TARGET)
+}
+
+// WASI Preview 2 and 3 products are components. Preview 1 and JavaScript products are core modules.
+public func isWasmComponentTarget(target: String): Bool {
+    canonicalWasmTarget(target) == Some(WASM_WASIP2_TARGET) || isWasmWasip3Target(target)
 }
 
 public func isWasmJsTarget(target: String): Bool {
@@ -51,7 +72,8 @@ public func isWasmCrossCompile(): Bool {
 
 public func unsupportedWasmTargetMessage(target: String): String {
     "Error: the wasm target '${target}' is not supported, cjpm supports WASI Preview 1 " +
-        "(${WASM_WASI_ALIASES}) and JavaScript (${WASM_JS_ALIASES})"
+        "(${WASM_WASI_ALIASES}), WASI Preview 2 (${WASM_WASIP2_ALIASES}), " +
+        "WASI Preview 3 (${WASM_WASIP3_ALIASES}) and JavaScript (${WASM_JS_ALIASES})"
 }
 
 public func wasmUnsupportedFeatureMessage(feature: String): String {
@@ -69,13 +91,21 @@ func wasmTargetSectionsFor(targetConfigMap: HashMap<String, TargetConfig>, targe
 }
 
 public func wasmSdkLayout(target: String): String {
-    if (isWasmJsTarget(target)) { "wasm32_js_cjnative" } else { "wasm32_wasi_cjnative" }
+    if (isWasmJsTarget(target)) {
+        "wasm32_js_cjnative"
+    } else if (isWasmWasip3Target(target)) {
+        "wasm32_wasip3_cjnative"
+    } else if (isWasmComponentTarget(target)) {
+        "wasm32_wasip2_cjnative"
+    } else {
+        "wasm32_wasi_cjnative"
+    }
 }
 
 // Re-key a single alias section to its canonical target. Two spellings for the same target are
 // retained and rejected by checkWasmTargetSections.
 public func canonicalizeWasmTargetKeys(targetConfigMap: HashMap<String, TargetConfig>): Unit {
-    for (canonical in [WASM_WASI_TARGET, WASM_JS_TARGET]) {
+    for (canonical in WASM_TARGETS) {
         let keys = wasmTargetSectionsFor(targetConfigMap, canonical)
         if (keys.size == 1 && keys[0] != canonical) {
             if (let Some(config) <- targetConfigMap.remove(keys[0])) {
@@ -87,7 +117,7 @@ public func canonicalizeWasmTargetKeys(targetConfigMap: HashMap<String, TargetCo
 
 public func checkWasmTargetSections(targetConfigMap: HashMap<String, TargetConfig>, configFilePath: String): Bool {
     var valid = true
-    for (canonical in [WASM_WASI_TARGET, WASM_JS_TARGET]) {
+    for (canonical in WASM_TARGETS) {
         let keys = wasmTargetSectionsFor(targetConfigMap, canonical)
         if (keys.size <= 1) {
             continue

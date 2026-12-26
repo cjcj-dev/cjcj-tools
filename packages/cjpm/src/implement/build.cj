@@ -560,12 +560,16 @@ const MAX_LINK_INPUT_CONTENT_HASH_BYTES: Int64 = 32 * 1024 * 1024
 
 // These compiler options can consume a separate string that itself looks like a flag.
 private let CJC_STRING_OPTIONS = HashSet<String>([
-    "--cfg", "--trimpath", "-o", "--output", "--output-dir", "--output-javagen-dir", "--objc-interop-output-dir",
-    "--lto-keep-pkg-visibility", "--opt-options", "--llc-options", "--link-option", "--link-options", "-L",
-    "--library-path", "-l", "--library", "-B", "--toolchain", "--wasm-js-asset", "--target-cpu", "--sysroot",
+    "--diagnostic-format", "--backend", "--cfg", "--trimpath", "--mock", "-o", "--output", "--output-dir", "--output-javagen-dir", "--objc-interop-output-dir",
+    "--runtime-abi", "--lto-staticlib-format", "--lto-keep-pkg-visibility", "--deserialize-chir-and-dump", "--chir-wfc",
+    "--sanitizer-coverage-level", "--render-chir", "--int-overflow", "--opt-options", "--llc-options", "--link-option", "--link-options", "-L",
+    "--library-path", "-l", "--library", "-B", "--toolchain", "--target", "--wasm-wit", "--wasm-world",
+    "--wasm-adapter", "--wasm-js-asset", "--target-cpu", "--target-features", "--sysroot", "--output-type", "--compile-target",
     "--opt-pass-options", "--module-name", "-p", "--package", "--import-path", "--plugin", "--common-part-cjo",
-    "--common-part-chir", "--save-temps", "--obf-sym-input-mapping", "--obf-sym-output-mapping",
-    "--obf-apply-mapping-file", "--obf-sym-prefix", "--obf-config", "--pgo-instr-use", "--runtime-config"
+    "--common-part-chir", "--save-temps", "--warn-off", "-Woff", "--warn-on", "-Won", "--error-count-limit",
+    "-j", "--jobs", "--apc-split-num", "--sanitize", "--obf-sym-input-mapping", "--obf-sym-output-mapping",
+    "--obf-apply-mapping-file", "--obf-sym-prefix", "--obf-config", "--obf-level", "--obf-seed", "--print-bchir",
+    "--stack-trace-format", "--pgo-use", "--pgo-instr-use", "--runtime-config"
 ])
 
 func hasLtoCompileOption(option: String): Bool {
@@ -846,6 +850,26 @@ func appendImportPaths(compileTask: CompileTask, buildConfig: BuildConfig): Arra
     return res
 }
 
+// Options whose value names a file. Its content is a build input as well as its path.
+let COMPILER_INPUT_OPTIONS: Array<String> = ["--wasm-wit=", "--wasm-adapter=", "--pgo-use="]
+
+func isWasmComponentOption(flag: String): Bool {
+    flag.startsWith("--wasm-wit=") || flag.startsWith("--wasm-world=") || flag.startsWith("--wasm-adapter=")
+}
+
+func compilerInputCacheOptions(options: Collection<String>): ArrayList<String> {
+    let res = ArrayList<String>()
+    for (option in options) {
+        for (prefix in COMPILER_INPUT_OPTIONS where option.startsWith(prefix)) {
+            let path = Path(option[prefix.size..])
+            if (let Some(hash) <- if (directoryExists(path.toString())) { hashWasmArtifactTree(path) } else { hashWasmFile(path) }) {
+                res.add("${option}:${hash}")
+            }
+        }
+    }
+    res
+}
+
 func appendCommandOptions(compileTask: CompileTask): ArrayList<String> {
     let res = ArrayList<String>()
     if (state.isExperimental ||
@@ -857,6 +881,12 @@ func appendCommandOptions(compileTask: CompileTask): ArrayList<String> {
     }
     if (compileTask.wasmThreads && isWasmTarget(compileTask.target)) {
         res.add("--wasm-threads")
+    }
+    for (flag in compileTask.compilerFlags) {
+        // Only an executable or dynamic library is wrapped in a component.
+        if (!isWasmComponentOption(flag) || compileTask.outputType == Exe || compileTask.outputType == Dynamic) {
+            res.add(flag)
+        }
     }
     if (compileTask.isDebug) {
         res.add("-g")

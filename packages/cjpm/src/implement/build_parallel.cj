@@ -119,6 +119,7 @@ public struct CompileTask {
         // Package-relative files supplied to the wasm32-js adapter.
         public let wasmJsAssets!: ArrayList<String> = ArrayList(),
         public let wasmThreads!: Bool = false,
+        public let compilerFlags!: ArrayList<String> = ArrayList(),
         public let modulePath!: String = "",
         public let packageVersion!: String = ""
     ) { }
@@ -170,6 +171,7 @@ public struct CompileTask {
         requiresOnlyTypeInfo!: ?Bool = None,
         wasmJsAssets!: ?ArrayList<String> = None,
         wasmThreads!: ?Bool = None,
+        compilerFlags!: ?ArrayList<String> = None,
         modulePath!: ?String = None,
         packageVersion!: ?String = None
     ): CompileTask {
@@ -216,6 +218,7 @@ public struct CompileTask {
             requiresOnlyTypeInfo: requiresOnlyTypeInfo ?? this.requiresOnlyTypeInfo,
             wasmJsAssets: wasmJsAssets ?? this.wasmJsAssets,
             wasmThreads: wasmThreads ?? this.wasmThreads,
+            compilerFlags: compilerFlags ?? this.compilerFlags,
             modulePath: modulePath ?? this.modulePath,
             packageVersion: packageVersion ?? this.packageVersion
         )
@@ -476,6 +479,7 @@ private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileT
     // Keep test exports, subpackage handling and link flags exactly as emitted.
     let comp: () -> CompilerOptions = { =>
         let res = appendCommandOptions(compileTask)
+        res.add(all: compilerInputCacheOptions(res))
         res.add(all: appendCompilerOptions(compileTask))
         if (!compileTask.linkOption.isEmpty() && compileTask.outputType != Obj &&
             (compileTask.outputType != Static || compileTask.requiredForTests)) {
@@ -768,7 +772,7 @@ private func wasmSdkFileStamps(dir: Path): ?Hash {
     }
 }
 
-private func hashWasmArtifactTree(path: Path, ignoreUnreadable!: Bool = false): ?Hash {
+func hashWasmArtifactTree(path: Path, ignoreUnreadable!: Bool = false): ?Hash {
     try {
         let hashes = ArrayList<String>()
         for (item in Directory.readFrom(path)) {
@@ -1470,6 +1474,7 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
                 requiresOnlyTypeInfo: requiresOnlyTypeInfo,
                 wasmJsAssets: if (isWasmJsTarget(target) && product) { r.wasmJsAssets } else { ArrayList<String>() },
                 wasmThreads: buildConfig.wasmThreads,
+                compilerFlags: if (isNativeForCross || isMacro) { ArrayList<String>() } else { buildConfig.compilerFlags },
                 modulePath: r.modulePath,
                 packageVersion: r.version
             )

@@ -77,7 +77,7 @@ public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
         testConfig.originTargetPath = Path(testConfig.originTargetPath).join(targetName).toString()
         let unittestCjo = wasmStdModulePath(targetName, "std.unittest") ?? ""
         if (unittestCjo.isEmpty() || !fileExists(unittestCjo)) {
-            let profile = if (isWasmJsTarget(targetName)) { WASM_JS_TARGET } else { "wasm32-wasi" }
+            let profile = if (isWasmJsTarget(targetName) || isWasmComponentTarget(targetName)) { targetName } else { "wasm32-wasi" }
             eprintln("Error: running unit tests or benchmarks needs std.unittest built for ${profile}, " +
                 "which this SDK does not provide (missing ${unittestCjo})")
             return false

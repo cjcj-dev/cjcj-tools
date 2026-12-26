@@ -120,6 +120,11 @@ public func resolveWasmNode(): ?String {
 // Resolve node and write the runner script into `scratchDir`; prints an explicit error and returns
 // None when no Node.js is available.
 public func resolveWasmRunner(scratchDir: String, target: String): ?WasmRunner {
+    if (isWasmComponentTarget(target)) {
+        eprintln("Error: cjpm cannot run '${target}' products: they are components and Node.js runs only core modules, " +
+            "use a component runtime instead")
+        return None
+    }
     let node = match (resolveWasmNode()) {
         case Some(n) => n
         case None =>

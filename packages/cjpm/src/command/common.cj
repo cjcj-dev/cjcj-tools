@@ -80,6 +80,10 @@ func matchOption(arg: String, shortArg: String, longOptions: HashMap<String, Boo
         let key = arg[0..split]
         let takesValue = longOptions.get(key) ?? return None
         let hasValue = split < arg.size
+        // cjc takes this value only in the joined form, so the bare option must not consume the next argument.
+        if (!hasValue && key == "--pgo-gen") {
+            return Some((key, false, None))
+        }
         if (hasValue && !takesValue) {
             return None
         }
@@ -192,6 +196,10 @@ func handleWasmThreads(argMap: HashMap<String, String>, isCrossCompile: Bool): ?
     let enabled = getBoolOption(argMap, "--wasm-threads")
     if (enabled && (!isCrossCompile || !isWasmCrossCompile())) {
         eprintln("Error: '--wasm-threads' requires a Wasm target (wasm32-wasi or wasm32-js)")
+        return None
+    }
+    if (enabled && isWasmComponentTarget(crossCompileTarget)) {
+        eprintln("Error: '--wasm-threads' is not supported for ${crossCompileTarget}, components have no shared memory")
         return None
     }
     Some(enabled)

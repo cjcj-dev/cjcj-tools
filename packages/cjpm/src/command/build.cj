@@ -14,7 +14,9 @@ import cjpm.config.*
 
 let BUILD_LONG_OPTION: Array<String> = ["verbose", "coverage", "output=", "target=", "enable-features=",
     "export-compile-commands=", "no-feature-deduce", "incremental", "target-dir=", "jobs=", "lint", "mock", "member=",
-    "skip-script", "wasm-threads", "opt-level=", "override-compile-option=", "link-option=", "override-link-option="]
+    "skip-script", "wasm-threads", "opt-level=", "override-compile-option=", "link-option=", "override-link-option=",
+    "freestanding", "runtime-abi=", "target-features=", "wasm-async", "wasm-jspi", "wasm-stack-switching",
+    "wasm-wide-arithmetic", "wasm-fp16", "wasm-wit=", "wasm-world=", "wasm-adapter=", "diff-opt", "pgo-gen=", "pgo-use="]
 let BUILD_SHORT_OPTION: String = "Vo:gij:lm:"
 let BUILD_USAGE: String = """
 Compile a local module and all of its dependencies.
@@ -35,6 +37,20 @@ Available options:
   -m, --member <value>          specify a member module of the workspace
   --target <value>              generate code for the given target platform
   --wasm-threads                pass the Wasm threads feature to the target compiler
+  --freestanding                build without the implicit prelude and reflection metadata
+  --runtime-abi=<value>         runtime ABI: legacy-c or cangjie
+  --target-features=<value>     CPU features of the target, for example +sse4.2,-avx
+  --wasm-async                  use the async component ABI (wasm32-wasip3 only)
+  --wasm-jspi                   use JavaScript Promise Integration
+  --wasm-stack-switching        use Wasm stack switching
+  --wasm-wide-arithmetic        use Wasm wide arithmetic
+  --wasm-fp16                   use Wasm half-precision instructions
+  --wasm-wit=<value>            WIT file or directory of the component (wasm32-wasip2 and wasm32-wasip3)
+  --wasm-world=<value>          WIT world of the component, requires --wasm-wit
+  --wasm-adapter=<value>        Preview 1 adapter module of the component
+  --diff-opt                    enable differential optimization
+  --pgo-gen[=<value>]           instrument the product to generate a profile
+  --pgo-use=<value>             optimize with the given profile
   --target-dir <value>          specify target directory
   -o, --output <value>          specify product name when compiling an executable file
   -l, --lint                    enable cjlint code check
@@ -103,7 +119,8 @@ class BuildCommand <: Handle {
         }
 
         let options = ["-o", "--output", "--target", "--target-dir", "--export-compile-commands", "-m", "--member",
-            "--opt-level", "--override-compile-option", "--link-option", "--override-link-option"]
+            "--opt-level", "--override-compile-option", "--link-option", "--override-link-option", "--runtime-abi", "--target-features",
+            "--wasm-wit", "--wasm-world", "--wasm-adapter", "--pgo-use"]
         for (val in options) {
             if (unparseArgs.contains(val)) {
                 eprintln("Error: the '${val}' option needs a value")
@@ -164,6 +181,7 @@ class BuildCommand <: Handle {
 
         buildConfig.isCrossCompile = handleCrossTarget(argMap) ?? return false
         buildConfig.wasmThreads = handleWasmThreads(argMap, buildConfig.isCrossCompile) ?? return false
+        buildConfig.compilerFlags = handleCompilerFlags(argMap, buildConfig.isCrossCompile) ?? return false
 
         if (!handleParallelSize(argMap)) {
             return false
