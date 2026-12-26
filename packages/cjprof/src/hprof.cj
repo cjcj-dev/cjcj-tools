@@ -12,7 +12,8 @@ class Cursor {
     init(bytes: Array<UInt8>) { this.bytes = bytes; limit = bytes.size }
     func take(n: Int64): Array<UInt8> {
         if (n < 0 || n > limit - pos) {
-            throw IllegalArgumentException("truncated profile at offset ${pos}, need ${n}")
+            throw IllegalArgumentException(tr("truncated profile at offset ${pos}, need ${n}",
+                "剖析数据在偏移 ${pos} 处被截断，还需要 ${n} 字节"))
         }
         let result = bytes[pos..pos+n].toArray()
         pos += n
@@ -27,7 +28,8 @@ class Cursor {
     func recordEnd(width: Int64): Int64 {
         let length = number(width)
         if (length > UInt64(limit - pos)) {
-            throw IllegalArgumentException("invalid record length at offset ${pos}")
+            throw IllegalArgumentException(tr("invalid record length at offset ${pos}",
+                "偏移 ${pos} 处的记录长度无效"))
         }
         return pos + Int64(length)
     }

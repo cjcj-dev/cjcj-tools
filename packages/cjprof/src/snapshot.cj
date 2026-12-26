@@ -66,7 +66,8 @@ class Snapshot {
         this.path = canonicalize(path).toString(); id = snapshotHash(this.path)
         let bytes = File.readFrom(this.path); fileSize = bytes.size
         let p = Profile(); p.parse(bytes); analysis = Analysis(p)
-        if (analysis.nodes.isEmpty()) { throw IllegalArgumentException("empty heap snapshot") }
+        if (analysis.nodes.isEmpty()) { throw IllegalArgumentException(tr("empty heap snapshot",
+            "堆快照为空")) }
         for (obj in analysis.nodes) {
             let bytes = snapshotBytes(obj.shallow)
             if (total >= 0xffffffff - bytes) { total = 0xffffffff }

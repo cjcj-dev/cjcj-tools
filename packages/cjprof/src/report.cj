@@ -48,7 +48,8 @@ class SampleReport {
                 stacks.add(SampleStack(names.toArray(), count)); total += count
             }
         }
-        if (stacks.isEmpty() || total == 0) { throw IllegalArgumentException("No sampling data is available.") }
+        if (stacks.isEmpty() || total == 0) { throw IllegalArgumentException(tr("No sampling data is available.",
+            "没有可用的采样数据。")) }
     }
     func flat(): Unit {
         let funcs = HashMap<String, FlatCount>()
@@ -118,7 +119,8 @@ class SampleReport {
 func report(args: Array<String>): Int64 {
     var input = "cjprof.data"; var output = "FlameGraph.svg"; var flame = false
     let parsed=parseCli(args,[CliSpec("flame-graph","F",0),CliSpec("help","h",0),CliSpec("input","i",1),CliSpec("output","o",1)])
-    if(!parsed.operands.isEmpty()) { throw IllegalArgumentException("unexpected report operand ${parsed.operands[0]}") }
+    if(!parsed.operands.isEmpty()) { throw IllegalArgumentException(tr("unexpected report operand ${parsed.operands[0]}",
+        "report 命令不接受的参数 ${parsed.operands[0]}")) }
     for(option in parsed.options) {
         match(option.name) {
             case "help" => println(tr("Usage: cjprof report [-i FILE] [-F] [-o FlameGraph.svg]",
@@ -126,7 +128,8 @@ func report(args: Array<String>): Int64 {
             case "flame-graph" => flame=true
             case "input" => input=option.value.getOrThrow()
             case "output" => output=option.value.getOrThrow()
-            case _ => throw IllegalArgumentException("unsupported report option ${option.name}")
+            case _ => throw IllegalArgumentException(tr("unsupported report option ${option.name}",
+                "report 命令不支持的选项 ${option.name}"))
         }
     }
     let r = SampleReport(Profile.load(input))

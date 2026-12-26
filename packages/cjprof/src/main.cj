@@ -42,7 +42,8 @@ func heap(args: Array<String>): Int64 {
             case "dump-report" =>
                 http=true
                 if(option.value.isSome()) { try { let p=cliPositive(value); if(p<=65535) { port=UInt16(p) } } catch(_: Exception) {} }
-            case _ => throw IllegalArgumentException("unsupported heap option ${option.name}")
+            case _ => throw IllegalArgumentException(tr("unsupported heap option ${option.name}",
+                "heap 命令不支持的选项 ${option.name}"))
         }
     }
     if (pid != 0) { return dumpHeap(pid,output) }
@@ -54,7 +55,8 @@ func heap(args: Array<String>): Int64 {
             let profile = Profile(); profile.parse(bytes)
             let fresh = Analysis(profile)
             try { ProfileCache.save(input, fresh, UInt64(bytes.size), ProfileCache.fingerprint(bytes)); println("Cache save done: ${input}.cjprof.db") }
-            catch (e: Exception) { println("warning: cache save failed: ${e.message}") }
+            catch (e: Exception) { println(tr("warning: cache save failed: ${e.message}",
+                "警告：保存缓存失败：${e.message}")) }
             fresh
         }
         startHttp(a, port); return 0

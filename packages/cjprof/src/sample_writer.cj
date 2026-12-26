@@ -29,7 +29,8 @@ class ProfileWriter {
         }
         out.number(13,1);out.big(UInt64(8+stacks.size*8),8);out.big(1000000/frequency,4);out.big(UInt64(stacks.size),4)
         for(i in 0..stacks.size){out.big(counts[i],4);out.big(UInt64(i+1),4)}
-        File.writeTo(file,out.bytes.toArray());println("Recorded ${total} samples in ${stacks.size} stacks to '${file}'.")
+        File.writeTo(file,out.bytes.toArray());println(tr("Recorded ${total} samples in ${stacks.size} stacks to '${file}'.",
+            "已将 ${total} 个样本（${stacks.size} 个调用栈）记录到 '${file}'。"))
     }
 }
 extend BinaryWriter {

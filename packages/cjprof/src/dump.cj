@@ -21,15 +21,17 @@ func publishDumpCopy(data: String, output: String): Unit {
             var copied: Int64 = 0
             while (copied < expected) {
                 let n = source.read(buffer)
-                if (n == 0) { throw IllegalArgumentException("short heap dump copy") }
+                if (n == 0) { throw IllegalArgumentException(tr("short heap dump copy",
+                    "堆转储复制不完整")) }
                 temp.write(buffer[..n]); copied += n
             }
             if (copied != expected || source.length != expected || temp.length != expected) {
-                throw IllegalArgumentException("heap dump changed during copy")
+                throw IllegalArgumentException(tr("heap dump changed during copy", "堆转储在复制期间发生了变化"))
             }
         } finally { temp.close() }
         let err = replaceFile(staged.toString(), output)
-        if (err != 0) { throw FSException("cannot publish heap dump: errno=${err}") }
+        if (err != 0) { throw FSException(tr("cannot publish heap dump: errno=${err}",
+            "无法写入堆转储：errno=${err}")) }
     } catch (e: Exception) { removeIfExists(staged); throw e }
 }
 
@@ -63,10 +65,12 @@ func dumpHeap(pid: Int32, output: String): Int64 {
         // The destination is committed. A cleanup failure must not invite republishing it.
         try { remove(data) }
         catch (e: Exception) {
-            eprintln("Heap dump published to '${output}'; source not removed: '${data}': ${e.message}")
+            eprintln(tr("Heap dump published to '${output}'; source not removed: '${data}': ${e.message}",
+                "堆转储已写入 '${output}'，但源文件未删除：'${data}'：${e.message}"))
             return 2
         }
-    } else if (err != 0) { throw FSException("cannot publish heap dump: errno=${err}") }
+    } else if (err != 0) { throw FSException(tr("cannot publish heap dump: errno=${err}",
+        "无法写入堆转储：errno=${err}")) }
     println(tr("Heap data is successfully dump to file '${output}'.", "堆数据已成功转储到文件 '${output}'。"))
     return 0
 }

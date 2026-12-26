@@ -137,13 +137,15 @@ class RecordSession {
         try{
             if(!config.command.isEmpty()){
                 let initial=status(rootPid,2).getOrThrow()
-                if((initial & 255)!=127){throw IllegalArgumentException("target launch stop failed")}
+                if((initial & 255)!=127){throw IllegalArgumentException(tr("target launch stop failed",
+                    "目标程序启动后未能暂停"))}
             }
             trace(0x4206,rootPid,UIntNative(8|64));traced.add(rootPid)
             trace(0x4207,rootPid,0)
             let first=status(rootPid,0x40000000).getOrThrow();stopped.add(rootPid)
             if(!config.command.isEmpty()){unsafe{kill(rootPid,18)}}
-            if((first & 255)!=127){throw IllegalArgumentException("target exited before profiling, wait status=${first}")}
+            if((first & 255)!=127){throw IllegalArgumentException(tr("target exited before profiling, wait status=${first}",
+                "目标程序在开始采样前已退出，等待状态=${first}"))}
             resolver.refresh(rootPid)
             if(config.command.isEmpty()){
                 for(info in Directory.readFrom("/proc/${rootPid}/task")){
@@ -248,7 +250,8 @@ func record(args:Array<String>):Int64 {
                     catch(_:Exception){println(tr("warning: Invalid frequency value, use the default value (${cfg.frequency} Hz).",
                         "警告：无效的频率值，使用默认值（${cfg.frequency} Hz）。"))}
                 }
-            case _ => throw IllegalArgumentException("unsupported record option ${option.name}")
+            case _ => throw IllegalArgumentException(tr("unsupported record option ${option.name}",
+                "record 命令不支持的选项 ${option.name}"))
         }
     }
     if(cfg.command.isEmpty() && cfg.pid<=0){recordHelp();return 1}
