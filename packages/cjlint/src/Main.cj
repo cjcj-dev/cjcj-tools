@@ -1,6 +1,7 @@
 package cjlint
 
 import cjcj::basic.Position
+import cjcj::basic.{applyLocaleOption, resetLocaleFromEnv, tr}
 import cjcj::utils.FileUtil
 import std.fs.File as SourceFile
 import std.fs.{Directory, FileInfo, canonicalize, exists}
@@ -11,7 +12,8 @@ import std.sort.*
 func fail(message: String): Nothing { throw Exception(message) }
 func errorln(message: String): Unit { getStdErr().write((message + "\n").toArray()) }
 
-let helpText = #"
+func helpText(): String {
+    return tr(#"
 Usage: cjlint [options]
    -h                    Show usage
    -v                    Show version
@@ -27,7 +29,51 @@ Usage: cjlint [options]
    --target-features <f> Target feature list (repeatable)
    --freestanding        Analyze without the implicit runtime/prelude
    --compile-option <o>  Pass an additional compiler option through
-"#
+   --lang <auto|zh|en>   Select diagnostic language
+"#, #"
+用法：cjlint [选项]
+   -h                    显示用法
+   -v                    显示版本
+   -f <目录>             源码包目录
+   -e <模式>             排除相对于源码目录的路径
+   -o <路径>             报告文件或目录（默认名称 cjReport）
+   -r <json|csv>         报告格式（默认 json）
+   -c <目录>             包含 config/ 的目录
+   -m <目录>             包含 modules/ 的分析 SDK 根目录
+   --import-path <路径>  导入搜索路径
+   --target <三元组>     前端目标三元组
+   --cfg <名称[=值]>     条件编译设置（可重复）
+   --target-features <f> 目标特性列表（可重复）
+   --freestanding        在没有隐式运行时和前导库的情况下分析
+   --compile-option <o>  额外传递给编译器的选项
+   --lang <auto|zh|en>   选择诊断语言
+"#)
+}
+
+func configureLocale(args: Array<String>): Unit {
+    resetLocaleFromEnv()
+    var index: Int64 = 0
+    while (index < args.size) {
+        let arg = args[index]
+        if (arg == "--lang") {
+            if (index + 1 >= args.size || args[index + 1].startsWith("-")) {
+                fail(tr("Option requires an argument: --lang", "选项 --lang 需要参数。"))
+            }
+            if (!applyLocaleOption(args[index + 1])) {
+                fail(tr("Invalid --lang value: " + args[index + 1], "--lang 值无效：" + args[index + 1]))
+            }
+            index += 2
+            continue
+        }
+        if (arg.startsWith("--lang=")) {
+            let value = arg[7..]
+            if (!applyLocaleOption(value)) {
+                fail(tr("Invalid --lang value: " + value, "--lang 值无效：" + value))
+            }
+        }
+        index++
+    }
+}
 
 class Options {
     var source = ""
@@ -48,7 +94,9 @@ class Options {
         var index: Int64 = 0
         while (index < args.size) {
             let name = args[index]
-            if (name == "-h") { showHelp = true; return }
+            if (name == "--lang") { index += 2; continue }
+            if (name.startsWith("--lang=")) { index++; continue }
+            if (name == "-h" || name == "--help") { showHelp = true; return }
             if (name == "-v") { showVersion = true; return }
             if (name == "--freestanding") {
                 freestanding = true
@@ -58,8 +106,10 @@ class Options {
             }
             let valueOptions = ["-f", "-o", "-r", "-c", "-m", "-e", "--import-path",
                 "--target", "--cfg", "--target-features", "--compile-option"]
-            if (!valueOptions.contains(name)) { fail("Illegal option: " + name) }
-            if (index + 1 >= args.size || valueOptions.contains(args[index + 1])) { fail("Option requires an argument: " + name) }
+            if (!valueOptions.contains(name)) { fail(tr("Illegal option: " + name, "非法选项：" + name)) }
+            if (index + 1 >= args.size || valueOptions.contains(args[index + 1])) {
+                fail(tr("Option requires an argument: " + name, "选项需要参数：" + name))
+            }
             let value = args[index + 1]
             match (name) {
                 case "-f" => source = value
@@ -72,38 +122,42 @@ class Options {
                 case "--target" | "--cfg" | "--target-features" =>
                     frontendOptions.add(name); frontendOptions.add(value)
                 case "--compile-option" => frontendOptions.add(value)
-                case _ => fail("Illegal option: " + name)
+                case _ => fail(tr("Illegal option: " + name, "非法选项：" + name))
             }
             index += 2
         }
-        if (source.isEmpty()) { fail("Source directory is required: -f <directory>") }
-        if (format != "json" && format != "csv") { fail("Unsupported report format: " + format) }
+        if (source.isEmpty()) { fail(tr("Source directory is required: -f <directory>", "必须指定源码目录：-f <目录>")) }
+        if (format != "json" && format != "csv") {
+            fail(tr("Unsupported report format: " + format, "不支持的报告格式：" + format))
+        }
         let inputs = if (exists(source) && FileInfo(source).isDirectory()) { [source] } else { source.split(" ") }
         for (input in inputs) {
             if (input.isEmpty()) { continue }
-            if (!exists(input) || !FileInfo(input).isDirectory()) { fail("Source must be a directory: " + input) }
+            if (!exists(input) || !FileInfo(input).isDirectory()) {
+                fail(tr("Source must be a directory: " + input, "源码必须是目录：" + input))
+            }
             let absolute = FileUtil.GetAbsPath(input) ?? input
             if (!sources.contains(absolute)) { sources.add(absolute) }
         }
-        if (sources.isEmpty()) { fail("Source directory is required: -f <directory>") }
+        if (sources.isEmpty()) { fail(tr("Source directory is required: -f <directory>", "必须指定源码目录：-f <目录>")) }
         source = sources[0]
     }
 }
 
 func readJson(path: String): JsonValue {
     try { return JsonReader(String.fromUtf8(SourceFile.readFrom(path))).parse() }
-    catch (e: Exception) { fail("Cannot read configuration ${path}: ${e.message}") }
+    catch (e: Exception) { fail(tr("Cannot read configuration ${path}: ${e.message}", "无法读取配置 ${path}：${e.message}")) }
 }
 
 func loadRules(config: String): HashSet<String> {
     let root = readJson(FileUtil.JoinPath(config, "config/cjlint_rule_list.json"))
-    if (root.kind != "object") { fail("Rule configuration must be a JSON object") }
+    if (root.kind != "object") { fail(tr("Rule configuration must be a JSON object", "规则配置必须是 JSON 对象")) }
     let list = root.field("RuleList")
-    if (list.kind != "array") { fail("RuleList must be a JSON array") }
+    if (list.kind != "array") { fail(tr("RuleList must be a JSON array", "RuleList 必须是 JSON 数组")) }
     let selected = HashSet<String>()
     for (item in list.items) {
         let id = item.text().toAsciiUpper()
-        if (!allRuleIds.contains(id)) { fail("Unknown rule: " + id) }
+        if (!allRuleIds.contains(id)) { fail(tr("Unknown rule: " + id, "未知规则：" + id)) }
         selected.add(id)
     }
     let missing = ArrayList<String>()
@@ -111,7 +165,8 @@ func loadRules(config: String): HashSet<String> {
         if (selected.contains(id) && !portedRuleIds.contains(id) && !resolvedTypeRuleIds.contains(id) && !dataflowRuleIds.contains(id)) { missing.add(id) }
     }
     if (!missing.isEmpty()) {
-        fail("Selected rules still require implementation/frontend integration: " + String.join(missing.toArray(), delimiter: ", "))
+        fail(tr("Selected rules still require implementation/frontend integration: " + String.join(missing.toArray(), delimiter: ", "),
+            "选定的规则仍需要实现或前端集成：" + String.join(missing.toArray(), delimiter: "、")))
     }
     return selected
 }
@@ -156,7 +211,7 @@ func run(options: Options): Int64 {
     let controls = DiagnosticControls(options.config)
     let files = ArrayList<String>()
     for (directory in options.sources) { collectSources(directory, files) }
-    if (files.isEmpty()) { fail("No Cangjie source files found in " + options.source) }
+    if (files.isEmpty()) { fail(tr("No Cangjie source files found in " + options.source, "在 " + options.source + " 中未找到仓颉源码文件")) }
     let sorted = files.toArray()
     sort(sorted)
     let findings = ArrayList<Finding>()
@@ -169,10 +224,12 @@ func run(options: Options): Int64 {
         if (!selection.selected(path)) { continue }
         let bytes = SourceFile.readFrom(path)
         if (!validSourceUtf8(bytes)) {
-            if (!selected.contains("G.FMT.01")) { fail("Source is not valid UTF-8: " + path) }
+            if (!selected.contains("G.FMT.01")) {
+                fail(tr("Source is not valid UTF-8: " + path, "源码不是有效的 UTF-8：" + path))
+            }
             let point = Position(0, 1, 1)
             findings.add(Finding(path, point, point, "G_FMT_01_encoding_UTF_8_information", [""]))
-            errorln("cjlint: Source is not valid UTF-8: " + path)
+            errorln(tr("cjlint: Source is not valid UTF-8: " + path, "cjlint：源码不是有效的 UTF-8：" + path))
             invalidEncoding = true
             continue
         }
@@ -199,10 +256,11 @@ func run(options: Options): Int64 {
 
 main(args: Array<String>): Int64 {
     try {
-        if (args.isEmpty()) { println(helpText); return 0 }
+        configureLocale(args)
+        if (args.isEmpty()) { println(helpText()); return 0 }
         let options = Options()
         options.parse(args)
-        if (options.showHelp) { println(helpText); return 0 }
+        if (options.showHelp) { println(helpText()); return 0 }
         if (options.showVersion) { println("cjlint 1.3.0-alpha.08 (Cangjie)"); return 0 }
         // The OS supplies the actual image of this process, including its drive
         // and .exe suffix on Windows. Its private modules live beside that image.
@@ -211,7 +269,7 @@ main(args: Array<String>): Int64 {
         if (options.config.isEmpty()) { options.config = options.applicationRoot }
         return run(options)
     } catch (e: Exception) {
-        errorln("cjlint: " + e.message)
+        errorln(tr("cjlint: " + e.message, "cjlint：" + e.message))
         return 1
     }
 }

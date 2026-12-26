@@ -1,5 +1,6 @@
 package cjlint
 
+import cjcj::basic.tr
 import cjcj::ast.*
 import cjcj::ast.AnnotationKind as AstAnnotationKind
 import std.collection.*
@@ -70,7 +71,8 @@ func checkRestrictedSyntax(engine: RuleEngine, root: Node): Unit {
     for (keyword in settingStrings(ruleSettings(engine, "G_SYN_01"), "SyntaxKeyword")) {
         if (restrictedSyntaxName(keyword).isEmpty() && !ignoredSyntaxKeyword(keyword) &&
             keyword != "PrimitiveType" && keyword != "ContainerType") {
-            println("This syntax check '" + keyword + "' is not supported, please check whether the keyword is spelled correctly.")
+            println(tr("This syntax check '" + keyword + "' is not supported, please check whether the keyword is spelled correctly.",
+                "不支持对语法 '" + keyword + "' 的检查，请确认关键字拼写是否正确。"))
         } else { selected.add(keyword) }
     }
     Walker(root, visitPre: { node: Node =>

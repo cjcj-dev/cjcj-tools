@@ -1,6 +1,7 @@
 package cjlint
 
 import cjcj::frontend.{CompilerInvocation, CompilerInstance, DiagnosticEngine}
+import cjcj::basic.{getLocale, setLocale, tr}
 import cjcj::utils.FileUtil
 import std.collection.*
 import std.fs.File as SourceFile
@@ -12,7 +13,7 @@ func requireFrontendStage(ok: Bool, name: String, diagnostics: DiagnosticEngine)
     if (!ok || diagnostics.GetErrorCount() != 0) {
         diagnostics.EmitCategoryGroup()
         diagnostics.ReportErrorAndWarningCount()
-        fail("Frontend ${name} failed")
+        fail(tr("Frontend ${name} failed", "前端阶段 ${name} 失败"))
     }
 }
 
@@ -22,13 +23,15 @@ func requireFrontendStage(ok: Bool, name: String, diagnostics: DiagnosticEngine)
 private func macroCompiler(applicationRoot: String): String {
     let sdk = getVariable("CANGJIE_HOME") ??
         String.fromUtf8(SourceFile.readFrom(FileUtil.JoinPath(applicationRoot, "macro-sdk")))
-    if (!FileUtil.IsAbsolutePath(sdk)) { fail("Macro compiler SDK must be an absolute directory: " + sdk) }
+    if (!FileUtil.IsAbsolutePath(sdk)) {
+        fail(tr("Macro compiler SDK must be an absolute directory: " + sdk, "宏编译器 SDK 必须是绝对目录：" + sdk))
+    }
     @When[os == "Windows"]
     let binary = "cjc.exe"
     @When[os != "Windows"]
     let binary = "cjc"
     let driver = FileUtil.JoinPath(FileUtil.JoinPath(sdk, "bin"), binary)
-    if (!exists(driver)) { fail("Missing SDK macro compiler: " + driver) }
+    if (!exists(driver)) { fail(tr("Missing SDK macro compiler: " + driver, "缺少 SDK 宏编译器：" + driver)) }
     return driver
 }
 
@@ -59,7 +62,10 @@ private func compileMacroPackages(compiler: CompilerInstance, applicationRoot: S
         // here would rediscover and compile files excluded from lint.
         for (file in pkg.files) { args.add(file.filePath) }
         let rc = execute(driver, args.toArray())
-        if (rc != 0) { fail("Macro package " + pkg.fullPackageName + ": " + driver + " exited with " + rc.toString()) }
+        if (rc != 0) {
+            fail(tr("Macro package " + pkg.fullPackageName + ": " + driver + " exited with " + rc.toString(),
+                "宏包 " + pkg.fullPackageName + "：" + driver + " 退出，返回码为 " + rc.toString()))
+        }
         compiler.srcPkgs.remove(at: i)
     }
 }
@@ -83,7 +89,9 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
     arguments.add("--output-type=staticlib")
     for (option in options.frontendOptions) { arguments.add(option) }
     for (path in paths) { arguments.add(path) }
-    if (!invocation.ParseArgs(arguments)) { fail("Frontend rejected compiler arguments") }
+    if (!invocation.ParseArgs(arguments)) {
+        fail(tr("Frontend rejected compiler arguments", "前端拒绝了编译器参数"))
+    }
     let configuration = invocation.globalOptions
     // Keep the frontend's standard and third-party modules on the same SDK.
     let analysisRoot = resolveAnalysisRoot(options)
@@ -104,17 +112,23 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
         if (!directories.contains(directory)) { configuration.packagePaths.add(directory); directories.add(directory) }
     }
     let modules = FileUtil.JoinPath(FileUtil.JoinPath(analysisRoot, "modules"), configuration.GetCangjieLibTargetPathName())
-    if (!exists(modules) || !FileInfo(modules).isDirectory()) { fail("Compiler modules directory is missing: " + modules) }
+    if (!exists(modules) || !FileInfo(modules).isDirectory()) {
+        fail(tr("Compiler modules directory is missing: " + modules, "缺少编译器模块目录：" + modules))
+    }
     configuration.importPaths.add(modules)
     let userImports = ArrayList<String>()
     for (directory in options.importPath.split(" ")) {
         if (!directory.isEmpty()) {
-            if (!exists(directory) || !FileInfo(directory).isDirectory()) { fail("Import directory is missing: " + directory) }
+            if (!exists(directory) || !FileInfo(directory).isDirectory()) {
+                fail(tr("Import directory is missing: " + directory, "缺少导入目录：" + directory))
+            }
             let absolute = FileUtil.GetAbsPath(directory) ?? directory
             configuration.importPaths.add(absolute)
             userImports.add(absolute)
         }
     }
+    // Keep compiler diagnostics on the same locale as cjlint's own output.
+    setLocale(getLocale())
     let diagnostics = DiagnosticEngine()
     let compiler = CompilerInstance(invocation, diagnostics)
     compiler.cangjieHome = analysisRoot

@@ -1,5 +1,6 @@
 package cjlint
 
+import cjcj::basic.tr
 import cjcj::ast.*
 import cjcj::basic.Position
 import cjcj::utils.FileUtil
@@ -9,13 +10,17 @@ import std.regex.{Regex, RegexFlag}
 
 func ruleSettings(engine: RuleEngine, name: String): JsonValue {
     let settings = readJson(FileUtil.JoinPath(engine.configRoot, "config/structural_rule_" + name + ".json"))
-    if (settings.kind != "object") { fail("Rule settings must be a JSON object: " + name) }
+    if (settings.kind != "object") {
+        fail(tr("Rule settings must be a JSON object: " + name, "规则设置必须是 JSON 对象：" + name))
+    }
     return settings
 }
 
 func settingStrings(settings: JsonValue, name: String): Array<String> {
     let list = settings.field(name)
-    if (list.kind != "array") { fail("Rule setting must be a string array: " + name) }
+    if (list.kind != "array") {
+        fail(tr("Rule setting must be a string array: " + name, "规则设置必须是字符串数组：" + name))
+    }
     let strings = ArrayList<String>()
     for (value in list.items) { strings.add(value.text()) }
     return strings.toArray()

@@ -1,5 +1,6 @@
 package cjlint
 
+import cjcj::basic.tr
 import cjcj::lex.Lexer
 import cjcj::basic.{DiagnosticEngine, SourceManager}
 import cjcj::utils.FileUtil
@@ -17,7 +18,9 @@ class PathExclusion {
         var value = text.trimAscii()
         include = value.startsWith("!")
         if (include) { value = value[1..].trimAscii() }
-        if (value.contains("..")) { fail("Exclusion must not contain '..': " + text) }
+        if (value.contains("..")) {
+            fail(tr("Exclusion must not contain '..': " + text, "排除路径不得包含 '..'：" + text))
+        }
         value = value.replace("\\", "/").replace("/./", "/").replace("//", "/")
         if (value.startsWith("./")) { value = value[1..] }
         directory = value.endsWith("/") || value == "."
@@ -67,7 +70,7 @@ class SourceSelection {
     }
     func loadFile(file: String, required: Bool): Unit {
         if (!exists(file)) {
-            if (required) { fail("Cannot read exclusion config: " + file) }
+            if (required) { fail(tr("Cannot read exclusion config: " + file, "无法读取排除配置：" + file)) }
             return
         }
         let absolute = FileUtil.GetAbsPath(file) ?? file
@@ -104,7 +107,9 @@ class DiagnosticControls {
     init(config: String) {
         let file = FileUtil.JoinPath(config, "config/exclude_lists.json")
         excludes = if (exists(file)) { readJson(file) } else { JsonValue("object") }
-        if (excludes.kind != "object") { fail("Diagnostic exclusion config must be an object") }
+        if (excludes.kind != "object") {
+            fail(tr("Diagnostic exclusion config must be an object", "诊断排除配置必须是 JSON 对象"))
+        }
     }
     func directives(source: String): ArrayList<IgnoreDirective> {
         let lexer = Lexer(source, DiagnosticEngine(), SourceManager())
@@ -143,9 +148,13 @@ class DiagnosticControls {
                 (directive.end > 0 && finding.begin.line > directive.line && finding.begin.line < directive.end))) { return false }
         }
         if (let Some(list) <- excludes.fields.get(id)) {
-            if (list.kind != "array") { fail("Diagnostic exclusion list must be an array: " + id) }
+            if (list.kind != "array") {
+                fail(tr("Diagnostic exclusion list must be an array: " + id, "诊断排除列表必须是数组：" + id))
+            }
             for (item in list.items) {
-                if (item.kind != "object") { fail("Diagnostic exclusion must be an object: " + id) }
+                if (item.kind != "object") {
+                    fail(tr("Diagnostic exclusion must be an object: " + id, "诊断排除项必须是对象：" + id))
+                }
                 let path = if (let Some(value) <- item.fields.get("path")) { value.text().replace("\\", "/") } else { "" }
                 let line = if (let Some(value) <- item.fields.get("line")) { value.text() } else { "" }
                 let column = if (let Some(value) <- item.fields.get("column")) { value.text() } else { "" }

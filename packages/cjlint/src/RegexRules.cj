@@ -1,5 +1,6 @@
 package cjlint
 
+import cjcj::basic.tr
 import cjcj::ast.*
 import std.collection.*
 import std.regex.Regex
@@ -87,7 +88,7 @@ class RegexPayloadCheck {
 
 func checkRegexInputs(engine: RuleEngine, root: Node): Unit {
     let settings = ruleSettings(engine, "G_CHK_04").field("CheckType")
-    if (settings.kind != "array") { fail("CheckType must be an array") }
+    if (settings.kind != "array") { fail(tr("CheckType must be an array", "CheckType 必须是数组")) }
     Walker(root, visitPre: { node: Node =>
         if (let Some(call) <- (node as CallExpr)) {
             if (let Some(base) <- call.baseFunc) {
