@@ -1,8 +1,9 @@
 package cjcompat
 
 main(args: Array<String>): Int64 {
+    let options = extractLocaleOption(args) ?? return 1
     try {
-        let opts = ParseOptions(args)
+        let opts = ParseOptions(options)
         if (opts.end) { return 0 }
         let before = Library(opts.oldPath, opts.paths)
         let after = Library(opts.newPath, opts.paths)
@@ -13,7 +14,7 @@ main(args: Array<String>): Int64 {
         // incompatibility; malformed arguments and unreadable CJO use exit 1.
         return 0
     } catch (error: Exception) {
-        eprintln("Error: " + error.message)
+        eprintln(tr("Error: ", "错误：") + error.message)
         return 1
     }
 }

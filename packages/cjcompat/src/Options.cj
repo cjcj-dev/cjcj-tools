@@ -18,15 +18,18 @@ class Options {
 }
 
 func Help(): Unit {
-    println("Usage: cjcompat --old /path/to/old.cjo --new /path/to/new.cjo [--api] [--abi] [--import-path /path]")
-    println("Options:\n   -h                      Show usage\n   -v                      Show version\n   --old <value>           Old library CJO\n   --new <value>           New library CJO\n   --import-path <value>   Add CJO search path (repeatable)\n   --api                   Enforce API compatibility\n   --abi                   Enforce ABI compatibility")
+    println(tr("Usage: cjcompat --old /path/to/old.cjo --new /path/to/new.cjo [--api] [--abi] [--import-path /path]",
+        "用法：cjcompat --old /path/to/old.cjo --new /path/to/new.cjo [--api] [--abi] [--import-path /path]"))
+    println(tr("Options:\n   -h                      Show usage\n   -v                      Show version\n   --old <value>           Old library CJO\n   --new <value>           New library CJO\n   --import-path <value>   Add CJO search path (repeatable)\n   --api                   Enforce API compatibility\n   --abi                   Enforce ABI compatibility\n   --lang <auto|zh|en>     Language of messages (default: auto)",
+        "选项：\n   -h                      显示用法\n   -v                      显示版本\n   --old <value>           旧版本库的 CJO\n   --new <value>           新版本库的 CJO\n   --import-path <value>   添加 CJO 搜索路径（可重复指定）\n   --api                   检查 API 兼容性\n   --abi                   检查 ABI 兼容性\n   --lang <auto|zh|en>     消息的语言（默认：auto）"))
 }
 
 func ParseOptions(args: Array<String>): Options {
     let opts = Options()
     let sdk = getVariable("CANGJIE_HOME") ?? ""
     if (sdk.isEmpty() || !FileUtil.IsDir(sdk)) {
-        throw Exception("Can not find realpath of CANGJIE_HOME, please setup CANGJIE_HOME")
+        throw Exception(tr("Can not find realpath of CANGJIE_HOME, please setup CANGJIE_HOME",
+            "找不到 CANGJIE_HOME 的真实路径，请设置 CANGJIE_HOME"))
     }
     if (args.isEmpty()) { Help(); opts.end = true; return opts }
     var index: Int64 = 0
@@ -42,22 +45,26 @@ func ParseOptions(args: Array<String>): Options {
             case "--old" | "--new" | "--import-path" =>
                 index++
                 if (index >= args.size || args[index].startsWith("--")) {
-                    throw Exception("Option that requires an argument: " + arg)
+                    throw Exception(tr("Option that requires an argument: ", "选项缺少参数：") + arg)
                 }
                 let value = args[index]
                 if (arg == "--old") {
-                    if (!opts.oldPath.isEmpty()) { throw Exception("Argument: --old, used more than once!") }
+                    if (!opts.oldPath.isEmpty()) { throw Exception(tr("Argument: --old, used more than once!",
+                        "参数 --old 重复指定！")) }
                     opts.oldPath = value
                 } else if (arg == "--new") {
-                    if (!opts.newPath.isEmpty()) { throw Exception("Argument: --new, used more than once!") }
+                    if (!opts.newPath.isEmpty()) { throw Exception(tr("Argument: --new, used more than once!",
+                        "参数 --new 重复指定！")) }
                     opts.newPath = value
                 } else { opts.paths.add(value) }
-            case _ => throw Exception("Illegal option: " + arg)
+            case _ => throw Exception(tr("Illegal option: ", "非法选项：") + arg)
         }
         index++
     }
-    if (!opts.oldPath.endsWith(".cjo")) { throw Exception("Essential argument --old wrong or missing!") }
-    if (!opts.newPath.endsWith(".cjo")) { throw Exception("Essential argument --new wrong or missing!") }
+    if (!opts.oldPath.endsWith(".cjo")) { throw Exception(tr("Essential argument --old wrong or missing!",
+        "必需参数 --old 错误或缺失！")) }
+    if (!opts.newPath.endsWith(".cjo")) { throw Exception(tr("Essential argument --new wrong or missing!",
+        "必需参数 --new 错误或缺失！")) }
     if (!opts.api && !opts.abi) { opts.api = true; opts.abi = true }
     let envPaths = getVariable("CANGJIE_PATH") ?? ""
     for (value in envPaths.split(":")) { if (!value.isEmpty()) { opts.paths.add(value) } }

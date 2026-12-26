@@ -30,19 +30,20 @@ class Library {
         root = Load(file)
         for (loader in loaders) { loader.LoadPackageDecls() }
         for (loader in loaders) { loader.LoadRefs() }
-        if (diag.GetErrorCount() != 0u64) { throw Exception("Cannot load file " + file) }
+        if (diag.GetErrorCount() != 0u64) { throw Exception(tr("Cannot load file ", "无法加载文件 ") + file) }
     }
 
     public func Load(file: String): Package {
         let (ok, bytes, reason) = FileUtil.ReadBinaryFileToBuffer(file)
-        if (!ok) { throw Exception("Cannot load file " + file + ": " + reason) }
+        if (!ok) { throw Exception(tr("Cannot load file ", "无法加载文件 ") + file + ": " + reason) }
         let headerDiag = HeaderDiagnosticEngine()
         headerDiag.SetSourceManager(sources)
         let header = ASTLoader(bytes, "", headerDiag)
         header.SetCjoPath(file)
         let _ = header.LoadPackageDepInfo()
         if (headerDiag.GetErrorCount() != 0u64 || !header.HasCjoVersion()) {
-            throw Exception("Cannot load file " + file + ": invalid or unsupported CJO format/version")
+            throw Exception(tr("Cannot load file ", "无法加载文件 ") + file + tr(": invalid or unsupported CJO format/version",
+                "：CJO 格式或版本无效或不受支持"))
         }
         let name = GetPackage(bytes).GetFullPkgName().getOrThrow().str()
         if (let Some(existing) <- loaded.get(name)) { return existing }
@@ -50,7 +51,8 @@ class Library {
         let loader = CjoSignatureMaterializer(name, pkg, HashMap<UInt32, File>(),
             HashMap<UInt64, File>(), packages, decls, exports, diag, types)
         loader.SetCjoPath(file)
-        if (!loader.LoadPackageDependencies(bytes)) { throw Exception("Cannot load file " + file) }
+        if (!loader.LoadPackageDependencies(bytes)) { throw Exception(tr("Cannot load file ",
+            "无法加载文件 ") + file) }
         loaded[name] = pkg
         packages.add(pkg)
         decls[name] = PackageDecl(pkg)
@@ -58,7 +60,8 @@ class Library {
             if (loaded.contains(dependency)) { continue }
             let depFile = FileUtil.FindSerializationFile(dependency, ".cjo", this.paths.toArray())
             if (depFile.isEmpty()) {
-                throw Exception("Cannot load dependency " + dependency + "; use --import-path or CANGJIE_PATH")
+                throw Exception(tr("Cannot load dependency ", "无法加载依赖 ") + dependency + tr("; use --import-path or CANGJIE_PATH",
+                    "；请使用 --import-path 或 CANGJIE_PATH"))
             }
             let _ = Load(depFile)
         }
