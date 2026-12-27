@@ -48,8 +48,13 @@ if (command === 'build') {
   }
   const product = path.join(build, exe);
   // Current frontends split their native half over several files next to the LLVM shim. Older ones only have the shim.
+  // When SDK packaging already archived cjc_llvm_backend.o (and passes) into libcodegen@cjcj.a, skip re-linking them.
   const shim = path.resolve(v.shim), shimFiles = new Set(await fs.readdir(path.dirname(shim)));
-  const nativeSupport = ['cjc_llvm_backend.o', 'libcjcj-llvm-passes.a', 'libcjselfhost_support.a']
+  const codegenArchive = path.join(frontend, 'codegen@cjcj/libcodegen@cjcj.a');
+  let backendBundled = false;
+  try { backendBundled = (await fs.readFile(codegenArchive)).includes('cjc_llvm_backend.o'); } catch {}
+  const supportNames = backendBundled ? ['libcjselfhost_support.a'] : ['cjc_llvm_backend.o', 'libcjcj-llvm-passes.a', 'libcjselfhost_support.a'];
+  const nativeSupport = supportNames
     .filter(name => shimFiles.has(name)).map(name => path.join(path.dirname(shim), name));
   const link = [...frontendArchives(libraries), ...nativeSupport, ...frontendLlvmLibraries(path.resolve(v['llvm-lib'])), ...frontendCxxLibraries()];
   if (process.platform !== 'win32') {

@@ -68,7 +68,10 @@ if(command==='build'){
   }
  }
  const runtime=path.resolve(v['runtime-config']??path.join(source,'runtime_shim/cjc_runtime_config.o'));
- const nativeSupport=['cjc_llvm_backend.o','libcjcj-llvm-passes.a','libcjselfhost_support.a'].map(name=>path.join(path.dirname(shim),name)).filter(file=>fs.existsSync(file));
+ const codegenArchive=path.join(libs,'codegen@cjcj/libcodegen@cjcj.a');
+ const backendBundled=fs.existsSync(codegenArchive)&&fs.readFileSync(codegenArchive).includes('cjc_llvm_backend.o');
+ const supportNames=backendBundled?['libcjselfhost_support.a']:['cjc_llvm_backend.o','libcjcj-llvm-passes.a','libcjselfhost_support.a'];
+ const nativeSupport=supportNames.map(name=>path.join(path.dirname(shim),name)).filter(file=>fs.existsSync(file));
  const links=[...frontendArchives(archives),runtime,shim,...nativeSupport,...frontendLlvmLibraries(llvm),...frontendCxxLibraries()];
  for(const input of links)argv.push('--link-option',input);
  argv.push('-o',exe(path.join(build,'cjcompat')));
