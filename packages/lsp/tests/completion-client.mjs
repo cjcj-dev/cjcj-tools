@@ -361,4 +361,90 @@ if (mode === 'unused-import-edit') await client('unused-import-edit', async c =>
  checkUnused(await change(c, file, unused, 4));
  await finish(c);
 }, 0);
+if (mode === 'upstream') {
+ const header = prefix + 'class Box { public let value = true }\nfunc run(){\nlet box = Box()\n';
+ const imports = 'import std.unittest.testmacro.Expect\nimport std.unittest.expectEqual\n';
+ for (const [name, expression, replacement, crlf] of [
+   ['open-eof', '"${box.va|', 'va'],
+   ['dot-eof', '"${box.|', ''],
+   ['open-quote', '"${box.va|"\n}', 'va'],
+   ['dot-quote', '"${box.|"\n}', ''],
+   ['open-utf16', '"😀 ${box.v|"', 'v'],
+   ['open-crlf', '"${box.va|"\n}', 'va', true],
+   ['open-middle', '"${box.v|al"', 'val'],
+   ['closed-middle', '"${box.v|alue}"\n}', 'value'],
+   ['closed-dot', '"${box.|}"\n}', ''],
+   ['nested', '"${"${box.v|alue}"}"\n}', 'value'],
+   ['second-part', '"${box.value} ${box.va|', 'va'],
+   ['unmatched', '"${box.z|', null],
+   ['literal', '"box.va|"\n}', null],
+   ['literal-eof', '"box.va|', null],
+   ['comment', 'true // box.va|\n}', null],
+   ['expression-tail', '"${box.va| + 1"', null],
+   ['macro-dot', '@Expect(box.|)\n}', ''],
+   ['macro-prefix', '@Expect(box.va|)\n}', 'va'],
+   ['macro-middle', '@Expect(box.v|alue)\n}', 'value'],
+ ]) await client('member-'+name, async c => {
+   await init(c);
+   const p = path.join(directory, name+'.cj');
+   const code = expression.startsWith('@') ? header.replace(prefix, prefix+imports)+expression : header+'let x = '+expression;
+   const input = marked(crlf ? code.replaceAll('\n','\r\n') : code);
+   await open(c,p,input.text);
+   const result = await complete(c,p,input.point);
+   const item = result.result?.items?.find(i => i.label === 'value');
+   assert.equal(Boolean(item), replacement !== null, name+' '+JSON.stringify(result));
+   if (item) {
+     const first = input.text.lastIndexOf('box.', offset(input.text,input.point))+4;
+     assert.equal(apply(input.text,item), input.text.slice(0,first)+'value'+input.text.slice(first+replacement.length));
+   }
+   await finish(c);
+ },0);
+
+ for (const [label, expression, allowed] of [
+   ['local-eof','"${bo|',true],
+   ['local-quote','"${bo|"\n}',true],
+   ['local-utf16','"😀 ${ bo|"\n}',true],
+   ['escaped','"\\${bo|',false],
+ ]) await client(label,async c=>{
+   await init(c);
+   const p = path.join(directory,label+'.cj');
+   const input = marked(header+'let msg = '+expression);
+   await open(c,p,input.text);
+   const result = await complete(c,p,input.point);
+   const item = result.result?.items?.find(i=>i.label==='box');
+   assert.equal(Boolean(item),allowed,label+' '+JSON.stringify(result));
+   if (item) assert.equal(apply(input.text,item),input.text.slice(0,offset(input.text,input.point))+'x'+input.text.slice(offset(input.text,input.point)));
+   await finish(c);
+ },0);
+
+ // A declaration macro can stop expansion while the user is typing a member.
+ const lib = path.join(directory,'lib'), dir = path.join(directory,'view');
+ fs.mkdirSync(lib,{recursive:true}); fs.mkdirSync(dir,{recursive:true});
+ const macros = path.join(directory,'macros.cj');
+ fs.writeFileSync(macros, 'macro package completion_macros\nimport std.ast.*\n'+
+   'public macro Linked(_: Tokens): Tokens { quote(public prop vm: Model { get() { Model() } }) }\n'+
+   'public macro Panel(input: Tokens): Tokens {\nlet view = (parseDecl(input) as ClassDecl).getOrThrow()\n'+
+   'var members = Tokens()\nfor (member in view.body.decls) { members = members + quote($member) }\n'+
+   'return quote(public class View { $members })\n}\n');
+ const built = spawnSync(path.join(sdk,'bin/cjc'),['--dy-std','--compile-macro',macros,'--output-dir='+lib],{cwd:directory,encoding:'utf8'});
+ assert.equal(built.status,0,built.stderr);
+ const p = path.join(dir,'view.cj'), db = path.join(directory,'compile_commands.json');
+ fs.writeFileSync(db, JSON.stringify([{directory:dir,file:p,arguments:['cjc','-p',dir,'--output-type=staticlib','--import-path',lib]}]));
+ for (const [label, member] of [['empty','|'],['prefix','de|'],['resolved','de|tail']]) {
+   await client('generated-'+label, async c => {
+     const input = marked('package view\nimport completion_macros.*\npublic class Model { public let detail: Int64 = 1 }\n'+
+       '@Panel\npublic class View {\n@Linked\npublic var vm: Model = Model()\n'+
+       'public func inspect(): Int64 {\nthis.vm.'+member+'\n}\n}\n');
+     fs.writeFileSync(p,input.text);
+     await init(c,{initializationOptions:{compilationDatabase:db}});
+     const diagnostics = await open(c,p,input.text);
+     assert.equal(diagnostics.some(d=>d.severity===1),label!=='resolved');
+     const result = await complete(c,p,input.point);
+     const item = result.result?.items.find(i=>i.label==='detail');
+     assert(item,JSON.stringify(result));
+     assert.equal(apply(input.text,item),input.text.replace(/this\.vm\.\w*/, 'this.vm.detail'));
+     await finish(c);
+   },0);
+ }
+}
 console.log('COMPLETION_STDIO_PASS '+cases.length);

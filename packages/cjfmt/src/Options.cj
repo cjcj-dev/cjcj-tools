@@ -27,8 +27,7 @@ class Arguments {
 
 func parseArguments(args: Array<String>): Arguments {
     let result = Arguments()
-    var file = ""; var directory = ""; var fileOutput = ""; var directoryOutput = ""
-    var fileOption = false
+    var file = ""; var directory = ""
     var invalid: Option<String> = None
     var i: Int64 = 0
     while (i < args.size) {
@@ -48,14 +47,12 @@ func parseArguments(args: Array<String>): Arguments {
         if (arg.size == 2) { i++ }
         let value = if (arg.size == 2) { args[i] } else { arg[2..] }
         match (option) {
-            case "-f" => file = value; fileOption = true
+            case "-f" => file = value
             case "-d" =>
                 if (!exists(value)) { throw Exception(tr("Source file path not exist!",
                     "源文件路径不存在！")) }
                 directory = value
-            case "-o" =>
-                if (fileOption) { fileOutput = value; fileOption = false }
-                else { validatePath(value, "*?\"<>|"); directoryOutput = value }
+            case "-o" => result.output = value
             case "-c" => result.config = value
             case "-l" =>
                 let parts = value.split(":", removeEmpty: false)
@@ -82,7 +79,7 @@ func parseArguments(args: Array<String>): Arguments {
         "无效的参数：${value}")) }
     result.directory = !directory.isEmpty()
     result.input = if (result.directory) { directory } else { file }
-    result.output = if (result.directory) { directoryOutput } else { fileOutput }
+    if (result.directory) { validatePath(result.output, "*?\"<>|") }
     if (result.input.isEmpty()) { throw Exception(tr("Action has no specific file or directory to operate on.",
         "未指定要操作的文件或目录。")) }
     return result

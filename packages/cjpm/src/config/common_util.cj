@@ -35,7 +35,7 @@ public func execAndToTerminal(exeTool: String, arguments: Array<String>, timeout
 // Execute the command and store the output.
 public func execWithOutput(exeTool: String, arguments: ArrayList<String>,
     envBuilder!: ?EnvironmentBuilder = None, timeout!: Option<Duration> = None,
-    workingDirectory!: ?Path = None, spawnForScript!: Bool = false): (Bool, String, String) {
+    workingDirectory!: ?Path = None): (Bool, String, String) {
     let subProcess: SubProcess
     var returnCode: Int64
     var outInfo = ""
@@ -43,9 +43,6 @@ public func execWithOutput(exeTool: String, arguments: ArrayList<String>,
     try {
         if (let Some(builder) <- envBuilder) {
             let env = builder.finish(getVariables())
-            if (spawnForScript && SPLIT_ENV == ":" && let Some(paths) <- env.get(LD_PATH)) {
-                env[LD_PATH] = String.join(paths.split(SPLIT_ENV, removeEmpty: true), delimiter: SPLIT_ENV)
-            }
             subProcess = launch(exeTool, arguments.toArray(), environment: env, workingDirectory: workingDirectory,
                 stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
         } else {

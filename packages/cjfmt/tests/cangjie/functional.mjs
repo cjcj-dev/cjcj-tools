@@ -154,12 +154,12 @@ await check('directory-output-subtree-content',async()=>assert.equal(await fs.re
 await check('directory-no-output-recursion',async()=>assert.equal(await fs.stat(work+'/tree/generated/generated').catch(()=>null),null));
 await fs.mkdir(work+'/external',{recursive:true});await fs.writeFile(work+'/external/linked.cj','main(){println(7)}\n');
 await fs.symlink(work+'/external',work+'/tree/alias');await fs.symlink(work+'/external/linked.cj',work+'/tree/link.cj');
-await run('directory-follow-links',[fmt,'-d',work+'/tree','-o',work+'/linked-output','-c',work+'/two.toml']);
-for(const name of ['alias/linked.cj','link.cj'])await check('directory-follow-'+name,async()=>assert.equal(await fs.readFile(work+'/linked-output/'+name,'utf8'),'main() {\n  println(7)\n}\n'));
+await run('directory-skip-links',[fmt,'-d',work+'/tree','-o',work+'/linked-output','-c',work+'/two.toml']);
+for(const name of ['alias/linked.cj','link.cj'])await check('directory-skip-'+name,async()=>assert.equal(await fs.lstat(work+'/linked-output/'+name).catch(()=>null),null));
 await fs.writeFile(work+'/order.cj','main(){println(7)}\n');
 await run('output-before-file',[fmt,'-o',work+'/unused-output','-f',work+'/order.cj','-c',work+'/two.toml']);
-await check('output-before-file-in-place',async()=>assert.equal(await fs.readFile(work+'/order.cj','utf8'),'main() {\n  println(7)\n}\n'));
-await check('output-before-file-unused',async()=>assert.equal(await fs.stat(work+'/unused-output.cj').catch(()=>null),null));
+await check('output-before-file-source',async()=>assert.equal(await fs.readFile(work+'/order.cj','utf8'),'main(){println(7)}\n'));
+await check('output-before-file-target',async()=>assert.equal(await fs.readFile(work+'/unused-output.cj','utf8'),'main() {\n  println(7)\n}\n'));
 await run('directory-priority',[fmt,'-d',work+'/tree','-f',work+'/absent.cj','-c',work+'/two.toml']);
 await run('output-parent-missing',[fmt,'-f',work+'/basic.cj','-o',work+'/absent/output.cj'],1);
 await run('directory-missing',[fmt,'-d',work+'/absent-directory'],1);

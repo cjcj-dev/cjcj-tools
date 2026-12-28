@@ -22,6 +22,10 @@ public class CompletionSpan {
             isAssembly(calls[calls.size - 2])
         inAssembly = inAssemblyOptions || (!calls.isEmpty() && isAssembly(calls[calls.size - 1]))
     }
+    init(text: String, start: Int64, end: Int64, cursor: Int64) {
+        first = start; last = end; prefix = text[start..cursor]
+        inAssemblyOptions = false; inAssembly = false
+    }
     private static func isAssembly(name: String): Bool { name == "asm" || name == "globalAsm" }
     private static func identifierBounds(text: String, offset: Int64, checked: Bool): (Int64, Int64, ArrayList<String>) {
         let diagnostics = DiagnosticEngine()
@@ -57,7 +61,9 @@ public class CompletionSpan {
                     for (part in lexer.GetStrParts(token) where part.strKind == StringPartKind.EXPR) {
                         // The frontend's part includes both interpolation delimiters.
                         let left = byteOffset(lines, part.begin.line, part.begin.column) + 2
-                        let right = left + part.value.size - 3
+                        if (part.value.size < 2 || !part.value.startsWith("\${")) { continue }
+                        let right = left + part.value.size - (if (part.value.endsWith("}")) { 3 } else { 2 })
+                        if (right > text.size || right < left) { continue }
                         if (left <= offset && offset <= right) {
                             let (innerStart, innerEnd, innerCalls) = identifierBounds(text[left..right], offset - left, checked)
                             start = left + innerStart; end = left + innerEnd; calls = innerCalls
@@ -116,7 +122,12 @@ class CompletionIndex {
         if (let Some(member) <- (node as MemberAccess)) {
             if (let Some(base) <- member.baseExpr) {
                 if (member.dotPos.fileID == node.begin.fileID) {
-                    receiver(doc, path, source.PosToOffset(member.dotPos) + 1, base, member)
+                    let dot = if (let Some(call) <- member.curMacroCall && let Some(inv) <- call.GetConstInvocation()) {
+                        inv.macroCallDiagInfo.new2originPosMap.get(member.dotPos.Hash32()) ?? member.dotPos
+                    } else { member.dotPos }
+                    if (dot.fileID == node.begin.fileID) {
+                        receiver(doc, path, source.PosToOffset(dot) + 1, base, member)
+                    }
                 }
             }
         }

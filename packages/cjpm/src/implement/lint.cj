@@ -49,7 +49,7 @@ func doLint(tomlInfo: TomlInfo, isVerbose: Bool, targetDir!: String = TARGET): B
                 println("check codes in ${path}: ${cmdStr}")
             }
             let (flag, outInfo, errInfo) = execWithOutput("cjlint", ArrayList<String>(["-f", path.toString()]),
-                envBuilder: cjlintEnv, spawnForScript: true)
+                envBuilder: cjlintEnv)
             let output: String = errInfo + outInfo
             print(output)
             totalflag &&= flag
@@ -74,7 +74,7 @@ func doLint(tomlInfo: TomlInfo, isVerbose: Bool, targetDir!: String = TARGET): B
         }
         let cjlintEnv = exportCjlintDylib()
         let (flag, outInfo, errInfo) = execWithOutput("cjlint", ArrayList<String>(["-f", tomlInfo.pkg.srcDir.value]),
-            envBuilder: cjlintEnv, spawnForScript: true)
+            envBuilder: cjlintEnv)
         let output: String = errInfo + outInfo
         print(output)
         if (!flag) {

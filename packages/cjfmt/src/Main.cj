@@ -1,7 +1,6 @@
 package cjfmt
 
 import std.fs.*
-import std.collection.*
 import std.io.{readToEnd, SeekPosition}
 
 let usage = "Usage:\ncjfmt -f fileName [-o fileName] [-l start:end] [-c config]\ncjfmt -d fileDir [-o fileDir] [-c config]\n-h Show usage\n-v Show version\n--lang <auto|zh|en> Language of messages (default: auto)"
@@ -70,38 +69,6 @@ func verifyFormatSource(file: File, input: String): Unit {
     file.seek(SeekPosition.Begin(0))
 }
 
-func formatDirectory(input: Path, output: Path, options: Options, args: Arguments,
-    ancestors: HashSet<String>, outputRoot: Option<Path>): Unit {
-    let identity = canonicalize(input).toString()
-    if (!ancestors.add(identity)) {
-        eprintln(tr("Warning: skipping directory link cycle at '${input}'", "警告：跳过位于 '${input}' 的循环目录链接"))
-        return
-    }
-    try {
-        let entries = Directory.readFrom(Path(identity))
-        for (entry in entries) {
-            let source = entry.path
-            if (entry.isSymbolicLink() && !exists(source)) { continue }
-            let target = output.join(source.fileName)
-            let resolved = FileInfo(canonicalize(source))
-            if (outputRoot.map { root => resolved.path == root } ?? false) { continue }
-            if (resolved.isDirectory()) {
-                if (ancestors.contains(resolved.path.toString())) {
-                    eprintln(tr("Warning: skipping directory link cycle at '${source}'",
-                        "警告：跳过位于 '${source}' 的循环目录链接"))
-                    continue
-                }
-                if (!exists(target)) { Directory.create(target, recursive: true) }
-                formatDirectory(source, target, options, args, ancestors, outputRoot)
-            } else if (source.toString().endsWith(".cj")) {
-                if (resolved.isRegular()) { formatFile(source.toString(), target.toString(), options, args) }
-                else { eprintln(tr("Warning: skipping non-regular source '${source}'",
-                    "警告：跳过非普通文件 '${source}'")) }
-            }
-        }
-    } finally { ancestors.remove(identity) }
-}
-
 main(args: Array<String>): Int64 {
     let arguments = extractLocaleOption(args) ?? return 1
     try {
@@ -112,12 +79,7 @@ main(args: Array<String>): Int64 {
         if (action.directory) {
             validatePath(action.input, "*|;&$><`?!\n")
             action.first = 0; action.last = Int64.Max
-            let target = if (action.output.isEmpty()) { action.input } else { action.output }
-            if (!exists(target)) { Directory.create(target, recursive: true) }
-            let sourceRoot = canonicalize(action.input)
-            let destination = canonicalize(target)
-            let outputRoot: Option<Path> = if (destination == sourceRoot) { None } else { Some(destination) }
-            formatDirectory(sourceRoot, destination, options, action, HashSet<String>(), outputRoot)
+            formatDirectory(action, options)
         } else {
             if (!action.input.endsWith(".cj") || action.input.size < 4) {
                 throw Exception(tr("CangjieFormat only support Cangjie source code file!",
@@ -125,7 +87,18 @@ main(args: Array<String>): Int64 {
             }
             var target = action.output
             if (target.isEmpty()) { target = action.input }
-            else if (!target.contains(".cj") || target.size < 4) { target += ".cj" }
+            else {
+                let parent = Path(target).parent
+                if (!parent.isEmpty() && (!exists(parent) || !FileInfo(canonicalize(parent)).isDirectory())) {
+                    throw FSException(tr("Cannot resolve output directory: ${parent}", "无法解析输出目录：${parent}"))
+                }
+                if (!target.endsWith(".cj") || target.size < 4) {
+                    target += ".cj"
+                    if (exists(target) && sameFile(action.input, target)) {
+                        throw FSException(tr("Adding .cj may overwrite the source file.", "添加 .cj 后缀可能覆盖源文件。"))
+                    }
+                }
+            }
             formatFile(action.input, target, options, action)
         }
         println(tr("Formatting complete.", "格式化完成。"))

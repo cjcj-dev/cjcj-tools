@@ -39,6 +39,7 @@ await client('lifecycle-semantics',async c=>{
  c.send(request(0,'textDocument/definition'));assert.equal((await c.take(x=>x.id===0)).error.code,-32002);
  const init=encode(request('init','initialize',{capabilities:{general:{positionEncodings:['utf-16']}}}));c.raw(init.subarray(0,9));c.raw(init.subarray(9));
  const result=await c.take(x=>x.id==='init');assert.equal(result.result.capabilities.positionEncoding,'utf-16');
+ for (const provider of ["codeLensProvider", "signatureHelpProvider", "documentLinkProvider", "semanticTokensProvider"]) assert.equal(result.result.capabilities[provider], undefined);
  c.send(note('initialized'));c.send(note('textDocument/didOpen',{textDocument:{uri,languageId:'cangjie',version:1,text}}));
  assert.deepEqual((await c.take(x=>x.method==='textDocument/publishDiagnostics'&&x.params.uri===uri&&x.params.version===1)).params.diagnostics,[]);
  const opened=encode(note('textDocument/didOpen',{textDocument:{uri:other,languageId:'cangjie',version:1,text:peer}}));const emoji=opened.indexOf(Buffer.from('😀'));c.raw(opened.subarray(0,emoji+2));c.raw(opened.subarray(emoji+2));

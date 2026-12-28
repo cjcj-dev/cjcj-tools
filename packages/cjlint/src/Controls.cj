@@ -4,7 +4,7 @@ import cjcj::basic.tr
 import cjcj::lex.Lexer
 import cjcj::basic.{DiagnosticEngine, SourceManager}
 import cjcj::utils.FileUtil
-import std.fs.{File, exists}
+import std.fs.{File, FileInfo, FSException, exists}
 import std.collection.*
 
 class PathExclusion {
@@ -57,24 +57,25 @@ class SourceSelection {
         for (text in options.exclusions.split(" ")) {
             if (text.trimAscii().isEmpty()) { continue }
             if (text.endsWith(".cfg")) {
-                explicitConfig = true
-                loadFile(FileUtil.JoinPath(options.source, text), true)
+                if (loadFile(FileUtil.JoinPath(options.source, text))) { explicitConfig = true }
             } else { add(options.source, text) }
         }
-        if (!explicitConfig) { loadFile(FileUtil.JoinPath(options.source, "cjlint_file_exclude.cfg"), false) }
+        if (!explicitConfig) { loadFile(FileUtil.JoinPath(options.source, "cjlint_file_exclude.cfg")) }
     }
     func add(base: String, text: String): Unit {
         let trimmed = text.trimAscii()
         if (trimmed.isEmpty() || trimmed.startsWith("#")) { return }
         rules.add(PathExclusion(base, trimmed))
     }
-    func loadFile(file: String, required: Bool): Unit {
-        if (!exists(file)) {
-            if (required) { fail(tr("Cannot read exclusion config: " + file, "无法读取排除配置：" + file)) }
-            return
-        }
+    // A missing or unreadable explicit file must not disable the default rules.
+    func loadFile(file: String): Bool {
         let absolute = FileUtil.GetAbsPath(file) ?? file
-        for (line in String.fromUtf8(File.readFrom(absolute)).split("\n")) { add(FileUtil.GetDirPath(absolute), line) }
+        let content = try {
+            if (!FileInfo(absolute).isRegular()) { return false }
+            String.fromUtf8(File.readFrom(absolute))
+        } catch (_: FSException) { return false }
+        for (line in content.split("\n")) { add(FileUtil.GetDirPath(absolute), line) }
+        return true
     }
     func selected(path: String): Bool {
         var index = rules.size - 1

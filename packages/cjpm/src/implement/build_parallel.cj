@@ -1347,6 +1347,9 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
             buildConfig.globalConfig.nativeOverrideOption
         } else { buildConfig.globalConfig.overrideCompileOption }
 
+        // Wasm static libraries publish CJOs, but this switch also splits products
+        // into object + link jobs. The JS link then loses @JSExport metadata.
+        // Check per task as a native build can include a Wasm plugin guest.
         let pipelineParallel = buildConfig.isCompilePipelineParallel && !isWasm &&
             !hasLtoCompileOption(compileOption) && !hasLtoCompileOption(overrideOption) &&
             !customizedOption.iterator().any { option => hasLtoCompileOption(option) }

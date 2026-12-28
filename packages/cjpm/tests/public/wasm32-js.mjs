@@ -101,7 +101,7 @@ public func readClock(): Int32 { current() }
 import middle.readClock
 @JSExport
 public func answer(): Int32 { readClock() }
-`, apiDependencies);
+`, apiDependencies + "\n[profile.build]\ncompile-pipeline-parallel = true\n");
   const product = `${release}/api/api`;
   write('api/consume.mjs', `
 import assert from 'node:assert/strict';

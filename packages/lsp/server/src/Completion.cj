@@ -37,7 +37,8 @@ class CompletionRequest {
         // cursor. Reuse checked text only through an identical request line.
         let saved = prior ?? document
         let checked = saved.succeeded && (!stale || samePrefix(original.text, saved.snapshot.text, point))
-        span = CompletionSpan(if (checked) { saved.snapshot.text } else { original.text }, point, checked: checked)
+        let repair: Option<CompletionSpan> = if (!checked && !stale) { document.RecoveredCompletionSpan(point) } else { None }
+        span = repair ?? CompletionSpan(if (checked) { saved.snapshot.text } else { original.text }, point, checked: checked)
         editRange = rangeJson(ProtocolPositionAt(original.text, span.first), ProtocolPositionAt(original.text, span.last))
     }
 
@@ -89,7 +90,7 @@ class CompletionRequest {
             if (bytes[i] == 10) { at = -1 }
             i++
         }
-        if (at >= 0) {
+        if (at >= 0 && !before.endsWith(".")) {
             for (entry in [
                 ("RuntimeFn", tr("runtime function annotation", "运行时函数注解")),
                 ("NoHeapAlloc", tr("no-heap-allocation annotation", "不在堆上分配内存的注解")),

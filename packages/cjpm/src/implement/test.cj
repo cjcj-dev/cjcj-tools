@@ -587,10 +587,10 @@ func appendBinOptionForTest(binDeps: HashMap<String, BinDeps>, requires: HashSet
 func getLinkList(res: ModuleResolve, fullName: String, requires: HashSet<String>,
     testConfig: TestConfig): ArrayList<String> {
     let cLibNameList = HashSet<String>()
-    let validCommand = ArrayList<String>()
+    let ownOptions = ArrayList<String>()
 
     let binDeps = selectBinDepMap(testConfig.isCrossCompile, res.binDeps, res.crossBinDeps)
-    validCommand.add(all: appendBinOptionForTest(binDeps, requires, testConfig.isLto))
+    let pkgOptions = appendBinOptionForTest(binDeps, requires, testConfig.isLto)
 
     for (r in res.resolves) {
         if (!requires.contains(r.fullName) && r.fullName != fullName) {
@@ -601,17 +601,17 @@ func getLinkList(res: ModuleResolve, fullName: String, requires: HashSet<String>
         }
         cLibNameList.add(r.rootPkgName)
         if (r.fullName == fullName) {
-            validCommand.add(all: getTestConditionOption(testConfig.customizedOption, r.customizedOption))
+            ownOptions.add(all: getTestConditionOption(testConfig.customizedOption, r.customizedOption))
             if (!r.compileOption.isEmpty()) {
-                validCommand.add(all: extractOptionByString(r.compileOption))
+                ownOptions.add(all: extractOptionByString(r.compileOption))
             }
             if (!testConfig.globalConfig.overrideCompileOption.isEmpty()) {
-                validCommand.add(all: extractOptionByString(testConfig.globalConfig.overrideCompileOption))
+                ownOptions.add(all: extractOptionByString(testConfig.globalConfig.overrideCompileOption))
             }
-            validCommand.add(all: extractOptionByString(testConfig.profile.compileOption))
-            validCommand.add(all: appendLinkOption(r.linkOption))
+            ownOptions.add(all: extractOptionByString(testConfig.profile.compileOption))
+            ownOptions.add(all: appendLinkOption(r.linkOption))
             if (testConfig.isCrossCompile && isWasmJsTarget(crossCompileTarget)) {
-                appendWasmJsAssetArgs(validCommand, r.wasmJsAssets)
+                appendWasmJsAssetArgs(ownOptions, r.wasmJsAssets)
             }
             break
         }
@@ -619,9 +619,11 @@ func getLinkList(res: ModuleResolve, fullName: String, requires: HashSet<String>
             continue
         }
         let libPath = Path(testConfig.globalConfig.targetDir).join(swapOrgName(r.rootPkgName)).toString()
-        validCommand.add(all: linkPackage(r.fullName, libPath, testConfig.isLto), at: 0)
+        pkgOptions.add(all: linkPackage(r.fullName, libPath, testConfig.isLto), at: 0)
     }
 
+    let validCommand = wrapLinkAsNeeded(pkgOptions, getCompileTarget())
+    validCommand.add(all: ownOptions)
     for (k in cLibNameList) {
         if (testConfig.globalConfig.cLibLinkMap.contains(k)) {
             validCommand.add(all: testConfig.globalConfig.cLibLinkMap[k])

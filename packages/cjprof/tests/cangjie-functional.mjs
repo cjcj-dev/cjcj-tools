@@ -100,8 +100,10 @@ for(const version of [1,2])for(const width of [4,8]){
  const svg=path.join(work,'flame-'+version+'-'+width+'.svg');
  run('report-flame-'+version+'-'+width,['report','-i',input,'--flame-graph','-o',svg]);
  const output=fs.readFileSync(svg,'utf8');
+ run('report-repeat-'+version+'-'+width,['report','-i',input,'--flame-graph','-o',svg]);
+ check('repeat preserves flame frames '+version+'/'+width,fs.readFileSync(svg,'utf8')===output);
  check('flame real frames/escaped labels/interactivity '+version+'/'+width,output.includes('叶&lt;&amp;')&&output.includes('10 samples, 66.67%')&&output.includes('15 samples, 100.00%')&&output.includes('function zoom')&&output.includes('function search')&&!output.includes('${frames}'));
 }
 run('report-no-samples',['report','-i',path.join(fixtures,'heap.data')],1);
-run('report-help',['report','--help'],1);
+check('report help shows usage',run('report-help',['report','--help']).includes('Usage:'));
 console.log('PASS '+commands.length+' processes / '+checks.length+' assertions');

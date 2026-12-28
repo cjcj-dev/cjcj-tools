@@ -59,10 +59,12 @@ await check('install-consumes-cangjie-product',await hash(prefix+'/bin/cjfmt')==
 const loader=await run('installed-loader',['ldd',prefix+'/bin/cjfmt']);
 await check('no-old-language-server-library',!loader.stdout.includes('libcangjie-lsp'));
 async function functional(label,install){
- await run(label+'-functional',['node',tool+'/tests/cangjie/functional.mjs',install+'/bin/cjfmt',sdk+'/bin/cjc',work+'/'+label+'-functional',products+'/programs/'+label]);
- await run(label+'-macros',['node',tool+'/tests/cangjie/macros.mjs',install+'/bin/cjfmt',sdk+'/bin/cjc',work+'/'+label+'-macros',products+'/programs/'+label+'/macros']);
- await run(label+'-public-region',['node',tool+'/tests/public/region-comments.mjs',install+'/bin/cjfmt',sdk+'/bin/cjc',work+'/'+label+'-public-region']);
- await run(label+'-public-config',['node',tool+'/tests/public/configured-comments.mjs',install+'/bin/cjfmt',sdk+'/bin/cjc',install+'/config/cangjie-format.toml',work+'/'+label+'-public-config']);
+ const compiler=process.env.CJFMT_TEST_CJC??sdk+'/bin/cjc';
+ await run(label+'-upstream',['node',tool+'/tests/upstream-december.mjs',install+'/bin/cjfmt',work+'/'+label+'-upstream']);
+ await run(label+'-functional',['node',tool+'/tests/cangjie/functional.mjs',install+'/bin/cjfmt',compiler,work+'/'+label+'-functional',products+'/programs/'+label]);
+ await run(label+'-macros',['node',tool+'/tests/cangjie/macros.mjs',install+'/bin/cjfmt',compiler,work+'/'+label+'-macros',products+'/programs/'+label+'/macros']);
+ await run(label+'-public-region',['node',tool+'/tests/public/region-comments.mjs',install+'/bin/cjfmt',compiler,work+'/'+label+'-public-region']);
+ await run(label+'-public-config',['node',tool+'/tests/public/configured-comments.mjs',install+'/bin/cjfmt',compiler,install+'/config/cangjie-format.toml',work+'/'+label+'-public-config']);
 }
 await functional('installed',prefix);
 // Exercise a controlled cut through the same package build entry.

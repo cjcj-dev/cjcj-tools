@@ -21,6 +21,13 @@ const cases=[
  {name:'file-reinclude',args:['-e','*.cj !main.cj'],count:1},
  {name:'default-cfg',cfg:'*.cj\n!main.cj\n',count:1},
  {name:'default-cfg-exclude',cfg:'main.cj\n',count:0},
+ {name:'short-exclusion',subdir:'abc',args:['-e','abc'],count:0},
+ {name:'cfg-suffix-only',subdir:'some.cfg.dir',args:['-e','some.cfg.dir'],count:0},
+ {name:'missing-explicit-default',cfg:'main.cj\n',args:['-e','missing.cfg'],count:0},
+ {name:'directory-explicit-default',cfg:'main.cj\n',subdir:'nested.cfg',args:['-e','nested.cfg'],count:0},
+ {name:'malformed-exclusion',invalid:'{',error:true},
+ {name:'nonobject-exclusion',invalid:'[]',error:true},
+ {name:'directory-exclusion',error:true},
  {name:'explicit-cfg',cfg:'main.cj\n',cfgName:'custom.cfg',args:['-e','custom.cfg'],count:0},
  {name:'parent-exclude-control',subdir:'nested',args:['-e','nested/ !nested/main.cj'],count:0},
  {name:'recursive-zero-components',args:['-e','**/main.cj'],count:0}
@@ -32,11 +39,22 @@ for(const c of cases){
  if(c.cfg)fs.writeFileSync(path.join(src,c.cfgName??'cjlint_file_exclude.cfg'),c.cfg);
  fs.writeFileSync(path.join(src,c.subdir??'','main.cj'),c.source??'public let value = 1\n');
  const report=path.join(root,'report.json'),argv=[exe,'-f',src,'-c',root,'-o',report,...(c.args??[])];
+ if(c.error){
+   fs.writeFileSync(report,'previous report');
+   const file=path.join(root,'config/exclude_lists.json');
+   if(c.invalid)fs.writeFileSync(file,c.invalid);else fs.mkdirSync(file);
+ }
  const r=spawnSync(exe,argv.slice(1),{cwd:work,env,encoding:'utf8',maxBuffer:1024*1024});
  fs.writeFileSync(path.join(root,'stdout'),r.stdout??'');fs.writeFileSync(path.join(root,'stderr'),r.stderr??'');
  commands.push({name:c.name,argv,cwd:work,rc:r.status,signal:r.signal,error:r.error?.message??null});
  fs.writeFileSync(path.join(work,'commands.json'),JSON.stringify(commands,null,2)+'\n');
  try{
+   if(c.error){
+     assert.equal(r.status,1,c.name);
+     assert.equal(fs.readFileSync(report,'utf8'),'previous report');
+     checks.push({name:c.name,pass:true});
+     continue;
+   }
    assert.equal(r.status,0,c.name);const findings=JSON.parse(fs.readFileSync(report,'utf8'));
    assert.equal(findings.length,c.count,c.name);
    checks.push({name:c.name,pass:true});

@@ -1093,10 +1093,10 @@ func getBuildArgs(compileTask: CompileTask, buildConfig: BuildConfig): ArrayList
         }
     }
 
-    res.add(all: allOptions)
     let (libPathOptions, binStdDeps) = getLinkOptionForBindep(selectBinDepMap(compileTask, buildConfig),
         linkSort, compileTask)
-    res.add(all: libPathOptions)
+    allOptions.add(all: libPathOptions)
+    res.add(all: wrapLinkAsNeeded(allOptions, compileTask.target))
     if (!isIosModuleLtoCombineRootCompileTask(compileTask)) {
         res.add(all: getMinimizedCLibLinkStr(getCLibLinkMap(compileTask, buildConfig), cLibNameList))
     }

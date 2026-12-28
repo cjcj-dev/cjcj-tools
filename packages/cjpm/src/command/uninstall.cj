@@ -63,6 +63,12 @@ class UninstallCommand <: Handle {
             return false
         }
 
+        for (name in unparseArgs) {
+            if (!isInstallBinaryName(name)) {
+                eprintln(tr("Error: expected a valid binary name to uninstall", "错误：卸载时需要有效的二进制文件名"))
+                return false
+            }
+        }
         uninstallList.add(all: unparseArgs)
 
         return true

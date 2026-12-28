@@ -7,7 +7,7 @@ import cjcj::ast.*
 import cjcj::ast.AnnotationKind as AstAnnotationKind
 import cjcj::ast.File as ASTFile
 import cjcj::lex.{Lexer, TokenKind}
-import cjcj::basic.{Position, Source, SourceManager}
+import cjcj::basic.{Position, Source, SourceManager, DiagKindRefactor}
 import cjcj::basic.{applyLocaleOption, Diagnostic, isZh, tr}
 import cjcj::mangle.BaseMangler
 import cjcj::option.{CreateOptionTable, ArgList}
@@ -90,6 +90,8 @@ private class PackageIndex {
     let indexedLines = HashSet<UInt64>()
     let unsupportedImports = HashSet<Decl>()
     let sourceDeclarations = HashMap<Decl, Decl>()
+    let macroHovers = HashMap<String, ArrayList<SemanticHover>>()
+    let recovered = HashMap<String, (Int64, Int64, Array<(String, String)>)>()
     let annotationHovers = ArrayList<SemanticHover>()
     let errors = ArrayList<Position>()
     let invalidFunctions = ArrayList<FuncDecl>()
@@ -221,35 +223,90 @@ public class SemanticDocument {
             }
         }
         index.seen.clear()
-        if (repairMembers && !succeeded && compilerArguments.any { arg => arg == "--plugin" || arg.startsWith("--plugin=") } &&
-            !cancelled()) {
-            try { recoverPluginMembers(targetSdk, companions, compilerArguments) } catch (_: Exception) {}
+        if (repairMembers && !succeeded && !cancelled()) {
+            let plugins = compilerArguments.any { arg => arg == "--plugin" || arg.startsWith("--plugin=") }
+            try { recoverCompletion(targetSdk, companions, compilerArguments, importPaths, plugins) } catch (_: Exception) {}
         }
     }
 
     // A parse error can stop declaration generators before any receiver is
-    // typed. Repair one trailing dot on the worker, retaining only member
+    // typed. Repair at most one incomplete expression on the worker, retaining only
     // names and types. Never replace live diagnostics, fixes or bindings.
-    private func recoverPluginMembers(sdk: String, peers: Array<DocumentSnapshot>, args: Array<String>): Unit {
-        for (record in records where record.diagCategory == DiagCategory.PARSE) {
+    private func recoverCompletion(sdk: String, peers: Array<DocumentSnapshot>, args: Array<String>,
+        imports: Array<String>, plugins: Bool): Unit {
+        for (record in records) {
+            let interpolation = record.rKind == DiagKindRefactor.lex_unterminated_interpolation ||
+                record.rKind == DiagKindRefactor.lex_unterminated_single_line_string
+            let macroFailure = record.rKind == DiagKindRefactor.macro_evaluate_failed
+            if (!interpolation && !macroFailure && record.diagCategory != DiagCategory.PARSE) { continue }
             let begin = if (record.isRefactor) { record.mainHint.range.begin } else { record.start }
             if (begin.fileID == 0) { continue }
             let file = compiler.GetSourceManager().GetSource(begin.fileID)
-            let at = file.buffer[..file.PosToOffset(begin)].trimAsciiEnd().size
-            if (at == 0 || file.buffer[at - 1] != 46 || !index.completion.names(file.path, at, true).isEmpty()) {
-                continue
+            let text = file.buffer
+            let error = file.PosToOffset(begin)
+            var at = text[..error].trimAsciiEnd().size
+            var last = at
+            var suffix = ""
+            if (interpolation || macroFailure) {
+                let start = file.lineOffsets[begin.line - 1]
+                let line = text[start..(text.indexOf(b'\n', start) ?? text.size)].trimAsciiEnd()
+                if (interpolation) {
+                    // Restore only missing delimiters. Keep the entire identifier,
+                    // including the last byte of a prefix at end of input.
+                    let open = line.lastIndexOf("\${") ?? continue
+                    if (line[open..].contains("}")) { continue }
+                    var escapes = open
+                    while (escapes > 0 && line[escapes-1] == 92) { escapes-- }
+                    if ((open-escapes) % 2 != 0) { continue }
+                    last = start + line.size
+                    if (line.endsWith("\"")) { last--; suffix = "}" }
+                    else { suffix = "}\"" }
+                    let expr = line[open+2..last-start]
+                    at = if (let Some(dot) <- expr.lastIndexOf(b'.')) { start + open + 3 + dot }
+                        else { last - expr.trimAsciiStart().size }
+                } else {
+                    let dot = line.lastIndexOf(b'.') ?? continue
+                    if (!line[dot..].startsWith(".)") && dot + 1 != line.size) { continue }
+                    at = start + dot + 1
+                    last = at
+                }
             }
-            let hole = DocumentSnapshot(file.path, 0, file.buffer[..at] + "__completion" + file.buffer[at..])
+            let member = at > 0 && text[at - 1] == 46
+            if (!member && (!interpolation || at == last)) { continue }
+            if (member && !index.completion.names(file.path, at, true).isEmpty()) { continue }
+            if (!plugins && !macroFailure && !interpolation && !compiler.GetSourcePackages().any { pkg =>
+                pkg.files.any { f => f.hasMacro && f.filePath == file.path }
+            }) { continue }
+            let insert = if (at == last) { "__completion" } else { "" }
+            let repaired = text[..last] + insert + suffix + text[last..]
+            if (last > at) {
+                // Never replace an expression or literal suffix as a single identifier.
+                let prefix = text[at..last]
+                let lexer = Lexer(prefix, BasicDiagnosticEngine(), SourceManager())
+                let token = lexer.Next()
+                if (token.kind != TokenKind.IDENTIFIER || token.Length() != prefix.size) { continue }
+            }
+            let hole = DocumentSnapshot(file.path, 0, repaired)
             let probe = SemanticDocument(hole, sdk, companions: peers, compilerArguments: args,
-                repairMembers: false)
+                importPaths: imports, repairMembers: false)
             try {
-                index.completion.remember(file.path, at, probe.CompletionNames(at, true))
+                let names = probe.CompletionNames(at, member)
+                if (!names.isEmpty()) {
+                    index.recovered[file.path] = (at, last, names)
+                }
             } finally {
                 probe.compiler.DestroyASTResources()
                 probe.compiler.JoinDestroyASTResources()
             }
             return
         }
+    }
+
+    public func RecoveredCompletionSpan(point: ProtocolPosition): Option<CompletionSpan> {
+        let (first, last, _) = index.recovered.get(snapshot.uri) ?? return None
+        let cursor = ProtocolOffset(snapshot.text, point)
+        if (cursor < first || cursor > last) { return None }
+        Some(CompletionSpan(snapshot.text, first, last, cursor))
     }
 
     private func damaged(decl: Decl): Bool {
@@ -379,6 +436,28 @@ public class SemanticDocument {
         add(targets[0], content.identifier, false, targets[0].GetTy())
     }
 
+    // Expanded nodes use generated columns. Only project exact source tokens
+    // for hover, keeping generated occurrences out of editable rename ranges.
+    private func macroHover(node: Expr, identifier: Identifier): Unit {
+        let call = node.curMacroCall ?? return ()
+        let invocation = call.GetConstInvocation() ?? return ()
+        let pos = invocation.macroCallDiagInfo.new2originPosMap.get(identifier.Begin().Hash32()) ?? return ()
+        let name = identifier.Val()
+        if (pos.fileID == 0 || pos.fileID != call.begin.fileID || name.isEmpty() ||
+            pos.line < 1 || pos.column < 1) { return }
+        let file = compiler.GetSourceManager().GetSource(pos.fileID)
+        if (pos.line > file.lineOffsets.size) { return }
+        let first = file.PosToOffset(pos)
+        let last = first + name.size
+        if (first < 0 || last > file.buffer.size || (file.buffer[first] & 0xc0) == 0x80 ||
+            (last < file.buffer.size && (file.buffer[last] & 0xc0) == 0x80) || file.buffer[first..last] != name) { return }
+        let ty = node.GetTy() ?? return ()
+        if (ty.IsInvalid() || ty.HasInvalidTy()) { return }
+        let range = SemanticLocation(file.path, protocolPoint(file, pos, first), protocolPoint(file, pos, last))
+        if (!index.macroHovers.contains(file.path)) { index.macroHovers[file.path] = ArrayList<SemanticHover>() }
+        index.macroHovers[file.path].add(SemanticHover(name + ": " + ty.String(), range))
+    }
+
     private func collect(node: Node): VisitAction {
         try { index.completion.collect(this, node) } catch (_: Exception) {}
         if (node.IsInvalid()) { return VisitAction.WALK_CHILDREN }
@@ -411,6 +490,7 @@ public class SemanticDocument {
             }
         }
         if (let Some(reference) <- (node as RefExpr)) {
+            if (reference.curMacroCall.isSome()) { macroHover(reference, reference.ref.identifier) }
             if (let Some(target) <- reference.ref.target) {
                 if (target.TestAttr(Attribute.CONSTRUCTOR) && target.outerDecl.isSome()) {
                     add(target.outerDecl.getOrThrow(), reference.ref.identifier, false, reference.GetTy())
@@ -418,6 +498,7 @@ public class SemanticDocument {
             }
         }
         if (let Some(member) <- (node as MemberAccess)) {
+            if (member.curMacroCall.isSome()) { macroHover(member, member.field) }
             if (let Some(target) <- member.target) { add(target, member.field, false, member.GetTy()) }
         }
         if (let Some(reference) <- (node as RefType)) {
@@ -542,12 +623,16 @@ public class SemanticDocument {
         if (succeeded) { return }
         let source = compiler.GetSourceManager()
         let point = ProtocolPositionAt(snapshot.text, first)
+        let recovered = if (let Some((start, end, _)) <- index.recovered.get(snapshot.uri)) {
+            start == first && end == last
+        } else { false }
         for (record in records where record.diagSeverity == DiagSeverity.DS_ERROR) {
             let begin = if (record.isRefactor) { record.mainHint.range.begin } else { record.start }
             if (begin.fileID == 0 || record.diagCategory == DiagCategory.IMPORT_PACKAGE ||
                 record.diagCategory == DiagCategory.MODULE) {
                 throw IllegalArgumentException(record.errorMessage)
             }
+            if (recovered) { continue }
             let file = source.GetSource(begin.fileID)
             if (file.path != snapshot.uri) { continue }
             let at = file.PosToOffset(begin)
@@ -562,6 +647,8 @@ public class SemanticDocument {
     }
 
     public func CompletionNames(at: Int64, member: Bool): Array<(String, String)> {
+        if (let Some((first, _, names)) <- index.recovered.get(snapshot.uri) && first == at &&
+            member == (at > 0 && snapshot.text[at - 1] == 46)) { return names }
         index.completion.names(snapshot.uri, at, member)
     }
 
@@ -583,6 +670,13 @@ public class SemanticDocument {
 
     public func Hover(position: ProtocolPosition): Option<SemanticHover> {
         if (HasErrorAt(position)) { return None }
+        if (let Some(hovers) <- index.macroHovers.get(snapshot.uri)) {
+            for (hover in hovers) {
+                let loc = hover.location
+                if (position.line == loc.start.line && position.character >= loc.start.character &&
+                    position.character < loc.end.character) { return Some(hover) }
+            }
+        }
         for (found in index.annotationHovers) {
             if (found.location.path == snapshot.uri && position.line == found.location.start.line &&
                 position.line == found.location.end.line && position.character >= found.location.start.character &&

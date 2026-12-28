@@ -115,14 +115,26 @@ class Snapshot {
     }
     func roots(kinds: HashSet<Int64>): ArrayList<ApiNode> {
         let out = ArrayList<ApiNode>()
-        for (con in allConstructors()) {
-            let g = constructors[con.id]
-            for (i in g.nodes) {
+        for (group in analysis.sortedGroups()) {
+            let con = ApiNode()
+            con.className = group.name; con.id = snapshotHash(group.name); con.totalSize = total
+            for (i in group.nodes) {
                 let kind = analysis.profile.rootKinds.get(analysis.nodes[i].id) ?? 0
-                if (kinds.contains(kind) || (kind == 3 && kinds.contains(255))) { con.children.add(instance(i)) }
+                if (!kinds.contains(kind) && !(kind == 3 && kinds.contains(255))) { continue }
+                let child = instance(i)
+                con.shallowSize = snapshotBytes(con.shallowSize + child.shallowSize)
+                con.retainedSize = snapshotBytes(con.retainedSize + child.retainedSize)
+                if (con.children.isEmpty() || child.distance < con.distance) { con.distance = child.distance }
+                con.children.add(child)
             }
+            if (con.children.isEmpty()) { continue }
             con.childrenCount = con.children.size
-            if (con.childrenCount > 0) { out.add(con) }
+            if (total > 0) {
+                con.shallowSizePercent = Float64(con.shallowSize)*100.0/Float64(total)
+                con.retainedSizePercent = Float64(con.retainedSize)*100.0/Float64(total)
+            }
+            con.totalInstanceCountPercent = Float64(con.childrenCount)*100.0/Float64(analysis.nodes.size)
+            out.add(con)
         }
         return out
     }
@@ -134,7 +146,7 @@ class Snapshot {
         let paths = ArrayList<ArrayList<Int64>>()
         while (!todo.isEmpty()) {
             let path = todo.remove(at: todo.size-1); let i = path[path.size-1]
-            if (analysis.nodes[i].root) { paths.add(path) }
+            if (analysis.nodes[i].root || analysis.nodes[i].category == 4) { paths.add(path) }
             for (parent in analysis.nodes[i].parents where !path.contains(parent)) {
                 let next = ArrayList<Int64>(); for (j in path) { next.add(j) }; next.add(parent); todo.add(next)
             }
@@ -170,16 +182,21 @@ class SnapshotStore {
         let ids = HashSet<UInt64>(); for ((id, _) in base.constructors) { ids.add(id) }; for ((id, _) in target.constructors) { ids.add(id) }
         for (id in ids) {
             let b = base.constructors.get(id); let t = target.constructors.get(id)
-            if (b.isSome() && t.isSome()) {
-                let bg = b.getOrThrow(); let tg = t.getOrThrow()
-                var same = bg.nodes.size == tg.nodes.size && snapshotBytes(bg.shallow) == snapshotBytes(tg.shallow) && snapshotBytes(bg.retained) == snapshotBytes(tg.retained)
-                let bIds = HashSet<UInt64>(); for (i in bg.nodes) { bIds.add(base.analysis.nodes[i].id) }
-                for (i in tg.nodes where !bIds.contains(target.analysis.nodes[i].id)) { same = false }
-                if (same) { continue }
-            }
             let node = if (b.isSome()) { base.constructor(id, 0, 0) } else { target.constructor(id, 0, 0) }
-            node.addedCount = b?.nodes.size ?? 0; node.removedCount = t?.nodes.size ?? 0
-            node.addedSize = snapshotBytes(b?.shallow ?? 0); node.removedSize = snapshotBytes(t?.shallow ?? 0)
+            func countChanges(source: Snapshot, group: Option<ObjectGroup>, other: Snapshot, added: Bool): Unit {
+                let instances = group ?? return ()
+                for (i in instances.nodes) {
+                    let obj = source.analysis.nodes[i]
+                    if (let Some(j) <- other.analysis.index.get(obj.id) && other.analysis.nodes[j].name == obj.name) { continue }
+                    if (added) { node.addedCount++; node.addedSize = snapshotBytes(node.addedSize + obj.shallow) }
+                    else { node.removedCount++; node.removedSize = snapshotBytes(node.removedSize + obj.shallow) }
+                }
+            }
+            countChanges(base, b, target, true)
+            countChanges(target, t, base, false)
+            if (node.addedCount == 0 && node.removedCount == 0 &&
+                b?.shallow == t?.shallow && b?.retained == t?.retained) { continue }
+            node.childrenCount = node.addedCount + node.removedCount
             node.baseTotalSize = base.total; node.targetTotalSize = target.total; out.add(node)
         }
         comparisons[key] = out; return out
@@ -219,13 +236,29 @@ class SnapshotStore {
         let out = ArrayList<ApiNode>(); let base = snapshots.get(baseId) ?? return out; let target = snapshots.get(targetId) ?? return out
         let bRoots = HashMap<UInt64, ApiNode>(); let tRoots = HashMap<UInt64, ApiNode>()
         for (n in base.roots(kinds)) { bRoots[n.id] = n }; for (n in target.roots(kinds)) { tRoots[n.id] = n }
-        for (diff in compare(baseId,targetId)) {
-            let b = bRoots.get(diff.id); let t = tRoots.get(diff.id)
-            if (b.isNone() && t.isNone()) { continue }
-            let result = constructorDiff(baseId,targetId,diff.id,0,0)
-            if (let Some(n) <- b) { for (child in n.children) { result.children.add(child) } }
-            if (let Some(n) <- t) { for (child in n.children) { result.children.add(child) } }
-            result.childrenCount = diff.childrenCount+result.children.size; out.add(result)
+        let ids = HashSet<UInt64>()
+        for ((id, _) in bRoots) { ids.add(id) }
+        for ((id, _) in tRoots) { ids.add(id) }
+        for (id in ids) {
+            let before = bRoots.get(id) ?? ApiNode()
+            let after = tRoots.get(id) ?? ApiNode()
+            let result = if (bRoots.contains(id)) { before } else { after }
+            let oldIds = HashSet<UInt64>()
+            let newIds = HashSet<UInt64>()
+            for (n in before.children) { oldIds.add(n.id) }
+            for (n in after.children) { newIds.add(n.id) }
+            for (n in before.children where !newIds.contains(n.id)) {
+                result.addedCount++; result.addedSize = snapshotBytes(result.addedSize + n.shallowSize)
+            }
+            for (n in after.children where !oldIds.contains(n.id)) {
+                result.removedCount++; result.removedSize = snapshotBytes(result.removedSize + n.shallowSize)
+            }
+            if (result.addedCount == 0 && result.removedCount == 0 && before.shallowSize == after.shallowSize &&
+                before.retainedSize == after.retainedSize && before.distance == after.distance) { continue }
+            result.baseTotalSize = base.total; result.targetTotalSize = target.total
+            if (bRoots.contains(id)) { for (n in after.children) { result.children.add(n) } }
+            result.childrenCount = result.children.size
+            out.add(result)
         }; out
     }
     func matches(name: String, keyword: String, ignoreCase: Bool): Bool {

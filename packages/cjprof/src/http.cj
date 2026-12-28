@@ -124,12 +124,21 @@ class HttpView {
         }
         for (node in types where node.retained >= threshold()) { visibleTypes.add(node.id) }
         let cuts = HashMap<Int64, TypeNode>()
-        for (node in types where !visibleTypes.contains(node.id)) {
-            if (node.parent != 0 && !visibleTypes.contains(node.parent)) { continue }
-            let cut = cuts.get(node.parent) ?? TypeNode(types.size+cuts.size+1, node.parent, "...", node.parentName)
-            cut.cutoff = true; cut.shallow += node.shallow; cut.retained += node.retained
+        // Breadth-first construction assigns each parent an ID before its children.
+        let owner = Array<Int64>(types.size+1, repeat: 0)
+        for (node in types) {
+            if (visibleTypes.contains(node.id)) { owner[node.id] = node.id; continue }
+            let parent = owner[node.parent]
+            owner[node.id] = parent
+            let cut = cuts.get(parent) ?? TypeNode(types.size+cuts.size+1, parent, "...",
+                if (parent == 0) { "" } else { types[parent-1].name })
+            cut.cutoff = true
+            cut.depth = if (parent == 0) { 0 } else { types[parent-1].depth+1 }
+            cut.shallow += node.shallow
+            // A hidden ancestor already retains its entire subtree.
+            if (node.parent == parent) { cut.retained += node.retained }
             for (i in node.objects) { cut.objects.add(i) }
-            cuts[node.parent] = cut; cutoffCount += node.objects.size
+            cuts[parent] = cut; cutoffCount += node.objects.size
         }
         for ((_, cut) in cuts) { types.add(cut); visibleTypes.add(cut.id) }
         for (node in types where visibleTypes.contains(node.id) && node.parent > 0) { types[node.parent-1].children.add(node.id) }

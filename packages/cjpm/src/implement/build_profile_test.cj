@@ -109,7 +109,7 @@ func unsupportedTargetsUseRegularCompilationEvenWithOptIn(): Unit {
         let config = BuildConfig()
         config.isCrossCompile = true
         let toml = buildProfileToml("[profile.build]\ncompile-pipeline-parallel = true\n")
-        for (target in [WASM_WASI_TARGET, WASM_JS_TARGET, "aarch64-apple-ios17.0",
+        for (target in [WASM_WASI_TARGET, WASM_JS_TARGET, WASM_WASIP2_TARGET, WASM_WASIP3_TARGET, "aarch64-apple-ios17.0",
             "aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-apple-macos14.0",
             "aarch64-linux-ohos", "aarch64-linux-android29"]) {
             crossCompileTarget = target
@@ -146,5 +146,18 @@ func retiredHeuristicOptionDoesNotOverrideCjcJobs(): Unit {
             case Specific(value) => value
         }
         @Assert(jobs, expected)
+    }
+}
+
+@Test
+func asNeededWrapsOnlyNonEmptyOhosPackageOptions(): Unit {
+    let args = ArrayList<String>(["-L", "libs", "-ldep"])
+    for (target in ["aarch64-linux-ohos", "x86_64-linux-ohos"]) {
+        @Assert(wrapLinkAsNeeded(args, target).toArray(),
+            ["--link-options=--as-needed", "-L", "libs", "-ldep", "--link-options=--no-as-needed"])
+        @Assert(wrapLinkAsNeeded(ArrayList<String>(), target).isEmpty())
+    }
+    for (target in ["x86_64-unknown-linux-gnu", "wasm32-js", "broken-ohos"]) {
+        @Assert(wrapLinkAsNeeded(args, target).toArray(), args.toArray())
     }
 }

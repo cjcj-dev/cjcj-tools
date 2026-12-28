@@ -84,7 +84,7 @@ class Profile {
     let objects = HashMap<UInt64, HeapObject>()
     let roots = HashSet<UInt64>()
     let rootKinds = HashMap<UInt64, Int64>()
-    let locals = HashMap<UInt64, (UInt64, UInt64)>()
+    let locals = ArrayList<(UInt64, (UInt64, UInt64))>()
     let frames = HashMap<UInt64, StackFrame>()
     let traces = HashMap<UInt64, StackTrace>()
     let threads = HashMap<UInt64, HeapThread>()
@@ -175,7 +175,7 @@ class Profile {
             let tag = Int64(c.number(1))
             if (tag == 1 || tag == 2 || tag == 255) {
                 let id = c.number(idSize); roots.add(id); rootKinds[id] = if (tag == 255) { 3 } else { tag }
-                if (tag == 2) { let thread = c.number(4); let frame = c.number(4); locals[id] = (thread, frame) }
+                if (tag == 2) { let thread = c.number(4); let frame = c.number(4); locals.add((id, (thread, frame))) }
                 continue
             }
             if (tag == 32) {

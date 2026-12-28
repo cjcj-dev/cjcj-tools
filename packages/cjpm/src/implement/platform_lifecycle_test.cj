@@ -180,3 +180,42 @@ func registryDownloadsReportSuccessAfterJoin(): Unit {
     let two = spawn { => true }
     @Assert(waitForRegistryDownloads(ArrayList<Future<Bool>>([one, two])), true)
 }
+
+@Test
+func gitCacheRequiresMatchingOriginAndHead(): Unit {
+    let scratch = Directory.createTemp(getTempDirectory())
+    try {
+        let url = "local repo"
+        let expected = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        let path = scratch.join("repo").join(expected)
+        let metadata = path.join(".git")
+        for (mismatch in ["head", "origin"]) {
+            Directory.create(metadata.join("objects"), recursive: true)
+            Directory.create(metadata.join("refs"))
+            File.writeTo(metadata.join("HEAD"), (expected + "\n").toArray())
+            File.writeTo(metadata.join("config"), "[remote \"origin\"]\nurl = local repo\n".toArray())
+            let git = GitCli()
+            @Assert(git.clearMismatchedCheckout(path, url, expected.toAsciiUpper()))
+            @Assert(exists(path))
+            let origin = if (mismatch == "origin") { "another repo" } else { url }
+            let head = if (mismatch == "head") { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } else { expected }
+            @Assert(git.clearMismatchedCheckout(path, origin, head))
+            @Assert(!exists(path))
+        }
+    } finally { remove(scratch, recursive: true) }
+}
+
+@Test
+func preserveConcurrentGitInstallations(): Unit {
+    let scratch = Directory.createTemp(getTempDirectory())
+    try {
+        let temp = scratch.join(".git-install-temp")
+        let other = temp.join("other")
+        Directory.create(other, recursive: true)
+        clearGitInstallTemp(temp)
+        @Assert(exists(other))
+        remove(other)
+        clearGitInstallTemp(temp)
+        @Assert(!exists(temp))
+    } finally { remove(scratch, recursive: true) }
+}

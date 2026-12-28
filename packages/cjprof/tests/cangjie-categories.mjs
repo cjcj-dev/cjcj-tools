@@ -24,7 +24,7 @@ async function request(port,name,route){let text='';await new Promise((resolve,r
 for(const arm of ['cold','cache','changed','legacy']){
  const reserved=net.createServer();await new Promise(r=>reserved.listen(0,'127.0.0.1',r));const port=reserved.address().port;await new Promise(r=>reserved.close(r));
  if(arm==='changed'){const replacement=Buffer.from(data);replacement[33]^=1;fs.writeFileSync(input,replacement);}
- if(arm==='legacy'){const old=fs.readFileSync(input+'.cjprof.db');old.writeUInt32LE(2,8);fs.writeFileSync(input+'.cjprof.db',old);}
+ if(arm==='legacy'){const old=fs.readFileSync(input+'.cjprof.db');old.writeUInt32LE(3,8);fs.writeFileSync(input+'.cjprof.db',old);}
  const args=[prefix+'/bin/cjprof','heap','-i',input,'--dump-report='+port],child=spawn(args[0],args.slice(1),{env,stdio:['ignore','pipe','pipe']});let output='';child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);const done=new Promise(r=>child.on('close',(rc,signal)=>{commands.push({name:arm,argv:args,pid:child.pid,rc,signal});r();}));
  try{
   const end=Date.now()+8000;while(!output.includes('Access URL:')&&child.exitCode===null&&Date.now()<end)await delay(25);if(!output.includes('Access URL:'))throw Error('server did not reach consumer: '+output);

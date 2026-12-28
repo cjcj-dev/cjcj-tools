@@ -45,7 +45,7 @@ public func execWithOutputPreservesScriptEnvironmentAndWorkingDirectory(): Unit 
         PUBLICATION_PIPE_PROGRAM
     let (success, outInfo, errInfo) = execWithOutput("python3",
         ArrayList<String>(["-c", program, PUBLICATION_PIPE_BYTES.toString(), "0"]),
-        envBuilder: env, workingDirectory: Path("test/fixtures"), spawnForScript: true)
+        envBuilder: env, workingDirectory: Path("test/fixtures"))
     assertPublicationPipeResult(success, outInfo, errInfo, true)
 }
 
@@ -64,4 +64,26 @@ public func execWithOutputReportsLaunchFailure(): Unit {
     @Assert(!success)
     @Assert(outInfo, "")
     @Assert(errInfo, "")
+}
+
+@Test
+func gitSourcesKeepLocalSpacesOnly(): Unit {
+    for (url in ["", "-bad", "http://host/a b", "repo\nname", "repo\tname", "unknown:repo"]) {
+        @Assert(!checkGitSource(url))
+    }
+    for (url in ["../git repo", "/tmp/git repo", "C:\\git repo", "git@host:repo.git"]) {
+        @Assert(checkGitSource(url))
+    }
+}
+
+@When[os != "Windows"]
+@Test
+func filterOnlyAssembledLibraryPaths(): Unit {
+    let builder = EnvironmentBuilder()
+    let inherited = [(LD_PATH, ":a::b:")]
+    @Assert(builder.finish(inherited)[LD_PATH], ":a::b:")
+    builder.prepend(LD_PATH, "c")
+    @Assert(builder.finish(inherited)[LD_PATH], "c:a:b")
+    builder.replace(LD_PATH, "::")
+    @Assert(!builder.finish(inherited).contains(LD_PATH))
 }

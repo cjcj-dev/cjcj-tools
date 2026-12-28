@@ -58,7 +58,7 @@ async function change(c,p,text,version){c.send(note('textDocument/didChange',{te
 let serial=0;
 async function query(c,p,text,needle,method='hover',n=0){const id='q'+(++serial);c.send(request(id,'textDocument/'+method,{textDocument:{uri:uri(p)},position:position(text,needle,n)}));const r=await c.take(x=>x.id===id);assert.equal(r.error,undefined);return r.result;}
 async function hover(c,p,text,needle,name,type,n=0){const r=await query(c,p,text,needle,'hover',n);assert(r,'HOVER_RESOLVED_TYPE_TARGET '+needle);assert.equal(r.contents.kind,'plaintext');assert.equal(r.contents.value,name+': '+type,'HOVER_RESOLVED_TYPE_TARGET '+needle);const start=position(text,needle,n);assert.deepEqual(r.range,{start,end:{line:start.line,character:start.character+name.length}},'HOVER_REQUEST_UTF16_RANGE');return r;}
-if(mode!=='project')await client(mode==='control'?'definition-control':'resolved-hover',async c=>{
+if(mode!=='project'&&mode!=='macro')await client(mode==='control'?'definition-control':'resolved-hover',async c=>{
  const p=path.join(directory,'use.cj');fs.writeFileSync(p,source);await init(c);assert.deepEqual(await open(c,p,source),[],'VALID_HOVER_SOURCE');
  if(mode==='control'){const result=await query(c,p,source,'pick(explicit)','definition');assert.equal(result.uri,uri(p));assert.equal(result.range.start.line,2);await finish(c);return;}
  await hover(c,p,source,'explicit:','explicit','Int64');
@@ -98,4 +98,28 @@ if(mode==='all'||mode==='project')await client('project-hover',async c=>{
  c.drain();c.send(note('workspace/didChangeConfiguration',{settings:{compilationDatabase:db}}));await c.take(x=>x.method==='textDocument/publishDiagnostics'&&x.params.uri===uri(app)&&x.params.diagnostics.length===0);await hover(c,app,a,'forwarded()','forwarded','() -> Int64');
  await finish(c);
 },0);
+if (mode === 'macro') {
+ const header = 'package hover_fixture\nimport std.unittest.testmacro.Expect\nimport std.unittest.expectEqual\n'+
+   'func run(){\nlet a = "abc"\nlet b = "b"\n';
+ for (const [label, call, needle, name, type] of [
+   ['receiver','a.contains(b)','a.contains','a','Struct-String'],
+   ['method','a.contains(b)','contains','contains','(Struct-String) -> Bool'],
+   ['argument','a.contains(b)','b))','b','Struct-String'],
+   ['repeated','a, a','a)','a','Struct-String'],
+   ['unicode','/*😀*/ a, b','a, b','a','Struct-String'],
+   ['comma','a, b',', b'],
+   ['dot','a.contains(b)','.contains'],
+   ['close','a.contains(b)','))'],
+ ]) await client('macro-'+label,async c=>{
+   await init(c);
+   const p = path.join(directory,'macro.cj');
+   const source = header+'@Expect('+call+')\n}\n';
+   assert.deepEqual((await open(c,p,source)).filter(d=>d.severity===1),[]);
+   if (name) await hover(c,p,source,needle,name,type);
+   else assert.equal(await query(c,p,source,needle),null);
+   await change(c,p,header+'// removed\n}\n',2);
+   assert.equal(await query(c,p,source,needle),null);
+   await finish(c);
+ },0);
+}
 console.log('HOVER_STDIO_PASS mode='+mode);

@@ -71,15 +71,22 @@ class ProfileCache {
             dom.number(children, 8); dom.number(UInt64(kids.size), 4)
             for (j in kids) { sections[6].number(a.nodes[j].id, 8); children++ }
         }
+        // Reachability uses unique IDs. The root section retains every frame binding.
+        var rootRecords: UInt64 = 0
+        for ((id, local) in a.profile.locals) {
+            sections[4].number(2, 1); sections[4].number(id, 8)
+            sections[4].number(local[0], 4); sections[4].number(local[1], 4)
+            rootRecords++
+        }
         for (id in a.profile.roots) {
-            let local = a.profile.locals.get(id)
             let kind = a.profile.rootKinds.get(id) ?? 1
+            if (kind == 2) { continue }
             sections[4].number(UInt64(if(kind==3){255}else{kind}), 1); sections[4].number(id, 8)
-            sections[4].number(local?[0] ?? 0, 4); sections[4].number(local?[1] ?? 0, 4)
+            sections[4].number(0, 8); rootRecords++
         }
         sections[7].raw(strings.bytes.toArray())
-        let counts: Array<UInt64> = [48, 0, UInt64(a.nodes.size), refs, UInt64(a.profile.roots.size), domCount, children, UInt64(strings.bytes.size)]
-        let out = BinaryWriter(); out.raw("cjprofdb".toArray()); out.number(3, 4); out.number(144, 4)
+        let counts: Array<UInt64> = [48, 0, UInt64(a.nodes.size), refs, rootRecords, domCount, children, UInt64(strings.bytes.size)]
+        let out = BinaryWriter(); out.raw("cjprofdb".toArray()); out.number(4, 4); out.number(144, 4)
         var offset: UInt64 = 144
         for (i in 0..8) { out.number(offset, 8); out.number(counts[i], 8); offset += UInt64(sections[i].bytes.size) }
         for (section in sections) { out.raw(section.bytes.toArray()) }
@@ -95,7 +102,7 @@ class ProfileCache {
     }
     static func load(input: String): Analysis {
         let bytes = File.readFrom(input+".cjprof.db"); let c = Cursor(bytes)
-        if (String.fromUtf8(c.take(8)) != "cjprofdb" || c.little(4) != 3 || c.little(4) != 144) { throw IllegalArgumentException("invalid cache header") }
+        if (String.fromUtf8(c.take(8)) != "cjprofdb" || c.little(4) != 4 || c.little(4) != 144) { throw IllegalArgumentException("invalid cache header") }
         if (bytes.size < 160) { throw IllegalArgumentException("missing cache fingerprint") }
         c.pos = bytes.size - 16
         let length = c.little(8); let hash = c.little(8)
@@ -145,7 +152,7 @@ class ProfileCache {
         c.pos = offsets[4]
         for (_ in 0..counts[4]) {
             let rootKind = c.little(1); let id = c.little(8); let thread = c.little(4); let frame = c.little(4)
-            p.roots.add(id); p.rootKinds[id] = if(rootKind==255){3}else{Int64(rootKind)}; if (rootKind == 2) { p.locals[id] = (thread, frame) }
+            p.roots.add(id); p.rootKinds[id] = if(rootKind==255){3}else{Int64(rootKind)}; if (rootKind == 2) { p.locals.add((id, (thread, frame))) }
         }
         c.pos = offsets[5]
         for (_ in 0..counts[5]) {

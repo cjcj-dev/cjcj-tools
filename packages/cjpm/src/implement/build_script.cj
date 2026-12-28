@@ -156,7 +156,7 @@ func runScriptExe(scriptConfig: ScriptConfig, commandArg: String): Bool {
         RUN_SCRIPT_CMD_MAP.add(scriptConfig.moduleName, (cmd, exePath, envBuilder))
     }
     let (flag, outInfo, errInfo) = execWithOutput(exePath, ArrayList<String>([commandArg]), envBuilder: envBuilder,
-        workingDirectory: Path(scriptConfig.modulePath), spawnForScript: true)
+        workingDirectory: Path(scriptConfig.modulePath))
     let output: String = errInfo + outInfo
     try {
         File.appendTo(scriptConfig.scriptLog, output.toArray())
@@ -502,7 +502,7 @@ func makeScriptExe(scriptConfig: ScriptConfig, buildConfig: BuildConfig): Bool {
     let (envBuilder, args) = getCompileArgs(scriptConfig, buildConfig) ?? return false
     let (compilerTool, compilerArgs) = cjcCompileCommand(args)
     let (flag, outInfo, errInfo) = execWithOutput(compilerTool, compilerArgs,
-        envBuilder: envBuilder, spawnForScript: true)
+        envBuilder: envBuilder)
 
     if (!outInfo.isEmpty()) {
         println(outInfo)

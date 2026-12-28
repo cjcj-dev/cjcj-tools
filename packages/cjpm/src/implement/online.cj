@@ -66,12 +66,34 @@ func checkGitWorkspace(url: String, dependencyPath: String, targetCommit: String
             }
         }
         deleteDirectory(dependencyPath)
-        if (dependencyPath.contains(".git-install-temp")) {
-            deleteDirectory(getGitStoragePath().join("git").join(".git-install-temp").toString())
-        }
+        clearGitInstallTemp(Path(dependencyPath).parent)
         return (workspaceGitPath, targetCommit, true)
     }
     return (dependencyPath, targetCommit, false)
+}
+
+// Other installations may still be using this directory. Only remove it when empty.
+func clearGitInstallTemp(dir: Path): Unit {
+    if (dir.fileName == ".git-install-temp") {
+        try {
+            remove(dir, recursive: false)
+        } catch (_: FSException) {
+            // A non-empty temporary directory must be preserved.
+        }
+    }
+}
+
+func gitInstallPath(url: String, commit: String): ?String {
+    let parts = url.replace("\\", "/").split("/", removeEmpty: true)
+    let last = if (parts.isEmpty()) { "" } else { parts[parts.size - 1] }
+    // The scp-style Git address may have no slash between the host and repository.
+    let file = if (last.startsWith("git@") && last.contains(":")) { last.split(":")[1] } else { last }
+    let name = file.split(".")[0]
+    if (name.isEmpty() || name.trimAscii() != name || name.contains(":")) {
+        eprintln(tr("Error: invalid repository name for Git installation", "错误：Git 安装的仓库名无效"))
+        return None
+    }
+    return prepareGitCachePath(getGitStoragePath(), name, commit, url)
 }
 
 func setGitRoot(installConfig: InstallConfig): Bool {
@@ -96,9 +118,7 @@ func setGitRoot(installConfig: InstallConfig): Bool {
             installConfig.globalConfig.targetDir = getPath(installConfig.globalConfig.rootPath, TARGET)
             return true
         }
-        let nameSplit = installConfig.gitConfig.url.split("/")
-        let name: String = nameSplit[nameSplit.size - 1].split(".")[0]
-        let newPath: String = path.replace(".git-install-temp", name)
+        let newPath = gitInstallPath(installConfig.gitConfig.url, Path(path).fileName) ?? return false
         if (!deleteDirectory(newPath) || !createDirectory(newPath)) {
             return false
         }
@@ -109,9 +129,7 @@ func setGitRoot(installConfig: InstallConfig): Bool {
             eprintln(tr("Error: failed to move ${path}", "错误：移动 ${path} 失败"))
             return false
         }
-        if (!deleteDirectory(getGitStoragePath().join("git").join(".git-install-temp").toString())) {
-            return false
-        }
+        clearGitInstallTemp(Path(path).parent)
         installConfig.globalConfig.rootPath = getCanonicalPath(newPath)
         if (!fileExists(getPath(installConfig.globalConfig.rootPath, CONFIG_FILE_NAME))) {
             eprintln(tr("Error: there is no valid cjpm config in --git ${installConfig.gitConfig.url}",

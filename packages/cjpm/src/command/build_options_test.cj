@@ -87,3 +87,12 @@ func repeatedPluginFlagsPreserveValues(): Unit {
     @Assert(handlePluginFlags(values, config))
     @Assert(config.cliPluginFlags.toArray(), ["--plugin-option", "one:key=a b", "--plugin-option", "two:key=1=2"])
 }
+
+@Test
+func installAndUninstallRejectInvalidBinaryNames(): Unit {
+    for (name in ["", ".", "..", "a/b", "a\\b", "a:b", "a：b", "a b", "a\u{00A0}b", "程序"]) {
+        @Assert(!isInstallBinaryName(name))
+        @Assert(!UninstallCommand(["uninstall"]).handleUnparseArgs([name]))
+    }
+    @Assert(isInstallBinaryName("my-tool.1"))
+}

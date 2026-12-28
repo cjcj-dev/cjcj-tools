@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+
+const [binary, work] = process.argv.slice(2);
+fs.mkdirSync(work, {recursive:true});
+const root = fs.mkdtempSync(path.join(work, 'upstream-'));
+const file = name => path.join(root, name);
+const read = name => fs.readFileSync(file(name), 'utf8');
+const write = (name, value) => fs.writeFileSync(file(name), value);
+let checks = 0;
+function run(status, ...args) {
+    const p = spawnSync(binary, args, {cwd:root, encoding:'utf8', timeout:15000});
+    assert.equal(p.status, status, [args, p.stdout, p.stderr, p.error].join('\n'));
+    checks++;
+}
+write('width.toml', 'linelimitLength = 48\n');
+function layout(input, verify) {
+    write('input.cj', input);
+    run(0, '-f', 'input.cj', '-c', 'width.toml');
+    const output = read('input.cj');
+    verify(output);
+    run(0, '-f', 'input.cj', '-c', 'width.toml');
+    assert.equal(read('input.cj'), output);
+}
+for (const order of [['set(v){println(v)}','get(){return 1}'], ['get(){return 1}','set(v){println(v)}']]) {
+    layout('class A{mut prop value:Int64{\n// first\n'+order[0]+'\n// second\n'+order[1]+'\n}}', text => {
+        for (const [i, comment] of ['first','second'].entries()) {
+            assert(text.includes('// '+comment+'\n        '+order[i].split('{')[0]+' {'), text);
+        }
+    });
+}
+layout('@When[os == "Linux"] let value=1234567890\n@When[os == "Linux"] let (first,second)=(1,2)', text => {
+    assert.match(text, /\]\nlet value = 1234567890\n/);
+    assert.match(text, /\]\nlet\s*\(first, second\) = \(1, 2\)/);
+});
+layout('main(){println("${let x=1;x+1} ${if(true){let y=3;y}else{2}}")}', text => {
+    assert(text.includes('"${let x = 1; x + 1} ${if (true) { let y = 3; y } else { 2 }}"'), text);
+});
+layout('import std.collection.{ArrayList,HashMap,HashSet,LinkedList}\nfunc use(firstArgument:Int64,secondArgument:Int64){show(firstArgument,secondArgument,firstArgument);empty()}', text => {
+    assert.match(text, /use\(firstArgument: Int64,\n +secondArgument/);
+    assert.match(text, /show\(firstArgument, secondArgument,\n +firstArgument/);
+    assert.match(text, /HashMap,\n +HashSet/);
+    assert.match(text, /empty\(\)/);
+    assert.doesNotMatch(text, /[({]\n\s*\n/);
+});
+
+const raw = 'main(){println(1)}';
+write('in.cj', raw);
+run(0, '-o', 'out.cj.backup', '-f', 'in.cj');
+assert.match(read('out.cj.backup.cj'), /main\(\) \{/);
+run(1, '-f', 'in.cj', '-o', 'missing/out');
+run(1, '-f', 'in.cj', '-o', './in');
+fs.linkSync(file('in.cj'), file('alias.cj'));
+run(1, '-f', 'in.cj', '-o', 'alias');
+assert.equal(read('in.cj'), raw);
+fs.mkdirSync(file('tree/sub'), {recursive:true});
+write('tree/sub/input.cj', raw);
+if (process.platform !== 'win32') {
+    fs.symlinkSync(file('in.cj'), file('tree/link.cj'));
+    fs.symlinkSync(file('tree'), file('tree/sub/cycle'));
+    assert.equal(spawnSync('mkfifo', [file('tree/pipe.cj')]).status, 0);
+    fs.symlinkSync(file('tree'), file('alias-dir'));
+    run(1, '-d', 'alias-dir');
+    run(1, '-d', 'tree', '-o', 'alias-dir/out');
+}
+run(0, '-d', 'tree', '-o', 'out');
+assert.deepEqual(fs.readdirSync(file('out')), ['sub']);
+assert.match(read('out/sub/input.cj'), /main\(\) \{/);
+fs.unlinkSync(file('out/sub/input.cj'));
+fs.linkSync(file('in.cj'), file('out/sub/input.cj'));
+run(1, '-d', 'tree', '-o', 'out');
+if (process.platform !== 'win32') {
+    fs.unlinkSync(file('out/sub/input.cj'));
+    fs.symlinkSync(file('in.cj'), file('out/sub/input.cj'));
+    run(1, '-d', 'tree', '-o', 'out');
+}
+fs.linkSync(file('in.cj'), file('tree/shared.cj'));
+run(1, '-d', 'tree');
+assert.equal(read('in.cj'), raw);
+fs.unlinkSync(file('tree/shared.cj'));
+write('tree/early.cj', raw);
+fs.mkdirSync(file('tree/'+'d/'.repeat(129)), {recursive:true});
+run(1, '-d', 'tree');
+assert.equal(read('tree/early.cj'), raw);
+console.log('Upstream formatter checks passed', checks);

@@ -8,6 +8,7 @@ package cjpm.command
 
 import std.collection.*
 import std.fs.*
+import std.regex.*
 import cjpm.implement.*
 import cjpm.util.tr
 import cjpm.config.*
@@ -78,6 +79,16 @@ let INSTALL_TYPE_CONFLICT_ZH = "错误：cjpm install 只能在名称-版本（�
 let INSTALL_SHORT_OPTION: String = "Vm:gj:"
 let INSTALL_LONG_OPTION: Array<String> = ["verbose", "member=", "path=", "root=", "git=", "branch=", "tag=",
     "commit=", "jobs=", "target-dir=", "skip-build", "list", "name=", "skip-script"]
+
+// UTF mode makes the Unicode space and Han properties apply to code points.
+let INVALID_BINARY_NAME_CHAR = Regex("(*UTF)[/\\\\:：\\p{Zs}\\p{Han}]")
+
+func isInstallBinaryName(name: String): Bool {
+    if (name.isEmpty() || name == "." || name == ".." || INVALID_BINARY_NAME_CHAR.find(name).isSome()) {
+        return false
+    }
+    return PATH_SPLIT_CHAR != "\\" || !name.endsWith(".")
+}
 
 class InstallCommand <: Handle {
     public var installConfig: InstallConfig = InstallConfig()
@@ -159,7 +170,11 @@ class InstallCommand <: Handle {
     func handleArgs(argMap: HashMap<String, String>): Bool {
         let (path, pathFlag) = getArgValue(argMap, "--path")
         let (_, jobsFlag) = getArgValue(argMap, "-j", "--jobs")
-        let (name, _) = getArgValue(argMap, "--name")
+        let (name, nameFlag) = getArgValue(argMap, "--name")
+        if (nameFlag && !isInstallBinaryName(name)) {
+            eprintln(tr("Error: the '--name' option expects a valid binary name", "错误：选项 '--name' 需要有效的二进制文件名"))
+            return false
+        }
         let (git, gitFlag) = getArgValue(argMap, "--git")
         let (branch, branchFlag) = getArgValue(argMap, "--branch")
         let (tag, tagFlag) = getArgValue(argMap, "--tag")

@@ -69,7 +69,7 @@ class Analysis {
                 obj.shallow = 16 + align8((UInt64(1) << UInt64(k))*obj.count)
             } else {
                 let cls = profile.classes.get(obj.cls) ?? throw IllegalArgumentException("missing class ${obj.cls}")
-                obj.name = profile.text(cls.name).replace(":", "::")
+                obj.name = profile.text(cls.name).replace("::", ":").replace(":", "::")
                 obj.shallow = if (obj.kind == 0) { align8(cls.size) } else {
                     16 + if (cls.size == 0) { 8*obj.count } else { align8(cls.size*(if (obj.kind == 2) { obj.components } else { obj.count })) }
                 }
@@ -87,7 +87,7 @@ class Analysis {
     }
     func calculateDistances(): Unit {
         let queue = ArrayList<Int64>()
-        for (i in 0..nodes.size where nodes[i].root) { nodes[i].distance = 1; queue.add(i) }
+        for (i in 0..nodes.size where nodes[i].root || nodes[i].category == 4) { nodes[i].distance = 1; queue.add(i) }
         var head: Int64 = 0
         while (head < queue.size) {
             let i = queue[head]; head++
