@@ -4,6 +4,14 @@ import cjcj::chir.*
 import std.collection.*
 import std.sort.sort
 
+func flowSyncMutexType(types: ChirTypeReader, ty: ChirTypeId): Bool {
+    let id = flowTypeDef(types, ty)
+    if (id == ARENA_INVALID_ID) { return false }
+    let definition = types.ReadDefinition(id)
+    return flowString(types, definition.packageName) == "std.sync" &&
+        ["Mutex", "ReentrantMutex"].contains(flowString(types, definition.sourceName))
+}
+
 class SharedLocation {
     let name: String
     let key: String
@@ -156,7 +164,7 @@ class SpawnMutexCheck {
                 let intermediate = result != ARENA_INVALID_ID && body.ReadValue(result).userLen == 1 &&
                     flowKind(body, body.User(result, 0)) == ExprKind.GET_ELEMENT_REF
                 if (!intermediate && !flowAttr(body.ValueAttributes(value), Attribute.READONLY) &&
-                    flowTypeName(types, flowType(body, value)) != "ReentrantMutex") {
+                    !flowSyncMutexType(types, flowType(body, value))) {
                     let address = addresses.resolve(body, value, [])
                     if (!unknownLock && address.root.value != ARENA_INVALID_ID && shared(body, block, address)) { access(describe(address), flowLocation(body, expr), mutex, false) }
                 }

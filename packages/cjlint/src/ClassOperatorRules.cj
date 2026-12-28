@@ -24,10 +24,10 @@ func accessSignature(function: FuncDecl): String {
 }
 
 func exposesParentCall(function: FuncDecl, inherited: HashMap<String, Int64>,
-    parentName: String, childName: String, access: Int64): Bool {
+    parent: ClassDecl, child: ClassDecl, access: Int64): Bool {
+    var exposes = false
     if (let Some(body) <- function.funcBody) {
         if (let Some(block) <- body.body) {
-            let exposed = [false]
             Walker(block, visitPre: { node: Node =>
                 if (let Some(call) <- (node as CallExpr)) {
                     if (let Some(base) <- call.baseFunc) {
@@ -36,9 +36,9 @@ func exposesParentCall(function: FuncDecl, inherited: HashMap<String, Int64>,
                                 if (let Some(called) <- (target as FuncDecl)) {
                                     if (let Some(owner) <- called.outerDecl) {
                                         if ((owner as ClassDecl).isSome() &&
-                                            (owner.identifier == parentName || owner.identifier == childName)) {
+                                            (owner == parent || owner == child)) {
                                             if (let Some(previous) <- inherited.get(accessSignature(called))) {
-                                                if (previous < access) { exposed[0] = true; return VisitAction.STOP_NOW }
+                                                if (previous < access) { exposes = true }
                                             }
                                         }
                                     }
@@ -49,14 +49,13 @@ func exposesParentCall(function: FuncDecl, inherited: HashMap<String, Int64>,
                 }
                 return VisitAction.WALK_CHILDREN
             }).Walk()
-            return exposed[0]
         }
     }
-    return false
+    return exposes
 }
 
 func checkChildAccess(engine: RuleEngine, parent: ClassDecl, inherited: HashMap<String, Int64>,
-    parentName: String, visited: HashSet<Decl>): Unit {
+    ancestor: ClassDecl, visited: HashSet<Decl>): Unit {
     for (declaration in parent.subDecls) {
         if (visited.contains(declaration)) { continue }
         visited.add(declaration)
@@ -72,12 +71,12 @@ func checkChildAccess(engine: RuleEngine, parent: ClassDecl, inherited: HashMap<
                         if (previous < access) {
                             engine.emitIdentifier(function, "G_CLS_01_increase_the_accessibility_of_the_function_01")
                         }
-                    } else if (exposesParentCall(function, inherited, parentName, child.identifier.Val(), access)) {
+                    } else if (exposesParentCall(function, inherited, ancestor, child, access)) {
                         engine.emitIdentifier(function, "G_CLS_01_increase_the_accessibility_of_the_function_02")
                     }
                 }
             }
-            checkChildAccess(engine, child, inherited, parent.identifier.Val(), visited)
+            checkChildAccess(engine, child, inherited, ancestor, visited)
         }
     }
 }
@@ -93,7 +92,7 @@ func checkClassAccess(engine: RuleEngine, parent: ClassDecl): Unit {
             }
         }
     }
-    checkChildAccess(engine, parent, inherited, parent.identifier.Val(), HashSet<Decl>())
+    checkChildAccess(engine, parent, inherited, parent, HashSet<Decl>())
 }
 
 func checkOperatorConvention(engine: RuleEngine, function: FuncDecl): Unit {
