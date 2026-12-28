@@ -39,6 +39,7 @@ class CompletionRequest {
             let command = graph.files.get(path).getOrThrow()
             arguments = command.semanticArguments()
             for (file in command.files) { selected.add(semantics.get(file).getOrThrow().snapshot) }
+            // Configured modules remain authoritative even when source declarations disagree.
             for (entry in graph.commands.values()) {
                 if (!entry.moduleName.isEmpty()) { projectPackages.add(entry.moduleName) }
             }

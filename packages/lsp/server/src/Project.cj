@@ -52,8 +52,9 @@ class ProjectCommand {
     }
     private static func readModuleName(arguments: Array<String>): String {
         let parsed = ArgList()
-        if (!CreateOptionTable().ParseArgs(arguments, parsed)) {
+        if (!CreateOptionTable().ParseArgs(removeLangOptions(arguments)[0], parsed)) {
             for (i in 0..arguments.size) {
+                if (arguments[i] == "--") { break }
                 if (arguments[i] == "--module-name" && i + 1 < arguments.size) { return arguments[i + 1] }
                 if (arguments[i].startsWith("--module-name=")) { return arguments[i][14..] }
             }
