@@ -1,7 +1,8 @@
 package cjlint
 
 import cjcj::chir.*
-import cjcj::ast.{Node, Walker, VisitAction, ASTKind, PropDecl, VarDecl, FuncDecl}
+import cjcj::ast.{Node, Walker, VisitAction, ASTKind, PropDecl, VarDecl, FuncDecl, InlineAsmExpr, GlobalAsmDecl,
+    AsmOperand, AsmOperandKind, ASM_OPT_NOMEM, ASM_OPT_READONLY}
 import cjcj::ast.Attribute as AstAttribute
 import cjcj::basic.Position as FlowPosition
 import cjcj::chir.Position as ChirPosition
@@ -14,6 +15,28 @@ class FlowSourceInfo {
     let globalLocations = HashMap<String, DebugLocation>()
     let memberLocations = HashMap<String, DebugLocation>()
     let funcLocations = HashMap<String, DebugLocation>()
+    let asmWrites = HashSet<String>()
+
+    // A single output store still requires a mutable lvalue. Module assembly
+    // loses its symbol references when lowered to text, so record them here too.
+    func collectAsmWrites(operands: ArrayList<AsmOperand>, mayWriteMemory: Bool): Unit {
+        for (operand in operands) {
+            let expression = if (mayWriteMemory && operand.kind == AsmOperandKind.SYM) {
+                operand.inExpr
+            } else { operand.OutputExpr() }
+            let expr = expression ?? continue
+            let target = expr.GetTarget() ?? continue
+            if (target is VarDecl) {
+                let pos = target.begin
+                asmWrites.add("${pos.fileID}:${pos.line}:${pos.column}")
+            }
+        }
+    }
+    func writtenByAsm(location: DebugLocation): Bool {
+        if (asmWrites.isEmpty()) { return false }
+        let pos = location.GetBeginPos()
+        return asmWrites.contains("${location.GetFileID()}:${pos.line}:${pos.column}")
+    }
     func toLocation(path: String, begin: FlowPosition, end: FlowPosition): DebugLocation {
         DebugLocation(path, UInt32(begin.fileID),
             ChirPosition(UInt32(begin.line), UInt32(begin.column)),
@@ -30,6 +53,11 @@ class FlowSourceInfo {
     }
     func collectDeclarations(root: Node, path: String): Unit {
         Walker(root, visitPre: { node: Node =>
+            if (let Some(asm) <- (node as InlineAsmExpr)) {
+                collectAsmWrites(asm.operands, !asm.HasOption(ASM_OPT_NOMEM | ASM_OPT_READONLY))
+            } else if (let Some(asm) <- (node as GlobalAsmDecl)) {
+                collectAsmWrites(asm.operands, true)
+            }
             if (let Some(variable) <- (node as VarDecl)) {
                 let loc = toLocation(path, variable.begin, variable.end)
                 if (!variable.mangledName.isEmpty()) { globalLocations[variable.mangledName] = loc }
@@ -186,20 +214,12 @@ class ImmutableCheck {
                     write(pkg, body, expr, address)
                 }
             }
-            if (kind == ExprKind.INLINE_ASM) {
-                // The translator emits explicit STORE nodes for non-wildcard
-                // outputs. Treat opaque asm memory effects as writes to its
-                // input addresses so immutable suggestions stay conservative.
-                let flags = body.WordAt(body.Payload(expr), 2)
-                let pure = (flags & INLINE_ASM_FLAG_PURE) != 0u64
-                let nomem = (flags & INLINE_ASM_FLAG_NOMEM) != 0u64
-                if (!pure || !nomem) {
-                    for (operand in 0..body.OperandCount(expr)) {
-                        let value = body.Operand(expr, UInt32(operand))
-                        if (ArenaValueTag(value) == ARENA_GLOBAL) { continue }
-                        let address = addresses.resolve(body, value, [])
-                        if (address.root.value != ARENA_INVALID_ID) { changed.add(FlowAddress(address.root, []).key()) }
-                    }
+            if (flowInlineAsmMayWriteMemory(body, expr)) {
+                for (operand in 0..body.OperandCount(expr)) {
+                    let value = body.Operand(expr, UInt32(operand))
+                    if (ArenaValueTag(value) == ARENA_GLOBAL) { continue }
+                    let address = addresses.resolve(body, value, [])
+                    if (address.root.value != ARENA_INVALID_ID) { changed.add(FlowAddress(address.root, []).key()) }
                 }
             }
             let callee = flowCallee(body, expr)
@@ -257,7 +277,8 @@ class ImmutableCheck {
             if (!flowGeneric(types, types.ReadFunction(body.FunctionId()))) { collectLocals(body) }
         }
         for ((key, (location, name)) in locals) {
-            if ((writes.get(key) ?? 0) <= 1 && !changed.contains(key) && !source.derivedMacro(location)) {
+            if ((writes.get(key) ?? 0) <= 1 && !changed.contains(key) && !source.writtenByAsm(location) &&
+                !source.derivedMacro(location)) {
                 flowEmit(findings, location, "G_VAR_01_prefer_immutable_var", [name])
             }
         }
@@ -289,7 +310,8 @@ class ImmutableCheck {
                 if (loc.IsInvalidPos() || loc.GetAbsPath().isEmpty() ||
                     flowAttr((member.attrBits, member.attrHigh), Attribute.READONLY)) { continue }
                 let index = inherited + UInt64(i)
-                if ((memberWrites.get("${id}/${index}")?.size ?? 0) <= 1 && !source.derivedMacro(loc)) {
+                if ((memberWrites.get("${id}/${index}")?.size ?? 0) <= 1 && !source.writtenByAsm(loc) &&
+                    !source.derivedMacro(loc)) {
                     flowEmit(findings, loc, "G_VAR_01_prefer_immutable_member", [flowString(types, member.name)])
                 }
             }
@@ -320,7 +342,9 @@ class ImmutableCheck {
                     flowAttr((parent.attrBits, parent.attrHigh), Attribute.GENERIC_INSTANTIATED) ||
                     genericChanged.contains(globalKey(types, global, global.owner))) { continue }
             }
-            flowEmit(findings, source.globalLocation(pkg, id), "G_VAR_01_prefer_immutable_var",
+            let location = source.globalLocation(pkg, id)
+            if (source.writtenByAsm(location)) { continue }
+            flowEmit(findings, location, "G_VAR_01_prefer_immutable_var",
                 [flowString(types, global.sourceName)])
         }
     }

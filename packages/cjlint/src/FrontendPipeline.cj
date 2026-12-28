@@ -136,6 +136,9 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
     compiler.isCJLint = true
     compiler.buildTrie = false
     let collected = ArrayList<Finding>()
+    // Conditional compilation can add virtual plugin entry files. Keep them
+    // in the compiler pipeline, but only lint files selected by the caller.
+    let inputs = HashSet<String>(paths)
     var macroOutput = ""
     var frontendSucceeded = true
     try {
@@ -179,6 +182,7 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
             let flowSource = FlowSourceInfo()
             for (pkg in compiler.GetSourcePackages()) {
                 for (file in pkg.files) {
+                    if (!inputs.contains(file.filePath)) { continue }
                     let engine = RuleEngine(selected, collected, file.filePath, compiler.sm, configRoot: options.config, fileID: file.begin.fileID)
                     engine.run(file)
                     if (selected.contains("G.VAR.01")) { flowSource.collect(file, file.filePath) }
@@ -222,6 +226,7 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
             }
         }
         for (finding in collected) {
+            if (!inputs.contains(finding.file)) { continue }
             let source = String.fromUtf8(SourceFile.readFrom(finding.file))
             if (controls.retain(finding, controls.directives(source))) { findings.add(finding) }
         }

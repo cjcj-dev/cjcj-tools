@@ -35,7 +35,7 @@ func restrictedSyntaxName(key: String): String {
 func ignoredSyntaxKeyword(key: String): Bool {
     // Valid compiler-facing annotations and local-mode suffixes are not
     // restricted-language categories.
-    ["RuntimeFn", "NoHeapAlloc", "NoStackGrow", "FastNative", "JS", "JSExport", "C", "local"]
+    ["RuntimeFn", "NoHeapAlloc", "NoStackGrow", "FastNative", "JS", "JSExport", "C", "CompilerPlugin", "local"]
         .contains(key)
 }
 

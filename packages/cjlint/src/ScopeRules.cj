@@ -14,7 +14,7 @@ func enclosingScope(scope: String, level: Int64): String {
 
 class MinimumScopeCheck {
     let references = HashMap<Decl, HashSet<String>>()
-    let spawnGlobals = HashSet<Decl>()
+    let requiredGlobals = HashSet<Decl>()
     var callScope = ""
     var callPosition = Position(0, 0, 0)
     var spawnLevel: Int64 = 0
@@ -33,7 +33,7 @@ class MinimumScopeCheck {
                                 variable.TestAttr(Attribute.IN_CLASSLIKE) || variable.TestAttr(Attribute.IN_STRUCT) ||
                                 variable.TestAttr(Attribute.IN_ENUM)) { return VisitAction.SKIP_CHILDREN }
                             if (spawnLevel > 0 && variable.TestAttr(Attribute.GLOBAL) && variable.isVar) {
-                                spawnGlobals.add(variable); return VisitAction.SKIP_CHILDREN
+                                requiredGlobals.add(variable); return VisitAction.SKIP_CHILDREN
                             }
                             let scope = if (callScope.isEmpty()) { enclosingScope(reference.scopeName, level) } else { callScope }
                             if (!references.contains(variable)) { references[variable] = HashSet<String>() }
@@ -69,6 +69,12 @@ class MinimumScopeCheck {
                     return VisitAction.SKIP_CHILDREN
                 }
                 if (let Some(asm) <- (node as InlineAsmExpr)) {
+                    // A sym operand cannot refer to a local variable, even
+                    // when the assembly is its only use.
+                    for (operand in asm.operands where operand.kind == AsmOperandKind.SYM) {
+                        let input = operand.inExpr ?? continue
+                        if (let Some(target) <- input.GetTarget()) { requiredGlobals.add(target) }
+                    }
                     // OUT/LATEOUT operands are lvalues and participate in
                     // scope collection even when a child table omits them.
                     for (expression in asmOperandExpressions(asm, inputs: false, outputs: true)) {
@@ -87,7 +93,7 @@ class MinimumScopeCheck {
     }
     func diagnose(engine: RuleEngine): Unit {
         for ((variable, scopes) in references) {
-            if (spawnGlobals.contains(variable) || scopes.contains(variable.scopeName)) { continue }
+            if (requiredGlobals.contains(variable) || scopes.contains(variable.scopeName)) { continue }
             var common: Option<String> = None
             for (scope in scopes) {
                 if (let Some(prefix) <- common) {

@@ -25,7 +25,63 @@ function check(name,fn){
   catch(e){assertions.push({name,pass:false,error:e.message});if(!v['keep-going'])throw e;}
   finally{fs.writeFileSync(path.join(work,'assertions.json'),JSON.stringify(assertions,null,2)+'\n');}
 }
+const x86Target=['--target','x86_64-unknown-linux-gnu'];
+const localMode=['--compile-option','--experimental','--compile-option','--enable-local-mode'];
 const cases=[
+ {name:'modern-asm-outputs',rule:'G.VAR.01',frontendArgs:x86Target,source:`func copy(value: Int64): Int64 {
+    var input = value
+    var output: Int64
+    unsafe { asm("mov {0}, {1}", out(reg) output, in(reg) input, options(nomem, nostack)) }
+    output
+}
+`,kinds:['G_VAR_01_prefer_immutable_var'],lines:[2],message:"'input'"},
+ {name:'modern-asm-split',rule:'G.VAR.01',frontendArgs:x86Target,source:`func increment(value: Int64): Int64 {
+    var input = value
+    var result: Int64
+    unsafe { asm("inc {0}", inout(reg) input => result, options(readonly, nostack)) }
+    result
+}
+`,kinds:['G_VAR_01_prefer_immutable_var'],lines:[2],message:"'input'"},
+ {name:'modern-asm-symbols',rule:'G.VAR.01',frontendArgs:x86Target,source:`var first: Int64 = 0
+var second: Int64 = 0
+var unchanged: Int64 = 0
+globalAsm(".text", "inc qword ptr [{0}]", sym first)
+func tick(): Unit { unsafe { asm("inc qword ptr [{0}]", sym second) } }
+`,kinds:['G_VAR_01_prefer_immutable_var'],lines:[3],message:"'unchanged'"},
+ {name:'modern-asm-symbol-scope',rule:'G.VAR.02',frontendArgs:x86Target,source:`var counter: Int64 = 0
+var ordinary: Int64 = 0
+func tick(): Int64 {
+    unsafe { asm("inc qword ptr [{0}]", sym counter) }
+    ordinary
+}
+`,kinds:['G_VAR_02_min_scope'],lines:[2],message:"'ordinary'"},
+ {name:'modern-global-asm-naming',rule:'G.NAM.04',frontendArgs:x86Target,
+  rules:['G.NAM.02','G.NAM.03','G.NAM.04','G.NAM.05','G.DCL.01','G.VAR.01'],
+  source:'@When[arch == "x86_64"]\nglobalAsm(".text", "nop", options(att_syntax))\nfunc BadName(): Unit {}\n',
+  kinds:['G_NAM_04_function_naming_information'],lines:[3]},
+ {name:'modern-plugin-annotation',rule:'G.SYN.01',frontendArgs:x86Target,
+  source:'@When[arch == "x86_64"]\n@CompilerPlugin\npublic class Example {}\n',
+  config:{'structural_rule_G_SYN_01.json':{SyntaxKeyword:['CompilerPlugin','When']}},
+  kinds:['G_SYN_01_disable_syntax_information_01'],lines:[3],quiet:true},
+ // The Wasm frontend synthesizes a virtual entry.cj with a wildcard import.
+ {name:'modern-plugin-entry',rule:'G.NAM.04',rules:['G.NAM.04','G.PKG.01','G.VAR.01'],
+  frontendArgs:['--target','wasm32-wasi'],filename:'example.cj',
+  source:`package cjcj
+import cjcj.plugin.CompilerPlugin
+@CompilerPlugin
+public class Example <: CompilerPlugin { public func BadName(): Unit {} }
+`,files:{'plugin/hooks.cj':`package cjcj.plugin
+public open class CompilerPlugin {}
+public class PluginRuntime { public static func run(_: CompilerPlugin): Unit {} }
+`},kinds:['G_NAM_04_function_naming_information'],lines:[4]},
+ {name:'modern-plugin-invalid',rule:'G.NAM.03',source:'@CompilerPlugin\nclass Hidden {}\n',
+  rc:1,error:'expected one public @CompilerPlugin class',noReport:true,kinds:[]},
+ {name:'modern-local-exclave',rule:'G.FUN.02',frontendArgs:localMode,source:`class Cell {
+    let payload: Int64
+    public init(this @local!, value: Int64) { exclave { payload = value } }
+    public func read(this @local?, unused: Int64): Int64 { payload }
+}
+`,kinds:['G_FUN_02_unused_param_information'],lines:[4],message:"Parameter 'unused'"},
  {name:'uncertain-constructor',rule:'G.FUN.02',source:'class Bad { init<T>(ignored: T) {} }\nfunc independent(ordinary: Int64): Unit {}\n',rc:1,error:"generic constructor 'init' is not supported",kinds:['G_FUN_02_unused_param_information'],message:"Parameter 'ordinary'"},
  {"name": "wrapper-multi", "rule": "G.CLS.01", "source": "open class Parent { protected open func act(): Unit {} }\nclass Child <: Parent { public func expose(): Unit { println(1); super.act() } }\n", "kinds": ["G_CLS_01_increase_the_accessibility_of_the_function_02"]},
  {"name": "pwd-key", "rule": "G.OTH.02", "source": "let pwd = \"synthetic\"\n", "kinds": ["G_OTH_02_hardcode_sensitivename_information"]},
@@ -448,6 +504,11 @@ func api<T>(): Unit where T <: Sink {
  {name:'pointer-conversion-positive',rule:'FFI.C.7',source:'func api(): Unit { unsafe { let pointer = CPointer<Int8>(); let converted = CPointer<Int64>(pointer) } }\n',kinds:['FFI_C_7_avoid_truncation_error']},
  {name:'pointer-conversion-control',rule:'FFI.C.7',source:'func api(): Unit { unsafe { let pointer = CPointer<Int8>(); let converted = CPointer<Int8>(pointer) } }\n',kinds:[]}
 ];
+// Read-only assembly cannot erase the path's unverified origin.
+const unverified=cases.find(c=>c.name==='path-verify-positive');
+cases.push({...unverified,name:'modern-asm-readonly-path',frontendArgs:x86Target,
+  source:unverified.source.replace(' consume(local)', ' unsafe { asm("nop", options(readonly, nostack)) }\n consume(local)'),
+  lines:[9]});
 // Preserve the original semantic-error inputs while exercising the selected
 // CHIR branch: the frontend must still report SEMA findings and return rc1.
 for(const name of ['interface-mutation-positive','interface-mut-mismatch-error','interface-mutation-suppressed','interface-parse-error','interface-import-error']) {
@@ -492,6 +553,7 @@ for(const c of cases){
     ...(c.dependencies?['--import-path',v['import-path']]:[])]);
   check(c.name,()=>{
     assert.equal(result.status,c.rc??0,`${c.name}: actual executable failed`);
+    if(c.quiet)assert.equal(result.stdout.trim(),'','unexpected configuration warning');
     if(c.error)assert.ok(result.stderr.includes(c.error),'real frontend error diagnostic');
     if(c.noReport){assert.equal(fs.existsSync(report),false,'early frontend failure must not produce a report');return;}
     const rows=JSON.parse(fs.readFileSync(report,'utf8'));

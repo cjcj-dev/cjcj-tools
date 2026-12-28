@@ -38,9 +38,8 @@ func checkPathFunction(findings: ArrayList<Finding>, body: ChirFuncArena, settin
         if (flowFunctionMatches(types, callee, settings, "CanonicalizeFunc")) { canonical.add(expr) }
     }, nested: false)
     flowMay<ValId>(body, group.entry, initial, { state, expr =>
-        if (flowInlineAsmSideEffecting(body, expr)) {
-            // Arbitrary memory effects invalidate path facts. `pure`/`nomem`
-            // asm remains transparent and keeps the validated-value state.
+        if (flowInlineAsmMayWriteMemory(body, expr)) {
+            // Only asm that can write memory invalidates path facts.
             state.clear()
             return
         }

@@ -68,11 +68,11 @@ func flowDebugName(body: ChirBodyReader, expr: ExprId): String {
     flowString(body.Types(), UInt32(body.WordAt(body.Payload(expr), 0)))
 }
 
-func flowInlineAsmSideEffecting(body: ChirBodyReader, expr: ExprId): Bool {
+func flowInlineAsmMayWriteMemory(body: ChirBodyReader, expr: ExprId): Bool {
     if (flowKind(body, expr) != ExprKind.INLINE_ASM) { return false }
     let flags = body.WordAt(body.Payload(expr), 2)
     return (flags & INLINE_ASM_FLAG_SIDE_EFFECT) != 0u64 &&
-        (flags & INLINE_ASM_FLAG_PURE) == 0u64 && (flags & INLINE_ASM_FLAG_NOMEM) == 0u64
+        (flags & (INLINE_ASM_FLAG_PURE | INLINE_ASM_FLAG_NOMEM | INLINE_ASM_FLAG_READONLY)) == 0u64
 }
 
 func flowCallee(body: ChirBodyReader, expr: ExprId): FuncId {
