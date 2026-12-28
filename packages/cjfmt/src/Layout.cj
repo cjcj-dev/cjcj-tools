@@ -199,12 +199,17 @@ class Layout {
                     if (stop > i && stop <= last) {
                         let segments = ArrayList<Doc>()
                         var begin = i
+                        var mustBreak = options.methodChain && chain[1].size >= options.chainLevel
                         for (dot in chain[1]) {
                             let end = tokenAt(dot)
+                            // Segments omit the separator before each dot. A line comment
+                            // at that boundary must still end on a physical newline.
+                            if (end > begin && syntax.tokens[end - 1].token.kind == TokenKind.COMMENT &&
+                                syntax.tokens[end - 1].text.startsWith("//")) { mustBreak = true }
                             segments.add(sequence(begin, end, inList, skipGroup: t.first)); begin = end
                         }
                         segments.add(sequence(begin, stop, inList, skipGroup: t.first))
-                        let mode = if (options.methodChain && chain[1].size >= options.chainLevel) { "force" }
+                        let mode = if (mustBreak) { "force" }
                             else if (options.chainOverLength) { "auto" } else { "flat" }
                         docs.add(separator(previous, i, inList))
                         docs.add(Doc(8, children: segments.toArray(), amount: options.indentWidth, value: mode))
@@ -251,6 +256,10 @@ class Layout {
                 if (close < last) {
                     let block = t.text == "{" && syntax.blocks.contains(t.first)
                     let forcedList = syntax.multiline.contains(t.first)
+                    let trailingComment = close + 1 < syntax.tokens.size &&
+                        syntax.tokens[close + 1].text.startsWith("//") &&
+                        syntax.tokens[close + 1].token.Begin().line == syntax.tokens[close].token.End().line
+                    let paired = !block && !forcedList && (t.text == "[" || trailingComment)
                     let inner = sequence(i + 1, close, !block, forced: forcedList)
                     let parts = ArrayList<Doc>()
                     parts.add(text(t.text))
@@ -260,12 +269,13 @@ class Layout {
                             parts.add(nest(concat(body), options.indentWidth)); parts.add(hard())
                         } else {
                             let space = if (t.text == "{") { " " } else { "" }
-                            let body = ArrayList<Doc>(); body.add(if (forcedList) { hard() } else { soft(space, penalty: 60) }); body.add(inner)
+                            let body = ArrayList<Doc>(); body.add(if (forcedList) { hard() } else { soft(space, penalty: 60) })
+                            body.add(if (paired) { fill(inner) } else { inner })
                             parts.add(nest(concat(body), options.indentWidth)); parts.add(if (forcedList) { hard() } else { soft(space, penalty: 60) })
                         }
                     }
                     parts.add(text(syntax.tokens[close].text))
-                    let normal = if (block) { concat(parts) } else if (forcedList) { group(concat(parts)) }
+                    let normal = if (block) { concat(parts) } else if (forcedList || paired) { group(concat(parts), paired: paired) }
                         else { group(fill(concat(parts))) }
                     if (!forcedList && t.text == "(" && i + 1 < close && syntax.ifBodies.contains(syntax.tokens[i + 1].first)) {
                         let brace = tokenAt(syntax.ifBodies[syntax.tokens[i + 1].first])

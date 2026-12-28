@@ -18,7 +18,9 @@ class Doc {
 func text(value: String): Doc { return Doc(0, value: value) }
 func concat(docs: ArrayList<Doc>): Doc { return Doc(1, children: docs.toArray()) }
 func nest(doc: Doc, amount: Int64): Doc { return Doc(2, children: [doc], amount: amount) }
-func group(doc: Doc): Doc { return Doc(3, children: [doc]) }
+func group(doc: Doc, paired!: Bool = false): Doc {
+    return Doc(3, value: if (paired) { "paired" } else { "" }, children: [doc])
+}
 func soft(space: String, penalty!: Int64 = 30): Doc { return Doc(4, value: space, amount: penalty) }
 func hard(): Doc { return Doc(5) }
 func fill(doc: Doc): Doc { return Doc(6, children: [doc]) }
@@ -67,6 +69,9 @@ class FillCollector {
             case 1 | 3 | 6 =>
                 var next = protection
                 if (doc.kind == 3) {
+                    // Both delimiters must break together. Let the group decide
+                    // before planning its contents independently.
+                    if (doc.value == "paired") { supported = false; return }
                     // Keep complete nested syntax together when it can fit on
                     // a continuation line; otherwise permit its internal breaks.
                     next += if (Renderer(width, "\n").flatSize(doc, width) + indent <= width) { 1000 } else { 5 }
