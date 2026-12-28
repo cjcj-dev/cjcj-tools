@@ -138,16 +138,20 @@ class SpawnMutexCheck {
                 let fn = types.ReadFunction(callee)
                 let name = flowString(types, fn.sourceName)
                 let args = flowArgs(body, expr)
-                if (!args.isEmpty() && (name == "lock" || name == "unlock") &&
+                // flowCallee resolves both direct Mutex calls and dynamic Lock dispatch.
+                if (args.size == 1 && (name == "lock" || name == "unlock") &&
+                    fn.signature != ARENA_INVALID_ID && flowTypeName(types, flowReturnType(types, fn.signature)) == "Unit" &&
                     (flowSubtype(types, fn.owner, "Lock", "std.sync") ||
+                        flowSubtype(types, fn.owner, "Mutex", "std.sync") ||
                         flowSubtype(types, fn.owner, "ReentrantMutex", "std.sync"))) {
+                    let address = addresses.resolve(body, args[0], [])
                     if (name == "lock") {
-                        let address = addresses.resolve(body, args[0], [])
                         unknownLock = address.root.value == ARENA_INVALID_ID
                         mutex = if (unknownLock) { None } else { Some(describe(address)) }
+                    } else if (let Some(held) <- mutex) {
+                        if (address.root.value != ARENA_INVALID_ID && held.key == address.key()) { mutex = None }
                     } else {
                         unknownLock = false
-                        mutex = None
                     }
                 }
                 if (fn.kind == UInt8(FuncKindIndex(FuncKind.LAMBDA))) {
