@@ -49,7 +49,7 @@ test('candidate-target',v.prefix,'immutable-sdk-positive');
 test('candidate-reassigned',v.prefix,'immutable-sdk-reassigned-control');
 const file=path.join(source,'src/DataflowRules.cj');
 const before=fs.readFileSync(file,'utf8');
-const from='if (selected.contains("G.VAR.01")) { ImmutableCheck(findings, source).run(pkg, declarations, bodies) }';
+const from='if (selected.contains("G.VAR.01")) { ImmutableCheck(findings, source).run(pkg, bodies) }';
 const to='if (selected.contains("G.VAR.01")) { () }';
 assert.equal(before.split(from).length,2,'one real CHIR consumer dispatch');
 const line=before.slice(0,before.indexOf(from)).split('\n').length;

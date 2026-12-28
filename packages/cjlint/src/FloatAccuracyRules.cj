@@ -27,7 +27,8 @@ func referenceAccurateFloat(text: String, kind: TypeKind): Bool {
             let magnitude = if (value < 0.0f32) { -value } else { value }
             // The reference's half conversion flushes subnormals to zero.
             if (magnitude != 0.0f32 && magnitude < 0.00006103515625f32) { return false }
-            return Float32(Float16(value)) == value
+            // A normal binary16 value retains 10 of the 23 binary32 fraction bits.
+            return magnitude <= 65504.0f32 && (value.toBits() & 0x1fffu32) == 0
         } catch (_: Exception) { return false }
     }
     return true
