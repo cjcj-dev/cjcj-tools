@@ -249,9 +249,9 @@ class Server {
         return localeExplicit
     }
 
-    private func schedule(invalidate!: Bool = false): Unit {
+    private func schedule(invalidate!: Bool = false, closed!: String = ""): Unit {
         worker.submit(SemanticSnapshot(sdk, documents.Snapshots(), openedUris.clone(), workspaceRoots.clone(),
-            removedSources.clone(), compilationDatabase, versionedEdits, locale), invalidate)
+            removedSources.clone(), compilationDatabase, versionedEdits, locale), invalidate, closed)
     }
 
     func receive(value: JsonValue): Unit {
@@ -351,7 +351,7 @@ class Server {
             let path = filePath(string(field(params, "textDocument"), "uri")); let old = documents.Get(path)
             documents.Close(path)
             let uri = openedUris.remove(path).getOrThrow()
-            schedule(invalidate: true)
+            schedule(invalidate: true, closed: path)
             send(diagnosticsMessage(uri, old.version, []))
             return
         }
@@ -506,11 +506,17 @@ class SemanticSnapshot {
         return false
     }
 
-    func analyze(previous: SemanticSnapshot, cancelled: () -> Bool): Unit {
-        for ((key, unit) in previous.lastGood) { lastGood[key] = unit }
+    func analyze(previous: SemanticSnapshot, closed: HashSet<String>, cancelled: () -> Bool): Unit {
+        // A closed overlay can still have the same path as its broken disk
+        // replacement. Preserve recovery only for unaffected packages.
+        for ((key, unit) in previous.lastGood) {
+            if (closed.isEmpty() || !unit.sources.any { source => closed.contains(source.uri) }) {
+                lastGood[key] = unit
+            }
+        }
         try {
             if (let Some(raw) <- locale) { applyRequestedLocale(raw) }
-            refresh(previous.packages, cancelled)
+            refresh(previous, cancelled)
         } catch (exception: Exception) {
             getStdErr().writeln("LSP_PROJECT_ERROR " + exception.message)
             retire(previous)
@@ -537,13 +543,16 @@ class SemanticSnapshot {
         cached.map { entry => refEq(entry, unit) } ?? false
     }
 
-    private func refresh(previous: HashMap<String, PackageAnalysis>, cancelled: () -> Bool): Unit {
+    private func refresh(previous: SemanticSnapshot, cancelled: () -> Bool): Unit {
         let sources = HashMap<String, DocumentSnapshot>()
         let groups = HashMap<String, HashSet<String>>()
         for (snapshot in opened) { sources[snapshot.uri] = snapshot }
         if (!compilationDatabase.isEmpty()) {
             let contents = String.fromUtf8(File.readFrom(compilationDatabase))
-            let graph = ProjectGraph(compilationDatabase, contents, HashSet<String>(sources.keys()), removedSources)
+            let graph = previous.currentGraph.filter { old =>
+                compilationDatabase == previous.compilationDatabase && contents == previous.analyzedDatabase &&
+                    old.pathsCurrent()
+            }.getOrDefault({ => ProjectGraph(compilationDatabase, contents, HashSet<String>(sources.keys()), removedSources) })
             analyzedDatabase = contents
             currentGraph = Some(graph)
             for ((key, command) in graph.commands) {
@@ -584,8 +593,9 @@ class SemanticSnapshot {
                 let context = inputs.context(peers, arguments, leaf)
                 let hashes = peers.map { peer => peer.text.hashCode() }
                 if (cancelled()) { return }
-                let unit = analyzePackage(key, peers, arguments, leaf, context, hashes, previous.get(key), cancelled)
+                let unit = analyzePackage(key, peers, arguments, leaf, context, hashes, previous.packages.get(key), cancelled)
                 packages[key] = unit
+                if (unit.document.succeeded) { lastGood[key] = unit }
                 if (cancelled()) { return }
                 if (let Some(graph) <- currentGraph) {
                     if (unit.document.succeeded) {
@@ -636,9 +646,8 @@ class SemanticSnapshot {
             " succeeded=" + semantic.succeeded.toString() + " errors=" + semantic.diagnostics.GetErrorCount().toString() +
             " files=" + peers.size.toString())
         if (let Some(good) <- lastGood.get(key)) {
-            if (semantic.succeeded || good.context != context) { lastGood.remove(key) }
+            if (good.context != context) { lastGood.remove(key) }
         }
-        if (semantic.succeeded) { lastGood[key] = unit }
         unit
     }
 
@@ -708,22 +717,21 @@ class SemanticSnapshot {
     private func unchanged(path: String, point: ProtocolPosition): Bool {
         let live = semantics.get(path) ?? return false
         let good = recovery.get(path) ?? return false
-        if (live.HasErrorAt(point)) { return false }
-        if (point.line > live.snapshot.text.size) { return false }
-        let next = ProtocolPosition(point.line + 1, 0)
-        let end = ProtocolOffset(live.snapshot.text, next)
-        return end == ProtocolOffset(good.snapshot.text, next) &&
-            live.snapshot.text[0..end] == good.snapshot.text[0..end]
+        !live.HasErrorAt(point) && samePrefix(live.snapshot.text, good.snapshot.text, point)
     }
 
-    private func hover(doc: SemanticDocument, point: ProtocolPosition): Option<SemanticHover> {
-        if (let Some(found) <- doc.Hover(point)) { return Some(found) }
-        let path = doc.snapshot.uri
+    private func recoveryDocument(path: String, point: ProtocolPosition): Option<SemanticDocument> {
         if (!unchanged(path, point)) { return None }
         let old = recovery[path]
         if (let Some(target) <- old.Definition(point)) {
             if (!unchanged(target.path, target.start)) { return None }
         }
+        Some(old)
+    }
+
+    private func hover(doc: SemanticDocument, point: ProtocolPosition): Option<SemanticHover> {
+        if (let Some(found) <- doc.Hover(point)) { return Some(found) }
+        let old = recoveryDocument(doc.snapshot.uri, point) ?? return None
         old.Hover(point)
     }
 
@@ -746,7 +754,7 @@ class SemanticSnapshot {
         if (method == "textDocument/completion") {
             let path = filePath(string(field(params, "textDocument"), "uri"))
             let point = position(field(params, "position"))
-            let prior = recovery.get(path).filter { _ => unchanged(path, point) }
+            let prior = recoveryDocument(path, point)
             let doc = semantics.get(path).getOrThrow()
             let valid = currentGraph.map { graph =>
                 failedPackages.all { file => graph.files[path].files.contains(file) }
@@ -784,6 +792,13 @@ class SemanticSnapshot {
                     ("range", rangeJson(found.location.start, found.location.end))])
             } else { return JsonNull() }
         } else if (!semantic.succeeded && semantic.Definition(pos).isNone() && semantic.ExportedTarget(pos).isEmpty()) {
+            // Macro expansion can stop before references are bound. Require
+            // both ends of a recovered link to be intact in this package.
+            if (method == "textDocument/definition" && unchanged(path, pos) && !semantic.FailedBody(pos)) {
+                if (let Some(target) <- recovery[path].Definition(pos)) {
+                    if (unchanged(target.path, target.start)) { return locationJson(target) }
+                }
+            }
             return JsonNull()
         } else if (method == "textDocument/documentHighlight") {
             let highlights = ArrayList<JsonValue>()

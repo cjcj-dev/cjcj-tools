@@ -13,9 +13,9 @@ public class CompletionSpan {
     public let prefix: String
     public let inAssembly: Bool
     public let inAssemblyOptions: Bool
-    public init(text: String, position: ProtocolPosition) {
+    public init(text: String, position: ProtocolPosition, checked!: Bool = false) {
         let offset = ProtocolOffset(text, position)
-        let (start, end, calls) = identifierBounds(text, offset)
+        let (start, end, calls) = identifierBounds(text, offset, checked)
         first = start; last = end
         prefix = text[first..offset]
         inAssemblyOptions = calls.size >= 2 && calls[calls.size - 1] == "options" &&
@@ -23,7 +23,7 @@ public class CompletionSpan {
         inAssembly = inAssemblyOptions || (!calls.isEmpty() && isAssembly(calls[calls.size - 1]))
     }
     private static func isAssembly(name: String): Bool { name == "asm" || name == "globalAsm" }
-    private static func identifierBounds(text: String, offset: Int64): (Int64, Int64, ArrayList<String>) {
+    private static func identifierBounds(text: String, offset: Int64, checked: Bool): (Int64, Int64, ArrayList<String>) {
         let diagnostics = DiagnosticEngine()
         let lexer = Lexer(text, diagnostics, SourceManager())
         let lines = ArrayList<Int64>([0])
@@ -38,6 +38,9 @@ public class CompletionSpan {
             let token = lexer.Next()
             if (token.kind == TokenKind.END) { break }
             let begin = byteOffset(lines, token.Begin().line, token.Begin().column)
+            // A successfully compiled snapshot already passed the lexer.
+            // The suffix cannot affect the token or call stack at the cursor.
+            if (checked && begin > offset) { break }
             let finish = begin + token.Length()
             // Only open calls at the cursor count. A substring search also matches wasm() and literal text.
             if (finish <= offset && token.kind != TokenKind.NL) {
@@ -56,7 +59,7 @@ public class CompletionSpan {
                         let left = byteOffset(lines, part.begin.line, part.begin.column) + 2
                         let right = left + part.value.size - 3
                         if (left <= offset && offset <= right) {
-                            let (innerStart, innerEnd, innerCalls) = identifierBounds(text[left..right], offset - left)
+                            let (innerStart, innerEnd, innerCalls) = identifierBounds(text[left..right], offset - left, checked)
                             start = left + innerStart; end = left + innerEnd; calls = innerCalls
                             chosen = true; inside = true; break
                         }

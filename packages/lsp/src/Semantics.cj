@@ -7,7 +7,7 @@ import cjcj::ast.*
 import cjcj::ast.AnnotationKind as AstAnnotationKind
 import cjcj::ast.File as ASTFile
 import cjcj::lex.{Lexer, TokenKind}
-import cjcj::basic.{Position, SourceManager}
+import cjcj::basic.{Position, Source, SourceManager}
 import cjcj::basic.{applyLocaleOption, Diagnostic, isZh, tr}
 import cjcj::mangle.BaseMangler
 import cjcj::option.{CreateOptionTable, ArgList}
@@ -86,6 +86,8 @@ public class SemanticBinding {
 private class PackageIndex {
     let completion = CompletionIndex()
     let occurrences = ArrayList<BoundOccurrence>()
+    let byFile = HashMap<String, ArrayList<BoundOccurrence>>()
+    let indexedLines = HashSet<UInt64>()
     let unsupportedImports = HashSet<Decl>()
     let sourceDeclarations = HashMap<Decl, Decl>()
     let annotationHovers = ArrayList<SemanticHover>()
@@ -194,6 +196,15 @@ public class SemanticDocument {
             for (file in sourcePackage.files) {
                 if (cancelled()) { return }
                 try {
+                    let manager = compiler.GetSourceManager()
+                    if (let Some(id) <- manager.TryGetFileID(file.filePath)) {
+                        // Frontend line offsets cover LF and CRLF. LSP also
+                        // counts a bare CR, which requires the full conversion.
+                        let buffer = manager.GetSource(id).buffer
+                        if (!buffer.contains("\r") || !buffer.replace("\r\n", "").contains("\r")) {
+                            index.indexedLines.add(id)
+                        }
+                    }
                     Walker(file, visitPre: Some({ node: Node =>
                         try { collect(node) } catch (e: Exception) {
                             if (succeeded) { throw e }
@@ -320,6 +331,15 @@ public class SemanticDocument {
         false
     }
 
+    // Reuse the frontend's byte offset for the line. Only the UTF-16
+    // column within it needs decoding, even for identifiers near EOF.
+    private func protocolPoint(source: Source, pos: Position, offset: Int64): ProtocolPosition {
+        if (!index.indexedLines.contains(pos.fileID)) { return ProtocolPositionAt(source.buffer, offset) }
+        let start = source.lineOffsets[pos.line - 1]
+        let local = ProtocolPositionAt(source.buffer[start..offset], offset - start)
+        ProtocolPosition(pos.line - 1 + local.line, local.character)
+    }
+
     private func location(identifier: Identifier): Option<SemanticLocation> {
         let begin = identifier.Begin()
         let end = identifier.End()
@@ -330,7 +350,7 @@ public class SemanticDocument {
         let first = source.PosToOffset(begin)
         let last = source.PosToOffset(end)
         if (last <= first) { return None }
-        return Some(SemanticLocation(source.path, ProtocolPositionAt(source.buffer, first), ProtocolPositionAt(source.buffer, last)))
+        return Some(SemanticLocation(source.path, protocolPoint(source, begin, first), protocolPoint(source, end, last)))
     }
 
     private func add(declaration: Decl, identifier: Identifier, isDeclaration: Bool, resolvedType: Option<Ty>): Unit {
@@ -340,7 +360,10 @@ public class SemanticDocument {
             let begin = identifier.Begin()
             let key = "${source.objectId}:${isDeclaration}:${begin.fileID}:${begin.line}:${begin.column}"
             if (!index.seen.add(key)) { return }
-            index.occurrences.add(BoundOccurrence(source, found, isDeclaration, resolvedType))
+            let item = BoundOccurrence(source, found, isDeclaration, resolvedType)
+            index.occurrences.add(item)
+            if (!index.byFile.contains(found.path)) { index.byFile[found.path] = ArrayList<BoundOccurrence>() }
+            index.byFile[found.path].add(item)
         }
     }
 
@@ -421,9 +444,10 @@ public class SemanticDocument {
 
     private func target(position: ProtocolPosition): Option<Decl> {
         if (FailedBody(position)) { return None }
-        for (occurrence in index.occurrences) {
+        let local = index.byFile.get(snapshot.uri) ?? return None
+        for (occurrence in local) {
             let found = occurrence.location
-            if (found.path == snapshot.uri && position.line == found.start.line &&
+            if (position.line == found.start.line &&
                 position.line == found.end.line && position.character >= found.start.character &&
                 position.character < found.end.character) { return Some(occurrence.declaration) }
         }
@@ -543,7 +567,8 @@ public class SemanticDocument {
 
     public func Symbols(): Array<(String, Int64, SemanticLocation)> {
         let result = ArrayList<(String, Int64, SemanticLocation)>()
-        for (item in index.occurrences where item.isDeclaration && item.location.path == snapshot.uri) {
+        let local = index.byFile.get(snapshot.uri) ?? return []
+        for (item in local where item.isDeclaration) {
             let decl = item.declaration
             let kind: Int64 = if ((decl as ClassDecl).isSome()) { 5 }
                 else if ((decl as InterfaceDecl).isSome()) { 11 }
@@ -563,9 +588,10 @@ public class SemanticDocument {
                 position.line == found.location.end.line && position.character >= found.location.start.character &&
                 position.character < found.location.end.character) { return Some(found) }
         }
-        for (item in index.occurrences) {
+        let local = index.byFile.get(snapshot.uri) ?? return None
+        for (item in local) {
             let found = item.location
-            if (found.path != snapshot.uri || position.line != found.start.line ||
+            if (position.line != found.start.line ||
                 position.line != found.end.line || position.character < found.start.character ||
                 position.character >= found.end.character) { continue }
             // A reference's type belongs to this resolved occurrence (including

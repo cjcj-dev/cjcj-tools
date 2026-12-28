@@ -138,18 +138,32 @@ class ProjectCommand {
 class ProjectGraph {
     let commands = HashMap<String, ProjectCommand>()
     let files = HashMap<String, ProjectCommand>()
+    // Reuse parsed rows and validated driver options only for a complete
+    // on-disk graph. Overlay-only or skipped rows need fresh selection.
+    private let resolved = HashMap<String, String>()
+    private var complete = true
+
+    func pathsCurrent(): Bool {
+        complete && resolved.all { raw, path => exists(raw) && documentPath(raw) == path }
+    }
+
     init(database: String, contents: String, overlays: HashSet<String>, removed: HashSet<String>) {
         if (!Path(database).isAbsolute()) { throw IllegalArgumentException("compilationDatabase must be an absolute path") }
         let rows = JsonValue.fromStr(contents).asArray().getItems()
         if (rows.isEmpty()) { throw IllegalArgumentException("Empty compilation database") }
         for (row in rows) {
-            let directory = documentPath(string(row, "directory"))
+            let rawDirectory = string(row, "directory")
+            let directory = documentPath(rawDirectory)
+            resolved[rawDirectory] = directory
             let arguments = field(row, "arguments").asArray().getItems().map { value => value.asString().getValue() }
             if (arguments.isEmpty()) { throw IllegalArgumentException("Empty compiler arguments") }
             let rawFile = string(row, "file")
             let raw = if (Path(rawFile).isAbsolute()) { rawFile } else { Path(directory).join(rawFile).toString() }
             let file = documentPath(raw)
-            if (!exists(file) && !overlays.contains(file)) {
+            resolved[raw] = file
+            let present = exists(file)
+            if (!present) { complete = false }
+            if (!present && !overlays.contains(file)) {
                 if (removed.contains(file)) { continue }
                 throw IllegalArgumentException("Missing compilation database source: " + file)
             }

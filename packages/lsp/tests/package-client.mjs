@@ -1,4 +1,4 @@
-// node package-client.mjs EXE SDK WORK [bench|macro|partial|workspace|project]
+// node package-client.mjs EXE SDK WORK [bench|macro|partial|workspace|project|storm|close]
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -27,8 +27,8 @@ async function* frames(stream) {
   }
 }
 
-async function session(label, root, database, exercise) {
-  const env = {...process.env};
+async function session(label, root, database, exercise, options = {}) {
+  const env = {...process.env, ...options};
   for (const key of ['CANGJIE_HOME', 'CANGJIE_PATH', 'LD_LIBRARY_PATH']) delete env[key];
   const child = spawn(exe, ['--sdk', sdk], {cwd: root, env, timeout: 120000});
   let stderr = '', serial = 0;
@@ -56,7 +56,7 @@ async function session(label, root, database, exercise) {
   async function edit(file, text, version) {
     const textDocument = {uri: uri(file), version};
     if (version === 1) send('textDocument/didOpen', {textDocument: {...textDocument, languageId: 'cangjie', text}});
-    else send('textDocument/didChange', {textDocument, contentChanges: [{text}]});
+    else send('textDocument/didChange', {textDocument, contentChanges: Array.isArray(text) ? text : [{text}]});
     const result = await take(value => value.method === 'textDocument/publishDiagnostics' &&
       value.params.uri === textDocument.uri && value.params.version === version);
     return result.params.diagnostics.filter(item => item.severity === 1);
@@ -67,7 +67,7 @@ async function session(label, root, database, exercise) {
   try {
     await request('initialize', {rootUri: uri(root), initializationOptions: {compilationDatabase: database}});
     send('initialized', {});
-    await exercise(edit, query);
+    await exercise(edit, query, send, take);
     await request('shutdown', {});
     send('exit', {});
     child.stdin.end();
@@ -83,19 +83,21 @@ const declaration = 'public func answer(): Int64 { 42 }';
 const use = 'public func use(): Int64 { answer() }';
 const at = use.indexOf('answer') + 2;
 
+function buildMacro(root, lib) {
+  const source = path.join(root, 'macro.cj');
+  fs.writeFileSync(source, 'macro package macros\nimport std.ast.*\npublic macro Identity(tokens: Tokens): Tokens { tokens }\n');
+  const result = spawnSync(path.join(sdk, 'bin/cjc'), ['--dy-std', '--compile-macro', source, '--output-dir=' + lib],
+    {cwd: root, encoding: 'utf8', timeout: 60000});
+  assert.equal(result.status, 0, result.stderr);
+}
+
 async function workspace(macro, project) {
   const label = macro ? 'macro' : project ? 'project' : 'workspace';
   const root = path.resolve(work, label);
   const rows = [], files = [], sources = [];
   const lib = path.join(root, 'lib');
   fs.mkdirSync(lib, {recursive: true});
-  if (macro) {
-    const source = path.join(root, 'macro.cj');
-    fs.writeFileSync(source, 'macro package macros\nimport std.ast.*\npublic macro Identity(tokens: Tokens): Tokens { tokens }\n');
-    const result = spawnSync(path.join(sdk, 'bin/cjc'), ['--dy-std', '--compile-macro', source, '--output-dir=' + lib],
-      {cwd: root, encoding: 'utf8', timeout: 60000});
-    assert.equal(result.status, 0, result.stderr);
-  }
+  if (macro) buildMacro(root, lib);
   for (const name of macro ? ['consumer'] : ['alpha', 'beta']) {
     const dir = path.join(root, name);
     fs.mkdirSync(dir, {recursive: true});
@@ -186,4 +188,118 @@ if (enabled('partial')) {
     const changed = await query('hover', file, 2, at);
     assert(!changed || changed.contents.value.startsWith('answer:'), 'never reuse a renamed token');
   });
+}
+
+function cacheStats(root, label) {
+  return fs.readFileSync(path.join(root, label + '.stderr'), 'utf8').split('\n')
+    .filter(line => line.startsWith('LSP_CACHE '))
+    .map(line => Object.fromEntries(line.split(' ').slice(1).map(pair => pair.split('='))));
+}
+
+if (enabled('storm')) {
+  const root = path.resolve(work, 'storm'), lib = path.join(root, 'lib'), dir = path.join(root, 'consumer');
+  for (const folder of [lib, dir]) fs.mkdirSync(folder, {recursive: true});
+  buildMacro(root, lib);
+  const calls = i => Array.from({length: 12}, (_, j) => '@Identity\npublic class Generated' + i + 'N' + j + ' {}\n').join('');
+  const caller = use.replace('answer()', '/* 😀 */ answer()');
+  const cursor = caller.indexOf('answer') + 2;
+  const prefix = ('package consumer\nimport macros.*\n' + caller + '\n' + calls(0)).replaceAll('\n', '\r\n');
+  const tail = name => '@Identity\npublic class ' + name + ' {}';
+  const line = prefix.split('\n').length - 1;
+  const rows = Array.from({length: 5}, (_, i) => {
+    const file = path.join(dir, i + '.cj');
+    const text = i ? 'package consumer\nimport macros.*\n' + (i === 1 ? declaration + '\n' : '') + calls(i)
+      : prefix + tail('DiskOnly');
+    fs.writeFileSync(file, text);
+    return {directory: dir, file, arguments: ['cjc', '-p', dir, '--output-type=staticlib', '--import-path', lib]};
+  });
+  const db = path.join(root, 'compile_commands.json'), file = rows[0].file;
+  fs.writeFileSync(db, JSON.stringify(rows));
+  await session('storm', root, db, async (edit, query, send, take) => {
+    let previous = tail('Overlay');
+    assert.deepEqual(await edit(file, prefix + previous, 1), []);
+    for (let i = 1; i <= 50; i++) {
+      const stage = i % 5;
+      const name = 'Typing' + i;
+      const text = tail(name).replace('@Identity', stage === 2 ? '@Identity(' :
+        stage === 3 ? '@Identity[invalid]' : '@Identity');
+      const range = {start: {line, character: 0}, end: {line: line + 1, character: previous.split('\n')[1].length}};
+      const errors = await edit(file, [{range, text}], i + 1);
+      previous = text;
+      assert.equal(errors.length > 0, stage === 2 || stage === 3, JSON.stringify(errors));
+      const hover = await query('hover', file, 2, cursor);
+      assert.equal(hover?.contents.value, 'answer: () -> Int64');
+      assert.deepEqual(hover.range.start, {line: 2, character: cursor - 2});
+      const completion = await query('completion', file, 2, cursor);
+      const answer = completion.items.find(item => item.label === 'answer');
+      assert.equal(answer?.detail, 'answer: () -> Int64');
+      assert.deepEqual(answer.textEdit.range, hover.range);
+      assert.equal((await query('definition', file, 2, cursor))?.uri, uri(rows[1].file));
+      const symbols = await query('documentSymbol', file, 2, cursor);
+      assert(symbols.some(item => item.name === 'use'));
+      if (!errors.length) assert(symbols.some(item => item.name === name));
+    }
+    // A failure before binding must not resurrect a declaration that
+    // changed in a different file, even when the use site is identical.
+    const peer = rows[1].file, disk = fs.readFileSync(peer, 'utf8');
+    fs.writeFileSync(peer, disk.replace('answer', 'renamed'));
+    assert((await edit(file, prefix + previous.replace('@Identity', '@Identity[invalid]'), 52)).length);
+    assert.equal(await query('definition', file, 2, cursor), null);
+    assert.equal(await query('hover', file, 2, cursor), null);
+    assert(!(await query('completion', file, 2, cursor)).items.some(item => item.label === 'answer'));
+    fs.writeFileSync(peer, disk);
+    assert.deepEqual(await edit(file, prefix + previous, 53), []);
+
+    // The same path remains selected after close, but its broken disk bytes
+    // must not inherit the successful overlay as a recovery snapshot.
+    fs.writeFileSync(file, prefix + tail('DiskOnly').replace('@Identity', '@Identity('));
+    send('textDocument/didClose', {textDocument: {uri: uri(file)}});
+    const clear = await take(x => x.method === 'textDocument/publishDiagnostics' && x.params.uri === uri(file));
+    assert.equal(clear.params.version, 53);
+    assert.deepEqual(clear.params.diagnostics, []);
+    assert(!(await query('documentSymbol', file, 2, cursor)).some(item => item.name === 'Typing50'));
+  }, {CANGJIE_LSP_TRACE_CACHE: '1', CJCJ_MACRO_PURE: 'macros.Identity'});
+  const stats = cacheStats(root, 'storm');
+  assert.equal(stats.length, 54);
+  for (const [i, state] of stats.slice(0, -1).entries()) {
+    assert.equal(state.packages, '1');
+    assert.equal(state.good, '1');
+    assert.equal(state.views, '5');
+    assert.equal(state.reusedGraph, String(i !== 0));
+    const broken = i === 51 || (i <= 50 && [2, 3].includes(i % 5));
+    assert.equal(state.recovery, broken ? '5' : '0');
+    assert(Number(state.entries) <= 61 + i);
+  }
+  // The frontend needs high-resolution library stamps for cache eligibility.
+  if (['linux', 'darwin'].includes(process.platform) && ['x64', 'arm64'].includes(process.arch)) {
+    assert(Number(stats[50].hits) >= 60 * 30);
+  }
+  for (const key of ['opened', 'good', 'recovery', 'entries']) assert.equal(stats.at(-1)[key], '0', key);
+  console.log('LSP_MACRO_STORM_PASS', stats[50]);
+}
+
+if (enabled('close')) {
+  const root = path.resolve(work, 'close');
+  fs.mkdirSync(root, {recursive: true});
+  const file = path.join(root, 'overlay.cj'), peer = path.join(root, 'other', 'use.cj');
+  const source = 'package example\n' + declaration + '\n';
+  await session('close', root, undefined, async (edit, query, send, take) => {
+    assert.deepEqual(await edit(peer, source, 1), []);
+    assert.deepEqual(await edit(file, source, 1), []);
+    assert((await edit(file, source + 'func incomplete(', 2)).length);
+    assert((await query('documentSymbol', file, 1, 12)).some(item => item.name === 'answer'));
+    send('textDocument/didClose', {textDocument: {uri: uri(file)}});
+    send('textDocument/didChange', {textDocument: {uri: uri(peer), version: 2}, contentChanges: [{text: source}]});
+    const clear = await take(x => x.method === 'textDocument/publishDiagnostics' && x.params.uri === uri(file));
+    assert.equal(clear.params.version, 2);
+    assert.deepEqual(clear.params.diagnostics, []);
+    assert.deepEqual(await query('documentSymbol', file, 1, 12), []);
+    send('textDocument/didClose', {textDocument: {uri: uri(peer)}});
+    assert.deepEqual(await query('documentSymbol', peer, 1, 12), []);
+    assert.deepEqual(await edit(file, source.replace('answer', 'reopened'), 1), []);
+    assert.deepEqual((await query('documentSymbol', file, 1, 12)).map(item => item.name), ['reopened']);
+  }, {CANGJIE_LSP_TRACE_CACHE: '1'});
+  const empty = cacheStats(root, 'close').at(-2);
+  for (const key of ['opened', 'packages', 'good', 'views', 'recovery', 'entries']) assert.equal(empty[key], '0', key);
+  console.log('LSP_CLOSE_PASS');
 }

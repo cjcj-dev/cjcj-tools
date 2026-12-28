@@ -7,6 +7,14 @@ import cangjie_lsp_protocol.*
 import cjcj::basic.DiagKindRefactor
 import cjcj::basic.tr
 
+// Equal offsets alone do not establish the same token or lexical context.
+func samePrefix(text: String, saved: String, point: ProtocolPosition): Bool {
+    if (point.line > text.size) { return false }
+    let next = ProtocolPosition(point.line + 1, 0)
+    let end = ProtocolOffset(text, next)
+    return end == ProtocolOffset(saved, next) && text[0..end] == saved[0..end]
+}
+
 class CompletionRequest {
     let original: DocumentSnapshot
     let span: CompletionSpan
@@ -25,10 +33,11 @@ class CompletionRequest {
         this.prior = prior
         original = live ?? document.snapshot
         stale = live.isSome()
-        span = try { CompletionSpan(original.text, point) } catch (e: Exception) {
-            let saved = prior ?? throw e
-            CompletionSpan(saved.snapshot.text, point)
-        }
+        // A pending edit may have introduced a lexical error after the
+        // cursor. Reuse checked text only through an identical request line.
+        let saved = prior ?? document
+        let checked = saved.succeeded && (!stale || samePrefix(original.text, saved.snapshot.text, point))
+        span = CompletionSpan(if (checked) { saved.snapshot.text } else { original.text }, point, checked: checked)
         editRange = rangeJson(ProtocolPositionAt(original.text, span.first), ProtocolPositionAt(original.text, span.last))
     }
 

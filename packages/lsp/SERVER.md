@@ -75,16 +75,33 @@ Each refresh compares sorted source paths, hashes and contents, effective
 arguments, database identity and content hash, locale, subpackage selection,
 and file metadata for imported CJOs, macro libraries and plugins. A content
 match reuses the package analysis with the current document versions.
+When the compilation database bytes and path match, the server can reuse
+the parsed commands after checking that each source and directory still
+exists and resolves to the same path. Missing or overlay-only rows require
+fresh selection. The worker still reads unopened sources and checks artifacts.
 Diagnostics and quick fixes always come from the live analysis. The server
 logs one `LSP_ANALYSIS` line per package analysis cache miss, including work
 that finishes after a newer edit supersedes it.
 
 A package with errors can still supply resolved identifiers from unaffected
-code. During syntax or macro errors, hover and completion can consult the last
+code. During syntax or macro errors, hover, completion and definition can consult the last
 successful analysis of the same package with matching configuration and
-artifacts. The request line and preceding text must be unchanged. A missing
+artifacts. The request line and preceding text must be unchanged. When the
+old occurrence has a definition, its source must pass the same check.
+Closing an overlay drops its package's recovery snapshot even if the disk
+file has a parse error. A later edit cannot cancel that invalidation. A missing
 or invalid project graph clears these results. Rename still requires successful
 current semantics across the selected project.
+
+An edit that changes package inputs still runs package-wide semantic analysis.
+The v0.0.9 frontend can reuse independent macro expansions when the user
+lists deterministic macros in `CJCJ_MACRO_PURE` (comma-separated names such
+as `macros.Identity`). Leave macros that depend on files, clocks or mutable
+state out of this list. The frontend evicts entries in FIFO order at 2,048
+entries on supported hosts. The worker clears this cache on invalidation
+and after closing the last buffer. Set `CANGJIE_LSP_TRACE_CACHE=1` to log
+per-commit package and file view counts, recovery views, expansion hits,
+misses, resident entries and project graph reuse to stderr.
 
 Use trusted macro libraries. The compiler evaluates them in the server process.
 The server catches frontend exceptions and reports diagnostics. Native crashes
@@ -92,7 +109,10 @@ and hangs inside a library remain possible. The SDK's `LSPMacroServer` requires
 a compatible macro runtime and is not selected automatically.
 
 Run `node tests/package-client.mjs EXE SDK WORK` for directory and project
-cache counts, partial errors, and macro edits. The `bench` mode measures five
+cache counts, partial errors, and macro edits. Mode `storm` exercises 50
+incremental edits, a sibling rename and a close over broken disk contents.
+Mode `close` checks diagnostic clearing, coalesced edits and reopening.
+The `bench` mode measures five
 edits per workload through diagnostics and hover. The macro case requires a
 matching host SDK with `--compile-macro` and dynamic standard libraries.
 

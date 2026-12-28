@@ -144,6 +144,11 @@ try {
       fs.writeFileSync(gate, '');
       change('Int64');
       await until(() => fs.existsSync(marker));
+      // While the native call is still blocked, a later incomplete string
+      // inside a macro must not break completion on an unchanged earlier line.
+      const broken = source('Int64', ++version).replace('@Identity', '@Identity("unfinished');
+      send('textDocument/didChange', {textDocument: {uri, version}, contentChanges: [{text: broken}]});
+      await within(check('Int64', performance.now()), 1000);
       for (let i = 0; i < 32; i++) change('Bool');
       const start = performance.now();
       await within(check('Int64', start), 1000);

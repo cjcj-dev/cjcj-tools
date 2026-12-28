@@ -2,9 +2,11 @@ package cangjie_lsp
 
 import std.collection.*
 import std.fs.File
+import std.env.{getStdErr, getVariable}
 import std.sync.*
 import stdx.encoding.json.*
 import cangjie_lsp_protocol.*
+import cjcj::macro_pkg.{ClearMacroExpansionCache, MacroExpansionCacheStats}
 
 // The reader owns DocumentStore. Only this worker invokes the compiler. The
 // slot holds at most one unstarted generation, including during a long macro.
@@ -19,6 +21,9 @@ class AnalysisWorker {
         HashSet<String>(), "", false, None)
     private var current: SemanticSnapshot
     private var invalidated = false
+    // At most one entry per buffer in the committed generation.
+    private let closedPaths = HashSet<String>()
+    private let traceCache = getVariable("CANGJIE_LSP_TRACE_CACHE") == Some("1")
     private var stopping = false
     private var selectedDatabase = ""
     private var selected: Array<String> = []
@@ -30,11 +35,14 @@ class AnalysisWorker {
         current = empty
     }
 
-    func submit(next: SemanticSnapshot, invalidate: Bool): Unit {
+    func submit(next: SemanticSnapshot, invalidate: Bool, closed: String): Unit {
         synchronized(mutex) {
             generation++
             pending = Some(next)
-            invalidated = invalidate
+            // An edit can replace the pending job, but cannot undo a close,
+            // file event or configuration change that has not committed yet.
+            invalidated = invalidated || invalidate
+            if (!closed.isEmpty() && current.openedUris.contains(closed)) { closedPaths.add(closed) }
             if (next.compilationDatabase != selectedDatabase) { selected = [] }
             if (task.isNone()) { task = Some(spawn { run() }) }
             ready.notify()
@@ -115,17 +123,28 @@ class AnalysisWorker {
     }
 
     private func process(): Unit {
-        let (ticket, job) = synchronized(mutex) {
+        let (ticket, job, invalidate, closed) = synchronized(mutex) {
             if (stopping) { return }
             let next = pending
             pending = None
-            (generation, next)
+            (generation, next, invalidated, closedPaths.clone())
         }
         if (let Some(next) <- job) {
             let old = current
-            next.analyze(old, { => cancelled(ticket) })
+            if (invalidate) { ClearMacroExpansionCache() }
+            next.analyze(old, closed, { => cancelled(ticket) })
             let committed = synchronized(readers) { commit(ticket, next) }
             if (!committed) { next.retire(old); return }
+            if (next.opened.isEmpty()) { ClearMacroExpansionCache() }
+            if (traceCache) {
+                let (hits, misses, entries) = MacroExpansionCacheStats()
+                let reused = next.currentGraph.map { graph =>
+                    old.currentGraph.map { prior => refEq(graph, prior) } ?? false
+                } ?? false
+                getStdErr().writeln("LSP_CACHE opened=${next.opened.size} packages=${next.packages.size} good=${next.lastGood.size} " +
+                    "views=${next.semantics.size} recovery=${next.recovery.size} hits=${hits} misses=${misses} " +
+                    "entries=${entries} reusedGraph=${reused}")
+            }
             for (message in next.notifications) {
                 synchronized(mutex) {
                     if (stopping || ticket != generation) { break }
@@ -143,6 +162,7 @@ class AnalysisWorker {
             current = next
             completed = ticket
             invalidated = false
+            closedPaths.clear()
             if (let Some(graph) <- next.currentGraph) {
                 selected = graph.files.keys().toArray()
                 selectedDatabase = next.compilationDatabase
