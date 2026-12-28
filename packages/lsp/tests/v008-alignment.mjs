@@ -39,12 +39,12 @@ struct Aligned { var value: Int64 = 0 }
 
 public func asmUse(value: Int64): Int64 {
     unsafe {
-        asm!("mov {input}, {input}", input = in(reg) value, options(nomem, nostack))
+        asm("mov {input}, {input}", input = in(reg) value, options(nomem, nostack))
     }
     return value
 }
 
-global_asm!("call {target}", target = sym runtimeLeaf)
+globalAsm("call {target}", target = sym runtimeLeaf)
 `;
 fs.writeFileSync(sourcePath, source);
 
@@ -142,16 +142,24 @@ request(6, 'textDocument/completion', {textDocument: {uri: completionUri}, posit
 const completion = await take(value => value.id === 6);
 assert(completion.result.items.some(item => item.label === 'RuntimeFn'), JSON.stringify(completion));
 
-const asmCompletionText = 'func completionAsm(): Unit { unsafe { asm!("nop", options(no';
-const asmCompletionPath = path.join(directory, 'asm_completion_v008.cj');
-const asmCompletionUri = pathToFileURL(asmCompletionPath).href;
-const asmCompletionSource = `package lsp_v008\n${asmCompletionText}`;
-fs.writeFileSync(asmCompletionPath, asmCompletionSource);
-note('textDocument/didOpen', {textDocument: {uri: asmCompletionUri, languageId: 'cangjie', version: 1, text: asmCompletionSource}});
-await take(value => value.method === 'textDocument/publishDiagnostics' && value.params.uri === asmCompletionUri);
-request(8, 'textDocument/completion', {textDocument: {uri: asmCompletionUri}, position: {line: 1, character: asmCompletionText.length}});
-const asmCompletion = await take(value => value.id === 8);
-assert(asmCompletion.result.items.some(item => item.label === 'nomem'), JSON.stringify(asmCompletion));
+const asmCompletions = [
+  ['func completionAsm(): Unit { unsafe { as', 'asm'],
+  ['globalA', 'globalAsm'],
+  ['func completionAsm(): Unit { unsafe { asm("nop", options(no', 'nomem'],
+  ['globalAsm(".text", options(att', 'att_syntax'],
+];
+for (const [index, [line, expected]] of asmCompletions.entries()) {
+  const version = index + 2;
+  const textDocument = {uri: completionUri, version};
+  note('textDocument/didChange', {textDocument, contentChanges: [{text: `package lsp_v008\n${line}`}]});
+  await take(value => value.method === 'textDocument/publishDiagnostics' &&
+    value.params.uri === completionUri && value.params.version === version);
+  const id = index + 8;
+  request(id, 'textDocument/completion', {textDocument: {uri: completionUri}, position: {line: 1, character: line.length}});
+  const result = await take(value => value.id === id);
+  const item = result.result.items.find(item => item.label === expected);
+  assert.equal(item?.textEdit.newText, expected, JSON.stringify(result));
+}
 
 request(7, 'shutdown', null);
 await take(value => value.id === 7);

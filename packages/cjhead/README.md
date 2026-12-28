@@ -67,7 +67,7 @@ is written until every selected package has passed semantic analysis.
 
 `--target` selects the target triple for conditional declarations and standard
 library modules. JavaScript interop annotations such as `@JSExport` are available
-only with `--target wasm32-js`. Module-level `global_asm!` blocks are omitted.
+only with `--target wasm32-js`. Module-level `globalAsm` blocks are omitted.
 
 If `bin/resources/COPYRIGHT.txt` exists and contains non-whitespace text, its
 contents are prepended to each generated header. This optional resource can be

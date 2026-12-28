@@ -63,6 +63,7 @@ const fixtures=[
  {label:'empty-token',input:prefix+'func use(): Int64 { let answer = 42; return | }\n',name:'answer',type:'answer: Int64'},
 
  {label:'local',input:prefix+'main(): Int64 { let answer: Int64 = 42; return an| }\n',name:'answer',type:'answer: Int64',absent:['noSuchName']},
+ {label:'wasm-call',input:prefix+'func wasm(n: Int64): Int64 { n }\nfunc use(output: Int64): Int64 { wasm(ou|tput) }\n',name:'output',type:'output: Int64',absent:['out']},
  {label:'shadow',input:prefix+'func use(): Unit { let shadow: Int64 = 1; if (true) { let shadow: Bool = true; let value = sh| } }\n',name:'shadow',type:'shadow: Bool'},
  {label:'member',input:generic+'func use(box: Box<Int64>): Int64 { return box.va| }\n',name:'value',type:'value: Int64',absent:['secret']},
  {label:'member-all',input:generic+'func use(box: Box<Int64>): Int64 { return box.| }\n',name:'value',type:'value: Int64',absent:['secret']},

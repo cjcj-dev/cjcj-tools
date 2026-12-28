@@ -26,7 +26,7 @@ function head(name, args = [], input = path.join(fixtures, name)) {
 check('annotations stay and module assembly is omitted', () => {
   const text = head('low-level');
   for (const kept of ['@C[align: 64]', '@C[packed]', '@RuntimeFn', 'visible']) assert(text.includes(kept), kept);
-  assert.doesNotMatch(text, /global_asm|hidden/);
+  assert.doesNotMatch(text, /globalAsm|cjhead_asm_marker|hidden/);
 });
 check('local signatures follow --enable-local-mode', () => {
   const input = path.join(work, 'local-input');
@@ -55,7 +55,7 @@ check('declarations written by a macro keep their signatures', () => {
   const text = head('asm-macro-use', ['--import-path', macros, '--macro-path', library]);
   assert.match(text, /public func expanded\(\): Int64/);
   assert.match(text, /public func generated\(text!: String = "a \\"quoted\\" value"\): String/);
-  assert.doesNotMatch(text, /global_asm|cjhead_expanded_marker|747474/);
+  assert.doesNotMatch(text, /globalAsm|cjhead_expanded_marker|747474/);
 });
 fs.writeFileSync(path.join(work, 'assertions.json'), JSON.stringify(results, null, 2));
 console.log(`${results.filter(r => r.pass).length}/${results.length} passed`);

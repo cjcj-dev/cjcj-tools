@@ -13,7 +13,7 @@ func modal(value: Int64 @local!): Int64 @local? { value }
 
 unsafe func demo(value: Int64): Unit {
     var output: Int64 = 0
-    asm!(
+    asm(
         "mov {dst}, {src}", // preserve asm comment
         dst = out("rax") output,
         src = in(reg) value,
@@ -23,7 +23,7 @@ unsafe func demo(value: Int64): Unit {
 }
 
 @When[arch == "x86_64"]
-global_asm!(
+globalAsm(
     ".text",
     "nop",
     options(att_syntax)

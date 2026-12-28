@@ -28,8 +28,8 @@ const compatible = run => { assert.equal(run.rc, 0, run.text); assert.match(run.
 
 check('identical libraries are compatible', () => compatible(compare(base, base)));
 check('module assembly and inline assembly are not part of the interface', () => {
-  const assembly = library('assembly', 'global_asm!("cjcompat_marker:", "ret")\n' +
-    'func fence(): Unit { unsafe { asm!("nop") } }\n' + leaf);
+  const assembly = library('assembly', 'globalAsm("cjcompat_marker:", "ret")\n' +
+    'func fence(): Unit { unsafe { asm("nop") } }\n' + leaf);
   compatible(compare(base, assembly));
   compatible(compare(assembly, base));
 });

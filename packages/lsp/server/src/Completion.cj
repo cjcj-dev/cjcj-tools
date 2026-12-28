@@ -176,11 +176,14 @@ class CompletionRequest {
                 candidates.add(("wasm_stack_switching", tr("Wasm stack-switching conditional", "Wasm 栈切换条件")))
             }
         }
-        if (prefix == "asm" || prefix == "global_asm") {
-            candidates.add(("asm!", tr("inline assembly expression", "内联汇编表达式")))
-            candidates.add(("global_asm!", tr("global assembly declaration", "全局汇编声明")))
+        let word = original.text[span.first..span.last]
+        if (prefix.size >= 2 && "asm".startsWith(word)) {
+            candidates.add(("asm", tr("inline assembly expression", "内联汇编表达式")))
         }
-        if (before.contains("asm!(") || before.contains("global_asm!(")) {
+        if (prefix.startsWith("globalA") && "globalAsm".startsWith(word)) {
+            candidates.add(("globalAsm", tr("global assembly declaration", "全局汇编声明")))
+        }
+        if (span.inAssembly) {
             for (entry in [
                 ("in", tr("inline assembly input operand", "内联汇编输入操作数")),
                 ("out", tr("inline assembly output operand", "内联汇编输出操作数")),
@@ -191,7 +194,7 @@ class CompletionRequest {
                 ("sym", tr("inline assembly symbol operand", "内联汇编符号操作数")),
                 ("options", tr("inline assembly options clause", "内联汇编选项子句")),
                 ("clobber_abi", tr("inline assembly ABI clobber clause", "内联汇编 ABI clobber 子句"))]) { candidates.add(entry) }
-            if (before.contains("options(")) {
+            if (span.inAssemblyOptions) {
                 for (entry in [
                     ("pure", tr("assembly option", "汇编选项")), ("nomem", tr("assembly option", "汇编选项")),
                     ("readonly", tr("assembly option", "汇编选项")), ("preserves_flags", tr("assembly option", "汇编选项")),

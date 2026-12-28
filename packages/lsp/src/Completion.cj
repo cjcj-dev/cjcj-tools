@@ -11,15 +11,23 @@ public class CompletionSpan {
     public let first: Int64
     public let last: Int64
     public let prefix: String
+    public let inAssembly: Bool
+    public let inAssemblyOptions: Bool
     public init(text: String, position: ProtocolPosition) {
         let offset = ProtocolOffset(text, position)
-        let bounds = identifierBounds(text, offset)
-        first = bounds[0]; last = bounds[1]
+        let (start, end, calls) = identifierBounds(text, offset)
+        first = start; last = end
         prefix = text[first..offset]
+        inAssemblyOptions = calls.size >= 2 && calls[calls.size - 1] == "options" &&
+            isAssembly(calls[calls.size - 2])
+        inAssembly = inAssemblyOptions || (!calls.isEmpty() && isAssembly(calls[calls.size - 1]))
     }
-    private static func identifierBounds(text: String, offset: Int64): Array<Int64> {
+    private static func isAssembly(name: String): Bool { name == "asm" || name == "globalAsm" }
+    private static func identifierBounds(text: String, offset: Int64): (Int64, Int64, ArrayList<String>) {
         let diagnostics = DiagnosticEngine()
         let lexer = Lexer(text, diagnostics, SourceManager())
+        var calls = ArrayList<String>()
+        var previous = ""
         var start = offset
         var end = offset
         var chosen = false
@@ -28,8 +36,14 @@ public class CompletionSpan {
             if (token.kind == TokenKind.END) { break }
             let begin = byteOffset(text, token.Begin().line, token.Begin().column)
             let finish = begin + token.Length()
+            // Only open calls at the cursor count. A substring search also matches wasm() and literal text.
+            if (finish <= offset && token.kind != TokenKind.NL) {
+                if (token.kind == TokenKind.LPAREN) { calls.add(previous) }
+                if (token.kind == TokenKind.RPAREN && !calls.isEmpty()) { calls.remove(at: calls.size - 1) }
+                previous = if (token.kind == TokenKind.IDENTIFIER) { token.Value() } else { "" }
+            }
             if (begin <= offset && offset <= finish) {
-                if (token.kind == TokenKind.IDENTIFIER) {
+                if (token.kind == TokenKind.IDENTIFIER || (token.kind == TokenKind.AS && offset == finish)) {
                     start = begin; end = finish; chosen = true
                 } else if ((token.kind == TokenKind.STRING_LITERAL || token.kind == TokenKind.MULTILINE_STRING) &&
                     offset < finish) {
@@ -39,8 +53,9 @@ public class CompletionSpan {
                         let left = byteOffset(text, part.begin.line, part.begin.column) + 2
                         let right = left + part.value.size - 3
                         if (left <= offset && offset <= right) {
-                            let inner = identifierBounds(text[left..right], offset - left)
-                            start = left + inner[0]; end = left + inner[1]; chosen = true; inside = true; break
+                            let (innerStart, innerEnd, innerCalls) = identifierBounds(text[left..right], offset - left)
+                            start = left + innerStart; end = left + innerEnd; calls = innerCalls
+                            chosen = true; inside = true; break
                         }
                     }
                     if (!inside) { throw IllegalArgumentException("Completion inside literal text is not a semantic reference") }
@@ -56,7 +71,7 @@ public class CompletionSpan {
             }
         }
         if (diagnostics.GetErrorCount() != 0) { throw IllegalArgumentException("Completion requires a lexically valid snapshot") }
-        return [start, end]
+        return (start, end, calls)
     }
     private static func byteOffset(text: String, line: Int64, column: Int64): Int64 {
         var row: Int64 = 1; var offset: Int64 = 0

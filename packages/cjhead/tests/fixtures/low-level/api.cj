@@ -1,6 +1,6 @@
 package lowlevel
 
-global_asm!("cjhead_asm_marker:", "ret")
+globalAsm("cjhead_asm_marker:", "ret")
 
 @C[align: 64]
 public struct Aligned {
