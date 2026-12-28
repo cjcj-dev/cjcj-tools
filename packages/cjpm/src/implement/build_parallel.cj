@@ -447,7 +447,7 @@ private func createArtifactGroup(compileTask: CompileTask): ArtifactGroup {
         case Obj => 
             let name = getOutput(compileTask).getOrThrow()
             ArtifactGroup(artifact(name, CheckTimestamp), cjo())
-        case Unknown(_) => ArtifactGroup(Artifact("", CheckExists), cjo())
+        case CompilerPlugin | Unknown(_) => ArtifactGroup(Artifact("", CheckExists), cjo())
     }
 }
 
@@ -480,6 +480,9 @@ private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileT
     let comp: () -> CompilerOptions = { =>
         let res = appendCommandOptions(compileTask)
         res.add(all: compilerInputCacheOptions(res))
+        if (let Some(pkg) <- buildConfig.resolveItemMap.get(compileTask.fullName) && !pkg.pluginArgs.isEmpty()) {
+            res.add("cjpm-plugins:${pluginCacheKey(pkg)}")
+        }
         res.add(all: appendCompilerOptions(compileTask))
         if (!compileTask.linkOption.isEmpty() && compileTask.outputType != Obj &&
             (compileTask.outputType != Static || compileTask.requiredForTests)) {
@@ -652,6 +655,13 @@ extend PackageSource <: SerializableIncData<PackageSource> {
         }
         return None
     }
+}
+
+func pluginCacheKey(pkg: ResolveItem): String {
+    if (pkg.pluginArgs.isEmpty()) { return "" }
+    let inputs = pkg.pluginArgs.clone()
+    inputs.add(all: pkg.pluginHashes)
+    return CompilerOptions.fromArgs(inputs).optionsHash.toString()
 }
 
 private struct CompilerOptions <: Serializable<CompilerOptions> {
@@ -1314,11 +1324,14 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
     // Specific to the `--target` platform
     // `isNativeForCross == true` - package needs to be compiled with `host` target to be used by or is a `macro package` 
     func createForTarget(isNativeForCross!: Bool = false): ArrayList<CompileTask> {
-        let targetDir = if (isNativeForCross) { buildConfig.globalConfig.nativeDir } else { buildConfig.globalConfig.targetDir }
-
-        let isCrossCompile = buildConfig.isCrossCompile && !isNativeForCross
-
-        let target = if (isCrossCompile) {
+        // A workspace may contain both application modules and plugin authors.
+        let host = isNativeForCross || r.pluginTarget == Some("native")
+        let guest = !host && r.pluginTarget == Some("wasm")
+        let targetDir = if (host) { buildConfig.globalConfig.nativeDir } else { buildConfig.globalConfig.targetDir }
+        let isCrossCompile = !host && (buildConfig.isCrossCompile || guest)
+        let target = if (guest && !isWasmWasiTarget(crossCompileTarget) && crossCompileTarget != WASM_WASIP2_TARGET) {
+            r.pluginWasiTarget
+        } else if (isCrossCompile) {
             crossCompileTarget
         } else { targetConfigName }
         let isWasm = isWasmTarget(target)
@@ -1384,11 +1397,16 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
 
             let taskId = TaskId.Compile(fullName, target, isDebug, mockSupported, outputType, sourceSetDir)
 
-            let filename = if (outputType == Exe && buildConfig.packageList.exe.size <= 1 && !COMMON_INFO.inWorkspace) {
+            let pluginOutput = r.isPluginRoot() && product && !requiredForTests
+            let filename = if (pluginOutput) {
+                fullName
+            } else if (outputType == Exe && buildConfig.packageList.exe.size <= 1 && !COMMON_INFO.inWorkspace) {
                 buildConfig.exeName
             } else { fullName }
 
-            let targetPath = if (outputType == Exe) {
+            let targetPath = if (pluginOutput) {
+                buildConfig.globalConfig.originDir
+            } else if (outputType == Exe) {
                 Path(targetDir).join(BIN).join(sourceSetDir).toString()
             } else {
                 Path(targetDir).join(swapOrgName(rootPkgName)).join(sourceSetDir).toString()
@@ -1477,7 +1495,9 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
                 requiresOnlyTypeInfo: requiresOnlyTypeInfo,
                 wasmJsAssets: if (isWasmJsTarget(target) && product) { r.wasmJsAssets } else { ArrayList<String>() },
                 wasmThreads: buildConfig.wasmThreads,
-                compilerFlags: if (isNativeForCross || isMacro) { ArrayList<String>() } else { buildConfig.compilerFlags },
+                compilerFlags: if (isNativeForCross || isMacro || (host && buildConfig.isCrossCompile)) {
+                    ArrayList<String>()
+                } else { buildConfig.compilerFlags },
                 modulePath: r.modulePath,
                 packageVersion: r.version
             )

@@ -25,6 +25,7 @@ let MAX_CJC_JOBS: Int64 = 999999999
 // Command build implement.
 public func doBuild(tomlInfo: TomlInfo, buildConfig: BuildConfig, isScriptDep!: Bool = false,
     rootTomlDocument!: ?ModuleTomlDocument = None): Bool {
+    if (!isScriptDep && !configurePluginTarget(tomlInfo, buildConfig)) { return false }
     // check top-level build-related configuration
     if (!checkBuildConfiguration(tomlInfo, buildConfig)) {
         return false
@@ -33,6 +34,10 @@ public func doBuild(tomlInfo: TomlInfo, buildConfig: BuildConfig, isScriptDep!: 
     let curResolveData: ModuleResolve = generateResolveData(buildConfig, tomlInfo, isScriptDep,
         rootTomlDocument: rootTomlDocument) ?? return false
 
+    return buildResolvedPackages(buildConfig, curResolveData, isScriptDep)
+}
+
+func buildResolvedPackages(buildConfig: BuildConfig, curResolveData: ModuleResolve, isScriptDep: Bool): Bool {
     // record '.cjpm-history' file at originTargetPath
     let resolveString = curResolveData.serialize().toJson().toJsonString()
     let historyFile = Path(buildConfig.originTargetPath).join(HISTORY_FILE_NAME).toString()
@@ -72,11 +77,12 @@ public func doBuild(tomlInfo: TomlInfo, buildConfig: BuildConfig, isScriptDep!: 
         return false
     }
 
-    if (!startBuild(buildConfig, curResolveData)) {
+    if (!startBuild(buildConfig, curResolveData) || !writePluginManifests(buildConfig, curResolveData.resolves)) {
         return false
     }
 
-    if (!buildConfig.globalConfig.isTest && buildConfig.globalConfig.isVerbose && buildConfig.packageList.exe.size > 0) {
+    if (!buildConfig.globalConfig.isTest && buildConfig.globalConfig.isVerbose &&
+        curResolveData.resolves.iterator().any { pkg => pkg.outputType == Exe && !pkg.isPluginRoot() }) {
         println(tr("   Finished `build` profile compilation", "   `build` 配置编译完成"))
         println(tr("   Executable files at `${Path(buildConfig.globalConfig.targetDir).join(BIN)}`",
             "   可执行文件位于 `${Path(buildConfig.globalConfig.targetDir).join(BIN)}`"))
@@ -198,11 +204,9 @@ func hasRealOption(cmdOption: HashSet<String>, resolves: ArrayList<ResolveItem>)
     return true
 }
 
-// Resolve dependencies and generate .cjpm-history file.
-func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: Bool,
-    rootTomlDocument!: ?ModuleTomlDocument = None): Option<ModuleResolve> {
+func prepareTargetDirectory(buildConfig: BuildConfig, tomlInfo: TomlInfo): Bool {
     if (!replaceEnvforTargetDir(tomlInfo, Path(buildConfig.globalConfig.rootPath).join(CONFIG_FILE_NAME).toString())) {
-        return Option<ModuleResolve>.None
+        return false
     }
     var configFileDir: String
     if (tomlInfo.isPkgConfig) {
@@ -214,12 +218,19 @@ func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptD
 
     buildConfig.globalConfig.targetDir = getOriginTargetDirectory(buildConfig.globalConfig.targetDir,
         buildConfig.globalConfig.rootPath, buildConfig.targetDir, configFileDir, true) ??
-        return Option<ModuleResolve>.None
+        return false
     buildConfig.globalConfig.originDir = buildConfig.globalConfig.targetDir
     buildConfig.originTargetPath = if (buildConfig.isCrossCompile && isWasmCrossCompile()) {
         Path(buildConfig.globalConfig.targetDir).join(crossCompileTarget).toString()
     } else { buildConfig.globalConfig.targetDir }
 
+    true
+}
+
+// Resolve dependencies and generate .cjpm-history file.
+func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: Bool,
+    rootTomlDocument!: ?ModuleTomlDocument = None): Option<ModuleResolve> {
+    if (!prepareTargetDirectory(buildConfig, tomlInfo)) { return None }
     if (!replaceEnvforScriptDir(tomlInfo, Path(buildConfig.globalConfig.rootPath))) {
             return Option<ModuleResolve>.None
     }
@@ -281,6 +292,11 @@ func getResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: B
     if (!flag) {
         return Option<ModuleResolve>.None
     }
+    return prepareResolvedPackages(buildConfig, tomlInfo, dm, isScriptDep)
+}
+
+func prepareResolvedPackages(buildConfig: BuildConfig, tomlInfo: TomlInfo, dm: DepModel,
+    isScriptDep: Bool): ?ModuleResolve {
     buildConfig.jsonInformation = dm.jsonMap
     buildConfig.globalConfig.scriptList = dm.globalConfig.scriptList
     buildConfig.globalConfig.overrideCompileOption = combineOptionString(
@@ -307,6 +323,11 @@ func getResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: B
     let superPkgList = ArrayList<SuperPackageConfig>()
     for (k in dm.readyPkgs) {
         var pkg = dm.packageDepMap[k]
+        if (pkg.outputType == CompilerPlugin) {
+            let target = buildConfig.pluginTarget ?? pkg.pluginTarget.getOrThrow()
+            pkg.pluginTarget = target
+            pkg.outputType = if (!pkg.isPluginRoot()) { Static } else if (target == "wasm") { Exe } else { Dynamic }
+        }
         if (let Some(v) <- pkg.superPkgCfg) {
             superPkgList.add(v)
         }
@@ -321,6 +342,7 @@ func getResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptDep: B
         }
         resolves.add(dm.packageDepMap[k])
     }
+    if (!isScriptDep && !resolveCompilerPlugins(buildConfig, tomlInfo, resolves)) { return None }
     buildConfig.binDepMap = dm.binDepMap
     buildConfig.crossBinDepMap = dm.crossBinDepMap
     buildConfig.targetMacroMods = dm.targetMacroMods
@@ -522,6 +544,11 @@ func constructCjcInvocation(compileTask: CompileTask, buildConfig: BuildConfig):
 
     res.add(all: appendImportPaths(compileTask, buildConfig))
     res.add(all: appendCommandOptions(compileTask))
+    if (compileTask.prevStageObj.isNone()) {
+        if (let Some(pkg) <- buildConfig.resolveItemMap.get(compileTask.fullName)) {
+            res.add(all: pkg.pluginArgs)
+        }
+    }
     if (compileTask.outputType != Obj) {
         res.add(all: getDepLinkCommand(compileTask, buildConfig))
     }
@@ -570,7 +597,7 @@ private let CJC_STRING_OPTIONS = HashSet<String>([
     "--sanitizer-coverage-level", "--render-chir", "--int-overflow", "--opt-options", "--llc-options", "--link-option", "--link-options", "-L",
     "--library-path", "-l", "--library", "-B", "--toolchain", "--target", "--wasm-wit", "--wasm-world",
     "--wasm-adapter", "--wasm-js-asset", "--target-cpu", "--target-features", "--sysroot", "--output-type", "--compile-target",
-    "--opt-pass-options", "--module-name", "-p", "--package", "--import-path", "--plugin", "--common-part-cjo",
+    "--opt-pass-options", "--module-name", "-p", "--package", "--import-path", "--plugin", "--plugin-option", "--common-part-cjo",
     "--common-part-chir", "--save-temps", "--warn-off", "-Woff", "--warn-on", "-Won", "--error-count-limit",
     "-j", "--jobs", "--apc-split-num", "--sanitize", "--obf-sym-input-mapping", "--obf-sym-output-mapping",
     "--obf-apply-mapping-file", "--obf-sym-prefix", "--obf-config", "--obf-level", "--obf-seed", "--print-bchir",

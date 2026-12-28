@@ -24,6 +24,7 @@ const TARGET_CONFIG = "target"
 const SOURCE_SET_CONFIG = "source-set"
 
 public class TomlInfo <: Serializable<TomlInfo> {
+    public var compilerPlugins = HashMap<String, CompilerPluginConfig>()
     public var pkg: Package = Package()
     public var workspace: WorkSpace = WorkSpace()
     public var dependencies: HashMap<String, DepInfo> = HashMap<String, DepInfo>()
@@ -100,6 +101,7 @@ public class TomlInfo <: Serializable<TomlInfo> {
                 result.isWorkSpaceConfig = true
             case None => ()
         }
+        result.compilerPlugins = parseCompilerPlugins(dms.get("compiler-plugins"))
         result.dependencies = HashMap<String, DepInfo>.deserialize(
             (dms.get(DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
         result.testDependencies = HashMap<String, DepInfo>.deserialize(
@@ -396,6 +398,14 @@ public class ModuleTomlDocument {
     public func toTomlInfo(): Option<TomlInfo> {
         try {
             // Dependency resolution mutates TomlInfo, so every consumer must receive a fresh instance.
+            if (let Some(plugins) <- mapping.get("compiler-plugins")) {
+                checkPluginLiterals(plugins, "compiler-plugins")
+            }
+            if (let Some(value) <- mapping.get(PACKAGE) && let Some(pkg) <- (value as TomlObject)) {
+                for (key in ["plugin-id", "plugin-target"]) {
+                    if (let Some(literal) <- pkg.get(key)) { checkPluginLiterals(literal, "package.${key}") }
+                }
+            }
             let tomlInfo = TomlInfo.deserialize(DataModel.fromToml(mapping))
             tomlInfo.multiplatformConfig = parseCJMPConfigSchema(mapping).getOrThrow { errs =>
                 Exception(errs |> collectString(delimiter: "\n"))

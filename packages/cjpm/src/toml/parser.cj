@@ -423,7 +423,8 @@ public class Parser {
         var outerKey = this.currentKey
         var wasInInline = this.inInlineTable // Save previous state
 
-        this.context.append(this.currentKey)
+        // A nested table must not mutate the saved context used for the next sibling key.
+        this.context = this.context.add(this.currentKey)
         let prevContext = this.context.clone()
         this.currentKey = ""
         this.inInlineTable = true // Mark that we're now processing inline table contents
@@ -466,7 +467,6 @@ public class Parser {
                         hash[ctx] = to
                         hash = to.value
                 }
-                hash = hash[ctx].asObject().value
             }
             hash[this.currentKey] = val
             this.context = prevContext

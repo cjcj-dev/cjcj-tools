@@ -36,7 +36,8 @@ func getBoolOption(argMap: HashMap<String, String>, shortArg: String, longArg: S
     return (argMap.contains(shortArg) || argMap.contains(longArg))
 }
 
-public func getParseOption(sysArgs: Array<String>, shortArg: String, longArgList: Array<String>):
+public func getParseOption(sysArgs: Array<String>, shortArg: String, longArgList: Array<String>,
+    values!: ?ArrayList<(String, String)> = None):
     (HashMap<String, String>, Array<String>) {
     let longOptions = HashMap<String, Bool>()
     for (spec in longArgList where !spec.isEmpty()) {
@@ -54,6 +55,7 @@ public func getParseOption(sysArgs: Array<String>, shortArg: String, longArgList
         index++
         if (let Some((key, takesValue, suffix)) <- matchOption(arg, shortArg, longOptions)) {
             if (let Some(value) <- suffix) {
+                values?.add((key, value))
                 argMap.add(key, value)
                 continue
             }
@@ -63,6 +65,7 @@ public func getParseOption(sysArgs: Array<String>, shortArg: String, longArgList
             }
             // Legacy cjpm permits an option value that starts with '-'.
             if (index < sysArgs.size) {
+                values?.add((key, sysArgs[index]))
                 argMap.add(key, sysArgs[index])
                 index++
                 continue

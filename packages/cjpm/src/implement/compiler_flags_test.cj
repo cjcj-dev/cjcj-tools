@@ -11,6 +11,7 @@ class CompilerFlagsTest {
     @TestCase
     func valueOptionsConsumeNextToken(): Unit {
         for (option in ["--wasm-wit", "--wasm-world", "--wasm-adapter", "--runtime-abi", "--target-features", "--pgo-use",
+            "--plugin", "--plugin-option",
             "--target", "--output-type", "--compile-target", "--int-overflow", "--sanitize", "--jobs", "-j", "-Woff", "-Won",
             "--error-count-limit", "--backend", "--mock", "--obf-level", "--stack-trace-format"]) {
             @Expect(hasLtoCompileOption("${option} --lto=full"), false)

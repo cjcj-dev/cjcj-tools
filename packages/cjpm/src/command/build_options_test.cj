@@ -64,3 +64,26 @@ func cliLinkAndCompileOptionsExpandEnvVarsAndAllowOrigin(): Unit {
         }
     }
 }
+
+@Test
+func pluginTargetOverrides(): Unit {
+    for (target in ["native", "wasm", "wasm32-wasi", ""]) {
+        let config = BuildConfig()
+        let (options, rest) = getParseOption(["--plugin-target=${target}"], BUILD_SHORT_OPTION, BUILD_LONG_OPTION)
+        @Assert(rest.isEmpty())
+        let valid = handlePluginTarget(options, config)
+        @Assert(valid, target == "native" || target == "wasm")
+        if (valid) { @Assert(config.pluginTarget, Some(target)) }
+    }
+}
+
+@Test
+func repeatedPluginFlagsPreserveValues(): Unit {
+    let values = ArrayList<(String, String)>()
+    let args = ["--plugin-option", "one:key=a b", "--plugin-option=two:key=1=2"]
+    let (_, rest) = getParseOption(args, BUILD_SHORT_OPTION, BUILD_LONG_OPTION, values: values)
+    let config = BuildConfig()
+    @Assert(rest.isEmpty())
+    @Assert(handlePluginFlags(values, config))
+    @Assert(config.cliPluginFlags.toArray(), ["--plugin-option", "one:key=a b", "--plugin-option", "two:key=1=2"])
+}

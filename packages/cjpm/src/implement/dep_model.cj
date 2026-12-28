@@ -977,7 +977,7 @@ class DepModel {
                 continue
             }
 
-            if(!v.outputType.isValid) {
+            if (!v.outputType.isValid || v.outputType == CompilerPlugin) {
                 if (let str <- v.outputType.toString() && !str.isEmpty()) {
                     eprintln(tr("Error: the output-type '${str}' is invalid which is listed" +
                         " in 'package-configuration' field at ${getPath(pkg.path, CONFIG_FILE_NAME)}",
@@ -1242,6 +1242,9 @@ class DepModel {
         }
 
         for (d in info.dependencies where !d.isStdlibPackage) {
+            // Native plugin APIs are supplied by the compiler host and must not be linked into the plugin.
+            if (pkgInfo.outputType == CompilerPlugin && (d.packageName.startsWith("cjcj::") ||
+                d.packageName == "cjcj.plugin" || d.packageName.startsWith("cjcj.plugin."))) { continue }
             let depRootPkgName: String = getRootPkgName(d.packageName)
             if (!directDeps.contains(depRootPkgName)) {
                 synchronized(this.errPrintMtx) {

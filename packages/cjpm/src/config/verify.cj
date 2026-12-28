@@ -242,8 +242,8 @@ func cjcVersionCheck(text: String, path: String): Bool {
 // Check output_type in cjpm.toml.
 func outputTypeCheck(text: String, path: String): Bool {
     if (!OutputType.fromString(text).isValid) {
-        eprintln(tr("Error: the 'output-type' field in ${path} is wrong, optional value are '${Static}/${Dynamic}/${Exe}'.",
-            "错误：${path} 中的 'output-type' 字段不正确，可选值为 '${Static}/${Dynamic}/${Exe}'。"))
+        eprintln(tr("Error: the 'output-type' field in ${path} is wrong, optional value are '${Static}/${Dynamic}/${Exe}/${CompilerPlugin}'.",
+            "错误：${path} 中的 'output-type' 字段不正确，可选值为 '${Static}/${Dynamic}/${Exe}/${CompilerPlugin}'。"))
         return false
     }
     return true

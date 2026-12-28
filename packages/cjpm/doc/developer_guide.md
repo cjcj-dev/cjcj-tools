@@ -15,7 +15,7 @@ As shown in the architecture diagram, the overall structure of `cjpm` is as foll
 - Project Testing: `cjpm` supports compiling test code within projects and running unit tests. It supports both single-package testing and module-level testing.
 - Compiler Integration Module: This module facilitates interaction with the Cangjie compiler, implementing imperative compiler invocation and result forwarding.
 
-Note that `cjpm` is a package management tool for the Cangjie project, and its product types are static libraries, dynamic libraries, and executable binary. To complete the HAP/APP build and packaging of OpenHarmony, it is also necessary to use the DevEco Hvigor tool provided by DevEco Studio.
+Note that `cjpm` is a package management tool for the Cangjie project, and its product types are static libraries, dynamic libraries, executables, and compiler plugins. To complete the HAP/APP build and packaging of OpenHarmony, it is also necessary to use the DevEco Hvigor tool provided by DevEco Studio.
 
 ## Directory Structure
 
@@ -207,6 +207,23 @@ Key commands are described below:
 
 4. `clean` command:
     - Cleans build artifacts of the current Cangjie project.
+
+### Compiler plugins
+
+Use a plugin-capable SDK. Native plugins execute inside the host compiler, so load only trusted libraries. A workspace member inherits each plugin unless it defines an entry with the same name. Relative paths start at the directory containing the declaration.
+
+```toml
+[compiler-plugins]
+compose = { path = "../compose", options = { metrics = true } }
+router = { git = "https://example.org/router.git", tag = "v1.0.0", target = "wasm" }
+serde = { artifact = "plugins/serde.wasm", apply-to = ["app.model", "app.model.*"] }
+```
+
+Choose exactly one source per entry. Use `path` or `git` for a plugin package, or `artifact` for a prebuilt `.so`, `.dylib`, `.dll` or `.wasm` file. The `wasm` alias accepts only `.wasm`. Git accepts one optional `tag`, `branch` or full `commitId`. Set `enabled = false` to skip a plugin. Omit `apply-to` or use an empty array to select all packages in the module. A module name selects the whole module. A package name selects that package, and `pkg.*` selects its descendants.
+
+Option values may be strings, integers or booleans. The optional `id` overrides the plugin's declared ID. Without a declared ID, options use the entry name. Use `cjpm build --export-compile-commands compile_commands.json` to inspect the arguments. Source builds are cached under `<target-dir>/compiler-plugins`.
+
+To build a plugin, set `output-type = "compiler-plugin"` in `[package]`. The generated `<artifact>.plugin.json` records the ID, version, target, artifact path and SHA-256 digest. The manifest’s `id` uses `plugin-id` if set and the package name otherwise. The default `plugin-target = "native"` builds a host library even during cross-compilation. Set it to `"wasm"` for a WASI command. Override it using `cjpm build --plugin-target=wasm` or the consumer entry's `target`. Both accept `native` and `wasm`.
 
 ### Configuration Management
 

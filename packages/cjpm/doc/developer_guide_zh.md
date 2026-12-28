@@ -15,7 +15,7 @@
 - 项目测试：`cjpm` 支持编译项目中的测试代码并运行单元测试，`cjpm` 支持运行单包测试，也支持模块级的测试。
 - 编译器对接模块：用于与仓颉编译器交互的模块，实现了命令式编译器调用和调用结果转发。
 
-注意，`cjpm` 是仓颉项目的项目管理工具，它的产物类型是静态库、动态库和可执行二进制。如需完成 OpenHarmony 的 HAP/APP 构建打包，还需要配合 DevEco Studio 提供的 `DevEco Hvigor` 工具使用。
+注意，`cjpm` 是仓颉项目的项目管理工具，它的产物类型是静态库、动态库、可执行文件和编译器插件。如需完成 OpenHarmony 的 HAP/APP 构建打包，还需要配合 DevEco Studio 提供的 `DevEco Hvigor` 工具使用。
 
 ## 目录
 
@@ -197,6 +197,23 @@ Use "cjpm [subcommand] --help" for more information about a command.
 4. `clean` 命令：
 
     `clean` 命令会清除当前仓颉项目的编译产物。
+
+### 编译器插件
+
+请使用支持编译器插件的 SDK。原生插件在宿主编译器进程内运行，请仅加载可信的动态库。工作空间成员继承工作空间的插件配置，可通过同名条目覆盖。相对路径以声明该条目的配置文件所在目录为基准。
+
+```toml
+[compiler-plugins]
+compose = { path = "../compose", options = { metrics = true } }
+router = { git = "https://example.org/router.git", tag = "v1.0.0", target = "wasm" }
+serde = { artifact = "plugins/serde.wasm", apply-to = ["app.model", "app.model.*"] }
+```
+
+每个条目必须且只能指定一个来源。`path` 和 `git` 指向插件源码包，`artifact` 指向预编译的 `.so`、`.dylib`、`.dll` 或 `.wasm` 文件。别名 `wasm` 仅接受 `.wasm` 文件。Git 来源可选填 `tag`、`branch` 或完整的 `commitId` 之一。设置 `enabled = false` 可跳过插件。省略 `apply-to` 或使用空数组时，插件应用于模块中的所有包。模块名匹配整个模块，包名精确匹配指定包，`pkg.*` 匹配其各级子包。
+
+选项值可为字符串、整数或布尔值。可用 `id` 覆盖插件声明的 ID。未声明 ID 时，选项使用条目名。执行 `cjpm build --export-compile-commands compile_commands.json` 可查看编译参数。源码插件的构建缓存位于 `<target-dir>/compiler-plugins`。
+
+开发插件时，在 `[package]` 中设置 `output-type = "compiler-plugin"`。生成的 `<artifact>.plugin.json` 清单包含插件 ID、版本、构建目标、产物路径和 SHA-256 摘要。清单中的 `id` 使用 `plugin-id` 的值，未设置时使用包名。默认值 `plugin-target = "native"` 表示构建宿主平台的动态库，交叉编译时也按此规则处理。设置为 `"wasm"` 可构建 WASI 命令。可通过 `cjpm build --plugin-target=wasm` 或使用方插件条目的 `target` 覆盖目标，两者均支持 `native` 和 `wasm`。
 
 ### 配置管理
 

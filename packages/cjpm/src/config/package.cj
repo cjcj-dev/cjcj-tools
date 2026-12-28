@@ -34,6 +34,8 @@ public class Package <: Serializable<Package> {
     public var description: String = "nothing here"
     public var version: String = "1.0.0"
     public var outputType: OutputType = Unknown("")
+    public var pluginId: ?String = None
+    public var pluginTarget = "native"
     public var compileOption: String = ""
     public var overrideCompileOption: String = ""
     public var linkOption: String = ""
@@ -81,6 +83,10 @@ func serializePackage(pkg: Package): DataModel {
         .add(field<String>(OVERRIDE_COMPILE_OPTION, pkg.overrideCompileOption))
         .add(field<String>(LINK_OPTION, pkg.linkOption))
         .add(field<HashMap<String, PackageConfiguration>>(PACKAGE_CONFIGURATION, pkg.packageConfiguration))
+    if (pkg.outputType == CompilerPlugin) {
+        dms.add(field("plugin-target", pkg.pluginTarget))
+        if (let Some(id) <- pkg.pluginId) { dms.add(field("plugin-id", id)) }
+    }
     if (pkg.srcDir.isSet) {
         dms.add(field<String>(SRC_DIR, pkg.srcDir.value))
     } else {
@@ -105,6 +111,7 @@ func deserializePackage(dm: DataModel): Package {
         result.srcDir.modify(dmstr.getValue())
     }
     result.outputType = OutputType.deserialize((dms.get(OUTPUT_TYPE) as DataModelString) ?? DataModelString(""))
+    parsePluginPackage(result, dms)
     result.compileOption = String.deserialize((dms.get(COMPILE_OPTION) as DataModelString) ?? DataModelString(""))
     result.overrideCompileOption = String.deserialize(
         (dms.get(OVERRIDE_COMPILE_OPTION) as DataModelString) ?? DataModelString(""))

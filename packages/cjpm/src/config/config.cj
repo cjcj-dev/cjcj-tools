@@ -527,6 +527,7 @@ private let outputTypeToEnum: HashMap<String, OutputType> = HashMap(
     [
         ("static", Static),
         ("dynamic", Dynamic),
+        ("compiler-plugin", CompilerPlugin),
         ("executable", Exe),
         ("chir", Chir),
         ("obj", Obj)
@@ -537,6 +538,7 @@ private let outputTypeToEnum: HashMap<String, OutputType> = HashMap(
 public enum OutputType <: Serializable<OutputType> & ToString {
     | Static
     | Dynamic
+    | CompilerPlugin
     | Exe
     | Chir
     | Obj
@@ -547,7 +549,7 @@ public enum OutputType <: Serializable<OutputType> & ToString {
     public prop isValid: Bool {
         get() {
             match (this) {
-                case Static | Dynamic | Exe => true
+                case Static | Dynamic | CompilerPlugin | Exe => true
                 case Chir => false // This output type is currently for internal usage only
                 case Obj => false // This output type is currently for internal usage only
                 case Unknown(_) => false
@@ -559,7 +561,7 @@ public enum OutputType <: Serializable<OutputType> & ToString {
         get() {
             match (this) {
                 case Static | Dynamic => true
-                case Exe | Chir | Obj | Unknown(_) => false
+                case Exe | CompilerPlugin | Chir | Obj | Unknown(_) => false
             }
         }
     }
@@ -568,6 +570,7 @@ public enum OutputType <: Serializable<OutputType> & ToString {
         match (this) {
             case Static => "static"
             case Dynamic => "dynamic"
+            case CompilerPlugin => "compiler-plugin"
             case Exe => "executable"
             case Chir => "chir"
             case Obj => "obj"
@@ -579,7 +582,7 @@ public enum OutputType <: Serializable<OutputType> & ToString {
         get() {
             match (this) {
                 case Static => "staticlib"
-                case Dynamic => "dylib"
+                case Dynamic | CompilerPlugin => "dylib"
                 case Exe => "exe"
                 case Chir => "chir"
                 case Obj => "obj"
@@ -836,7 +839,7 @@ public struct PackageList {
             match (pkg.outputType) {
                 case Exe => exe.add(name)
                 case Dynamic => dylib.add(name)
-                case Static | Chir | Obj | Unknown(_) => ()
+                case Static | CompilerPlugin | Chir | Obj | Unknown(_) => ()
             }
         }
 
@@ -907,6 +910,8 @@ public enum CjcParallelConfig {
 
 public class BuildConfig <: CommandConfig {
     public var wasmThreads: Bool = false
+    public var pluginTarget: ?String = None
+    public let cliPluginFlags = ArrayList<String>()
     // Validated compiler options for the packages of the selected target. Host-only macro packages do not get them.
     public var compilerFlags = ArrayList<String>()
     public var cliOptLevel: ?String = None

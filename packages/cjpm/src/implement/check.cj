@@ -77,11 +77,26 @@ public func doCheck(memberModule: String, testCheck: Bool): Bool {
         return false
     }
 
-    var globalConfig: GlobalConfig = GlobalConfig()
+    let config = BuildConfig()
+    let globalConfig = config.globalConfig
+    if (!configurePluginTarget(tomlInfo, config)) { return false }
     globalConfig.isTest = testCheck
     let (dataModel, flag, _) = resolve(globalConfig)
     if (!flag) {
         return false
+    }
+    // Dependency scanning alone cannot run plugin semantic checks. Reuse the selected graph
+    // and the ordinary incremental compiler tasks only if a plugin actually applies.
+    if (dataModel.packageDepMap.values().iterator().any { pkg =>
+        effectivePlugins(tomlInfo, pkg).values().iterator().any { plugin =>
+            plugin.matches(pkg.rootPkgName, pkg.fullName)
+        }
+    }) {
+        globalConfig.isSkipScript = true
+        config.isIncremental = true
+        if (!prepareTargetDirectory(config, tomlInfo) || !checkBuildConfiguration(tomlInfo, config)) { return false }
+        let packages = prepareResolvedPackages(config, tomlInfo, dataModel, false) ?? return false
+        if (!buildResolvedPackages(config, packages, false)) { return false }
     }
     let res: String = String.join(dataModel.readyPkgs.toArray(), delimiter: " -> ")
     println(tr("The valid serial compilation order is:\n    ${res}", "有效的串行编译顺序为：\n    ${res}"))

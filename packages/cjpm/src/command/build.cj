@@ -14,6 +14,7 @@ import cjpm.util.tr
 import cjpm.config.*
 
 let BUILD_LONG_OPTION: Array<String> = ["verbose", "coverage", "output=", "target=", "enable-features=",
+    "plugin-target=", "plugin=", "plugin-option=",
     "export-compile-commands=", "no-feature-deduce", "incremental", "target-dir=", "jobs=", "lint", "mock", "member=",
     "skip-script", "wasm-threads", "opt-level=", "override-compile-option=", "link-option=", "override-link-option=",
     "freestanding", "runtime-abi=", "target-features=", "wasm-async", "wasm-jspi", "wasm-stack-switching",
@@ -37,6 +38,9 @@ Available options:
   --enable-features <value>     explicitly specify comma-separated list of features to be enabled
   --no-feature-deduce           disables auto-enabling of features, deduced from other options, machine properties, etc.
   -m, --member <value>          specify a member module of the workspace
+  --plugin <path>               load a compiler plugin (repeatable)
+  --plugin-option <id:key=value>  set a compiler plugin option (repeatable)
+  --plugin-target <native|wasm>  override the compiler plugin build target
   --target <value>              generate code for the given target platform
   --wasm-threads                pass the Wasm threads feature to the target compiler
   --freestanding                build without the implicit prelude and reflection metadata
@@ -82,6 +86,9 @@ let BUILD_USAGE_ZH: String = """
   --enable-features <value>     显式指定要启用的特性列表，以逗号分隔
   --no-feature-deduce           禁止根据其他选项、机器属性等自动启用特性
   -m, --member <value>          指定工作空间的成员模块
+  --plugin <path>               加载编译器插件（可重复）
+  --plugin-option <id:key=value>  设置编译器插件选项（可重复）
+  --plugin-target <native|wasm>  覆盖编译器插件的构建目标
   --target <value>              为指定的目标平台生成代码
   --wasm-threads                向目标编译器传递 Wasm 线程特性
   --freestanding                构建时不使用隐式 prelude 和反射元数据
@@ -167,7 +174,8 @@ class BuildCommand <: Handle {
             return false
         }
 
-        let options = ["-o", "--output", "--target", "--target-dir", "--export-compile-commands", "-m", "--member",
+        let options = ["-o", "--output", "--target", "--plugin-target", "--plugin", "--plugin-option",
+            "--target-dir", "--export-compile-commands", "-m", "--member",
             "--opt-level", "--override-compile-option", "--link-option", "--override-link-option", "--runtime-abi", "--target-features",
             "--wasm-wit", "--wasm-world", "--wasm-adapter", "--pgo-use"]
         for (val in options) {
@@ -201,7 +209,8 @@ class BuildCommand <: Handle {
             return doTopLevelBuild(buildConfig)
         }
 
-        let (argMap, unparseArgs) = getParseOption(this.arguments, BUILD_SHORT_OPTION, BUILD_LONG_OPTION)
+        let values = ArrayList<(String, String)>()
+        let (argMap, unparseArgs) = getParseOption(this.arguments, BUILD_SHORT_OPTION, BUILD_LONG_OPTION, values: values)
         let buildConfig = BuildConfig()
         let (database, databaseSet) = getArgValue(argMap, "--export-compile-commands")
         if (databaseSet) {
@@ -230,6 +239,7 @@ class BuildCommand <: Handle {
             return false
         }
 
+        if (!handlePluginTarget(argMap, buildConfig) || !handlePluginFlags(values, buildConfig)) { return false }
         buildConfig.isCrossCompile = handleCrossTarget(argMap) ?? return false
         buildConfig.wasmThreads = handleWasmThreads(argMap, buildConfig.isCrossCompile) ?? return false
         buildConfig.compilerFlags = handleCompilerFlags(argMap, buildConfig.isCrossCompile) ?? return false

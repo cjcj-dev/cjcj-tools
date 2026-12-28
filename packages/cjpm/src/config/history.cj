@@ -86,6 +86,18 @@ public class ResolveItem <: Serializable<ResolveItem> {
     public var packagePath: CJMPSource = CJMPSource.empty
     public var modulePath: String = ""
     public var fullName: String = ""
+    // Invocation-only inputs. Resolve from the current manifests and artifact bytes on every build.
+    public var compilerPlugins = HashMap<String, CompilerPluginConfig>()
+    public var pluginTarget: ?String = None
+    public var pluginId: ?String = None
+    public var pluginWasiTarget = WASM_WASI_TARGET
+    public let pluginArgs = ArrayList<String>()
+    public let pluginHashes = ArrayList<String>()
+
+    public func isPluginRoot(): Bool {
+        pluginTarget.isSome() && fullName == rootPkgName
+    }
+
     public var outputType: OutputType = Unknown("")
     public var compileOption: String = ""
     public var version: String = ""
@@ -117,6 +129,14 @@ public class ResolveItem <: Serializable<ResolveItem> {
 
     public init(toml: TomlInfo) {
         this.rootPkgName = toml.pkg.name
+        this.compilerPlugins = toml.compilerPlugins
+        if (toml.pkg.outputType == CompilerPlugin) {
+            this.pluginTarget = toml.pkg.pluginTarget
+            this.pluginId = toml.pkg.pluginId
+            if (toml.targetConfigMap.contains(WASM_WASIP2_TARGET)) {
+                this.pluginWasiTarget = WASM_WASIP2_TARGET
+            }
+        }
         this.outputType = toml.pkg.outputType
         this.compileOption = toml.pkg.compileOption
         this.nativeCompileOption = toml.pkg.nativeCompileOption

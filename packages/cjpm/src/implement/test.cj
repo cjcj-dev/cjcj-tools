@@ -347,6 +347,12 @@ func execPreTestArgs(testConfig: TestConfig): Bool {
             "错误：请先成功执行 '${generateBuildCmd(testConfig)}'"))
         return false
     }
+    for ((name, pkg) in buildConfig.resolveItemMap) {
+        if (let Some(testPkg) <- testConfig.packageDepMap.get(name)) {
+            testPkg.pluginArgs.add(all: pkg.pluginArgs)
+            testPkg.pluginHashes.add(all: pkg.pluginHashes)
+        }
+    }
     testConfig.rebuildList = buildConfig.rebuildList
     testConfig.testPkgs = HashSet<String>(buildConfig.packageList.test)
     testConfig.globalConfig.targetDir = targetDirectoryCache
@@ -639,6 +645,9 @@ func getLinkList(res: ModuleResolve, fullName: String, requires: HashSet<String>
             reduced.add(validCommand[index])
             index += 1
         }
+    }
+    if (let Some(pkg) <- testConfig.packageDepMap.get(fullName)) {
+        reduced.add(all: pkg.pluginArgs)
     }
     return reduced
 }
@@ -980,6 +989,10 @@ func wasmJsTestFingerprint(testConfig: TestConfig, pkg: PkgDescTest): ?String {
 // Every test compilation consumes its test sources, including mixed packages.
 func rebuildTestSources(testConfig: TestConfig, pkgSrcDir: CJMPSource, pkgName: PackageFqName): Bool {
     try {
+        let pkg = testConfig.packageDepMap[pkgName.value]
+        if (pluginCacheKey(pkg) != (testConfig.incrementalCache[pkgName.value].get("plugins") ?? "")) {
+            return true
+        }
         return getTestSourceHash(pkgSrcDir) != testConfig.incrementalCache[pkgName.value]["testSourceHash"]
     } catch (e: Exception) {
         // Old caches lack this input and must be upgraded by recompiling tests.
@@ -1053,6 +1066,7 @@ func saveTestIncremental(testConfig: TestConfig, testPkgsMap: HashMap<PackageFqN
             pkgCache.add("binTimeStamp", "")
         }
         // Record the same test-source input consumed by incremental selection.
+        pkgCache.add("plugins", pluginCacheKey(testConfig.packageDepMap[pkgDesc.fqname.value]))
         pkgCache.add("testSourceHash", getTestSourceHash(pkgDesc.srcDir))
         if (testConfig.isCrossCompile && isWasmCrossCompile()) {
             pkgCache.add("wasmThreads", testConfig.wasmThreads.toString())

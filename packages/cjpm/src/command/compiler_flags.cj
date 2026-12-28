@@ -106,3 +106,28 @@ func handleCompilerFlags(argMap: HashMap<String, String>, isCrossCompile: Bool):
     }
     flags
 }
+
+func handlePluginTarget(argMap: HashMap<String, String>, config: BuildConfig): Bool {
+    if (let Some(target) <- argMap.get("--plugin-target")) {
+        if (!validPluginTarget(target)) {
+            eprintln(tr("Error: '--plugin-target' must be 'native' or 'wasm'",
+                "错误：'--plugin-target' 必须为 'native' 或 'wasm'"))
+            return false
+        }
+        config.pluginTarget = target
+    }
+    true
+}
+
+// Keep repeated compiler flags in command-line order. The ordinary option map retains only the last value.
+func handlePluginFlags(values: ArrayList<(String, String)>, config: BuildConfig): Bool {
+    for ((key, value) in values where key == "--plugin" || key == "--plugin-option") {
+        if (value.isEmpty()) {
+            eprintln(tr("Error: the '${key}' option needs a value", "错误：选项 '${key}' 需要一个值"))
+            return false
+        }
+        let arg = if (key == "--plugin") { compilerInputPath(key, value) ?? return false } else { value }
+        config.cliPluginFlags.add(all: [key, arg])
+    }
+    true
+}
