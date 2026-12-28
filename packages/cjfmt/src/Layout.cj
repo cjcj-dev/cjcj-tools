@@ -11,19 +11,20 @@ class Layout {
     let syntax: Syntax
     let options: Options
     let mates = HashMap<Int64, Int64>()
-    let chainEnds = HashMap<Int64, Int64>()
-    let softDots = HashSet<Int64>()
     let breakDots = HashSet<Int64>()
     init(syntax: Syntax, options: Options) {
         this.syntax = syntax; this.options = options
-        for ((chain, chainEnd) in syntax.chains where chain.size >= 2) {
-            if (options.methodChain && chain.size >= options.chainLevel) {
+        let widths = Array<Int64>(syntax.tokens.size + 1, repeat: 0)
+        for (i in 0..syntax.tokens.size) { widths[i + 1] = widths[i] + Unicode.DisplayWidth(syntax.tokens[i].text) }
+        for ((chain, chainEnd) in syntax.chains) {
+            if (chain.size < 2) { continue }
+            let root = chain[chain.size - 1]
+            let begin = sourceOffset(syntax.source, root.begin)
+            let end = sourceOffset(syntax.source, chainEnd)
+            let length = widths[tokenAt(end)] - widths[tokenAt(begin)]
+            if ((options.methodChain && chain.size >= options.chainLevel) ||
+                (options.chainOverLength && length + options.indentWidth > options.lineLength)) {
                 for (member in chain) { breakDots.add(sourceOffset(syntax.source, member.dotPos)) }
-            } else if (options.chainOverLength) {
-                let begin = sourceOffset(syntax.source, chain[0].begin)
-                let end = sourceOffset(syntax.source, chainEnd)
-                chainEnds[begin] = max(end, chainEnds.get(begin) ?? begin)
-                for (member in chain) { softDots.add(sourceOffset(syntax.source, member.dotPos)) }
             }
         }
         let stack = ArrayList<Int64>()
@@ -138,11 +139,6 @@ class Layout {
         let left = syntax.tokens[previous]; let right = syntax.tokens[current]
         let a = left.text; let b = right.text
         if (breakDots.contains(right.first)) { return nest(hard(), options.indentWidth) }
-        if (softDots.contains(right.first)) {
-            // A line comment consumes everything up to the next physical newline.
-            let line = if (left.token.kind == TokenKind.COMMENT && a.startsWith("//")) { hard() } else { soft("") }
-            return nest(line, options.indentWidth)
-        }
         let gap = syntax.source.buffer[left.last..right.first]
         let lines = right.token.Begin().line - left.token.End().line
         let lineBreak = lines > 0 || gap.contains("\n") || gap.contains("\r")
@@ -167,7 +163,9 @@ class Layout {
         if (a == "." || a == "::" || a == "@" || a == "?." || a == "$" || a == "#") { return text("") }
         if (syntax.unary.contains(left.first)) { return text("") }
         if (syntax.binaryOperators.contains(left.first)) {
-            return if (syntax.operatorLines.contains(left.first)) { text(" ") } else { soft(" ") }
+            return if (syntax.operatorLines.contains(left.first)) { text(" ") } else {
+                soft(" ", penalty: if (["&&", "||", "??"].contains(a)) { 10 } else { 20 })
+            }
         }
         if ((a == "<" && syntax.angles.contains(left.first)) ||
             (b == ">" && syntax.angles.contains(right.first)) ||
@@ -187,43 +185,22 @@ class Layout {
         return text(" ")
     }
 
-    func hasComment(first: Int64, last: Int64): Bool {
-        for (i in first..last where syntax.tokens[i].token.kind == TokenKind.COMMENT) { return true }
-        return false
-    }
-    func suffixWidth(close: Int64): Int64 {
-        var i = close + 1
-        // Closing punctuation is printed on the same line as this group.
-        while (i < syntax.tokens.size && [")", "]", ",", ";"].contains(syntax.tokens[i].text)) { i++ }
-        var reserved = i - close - 1
-        if (i < syntax.tokens.size && syntax.tokens[i].text.startsWith("//") &&
-            syntax.tokens[i].token.Begin().line == syntax.tokens[close].token.End().line) {
-            reserved += 1 + Unicode.DisplayWidth(syntax.tokens[i].text.trimAsciiEnd())
-        }
-        return reserved
-    }
-
-    func listItems(first: Int64, last: Int64, forced: Bool): Doc {
-        let items = ArrayList<Doc>(); var start = first; var i = first
-        while (i < last) {
-            if (let Some(close) <- mates.get(i)) { if (close < last) { i = close } }
-            if (syntax.tokens[i].text == "," || i + 1 == last) {
-                let item = sequence(start, i + 1, true)
-                if (start == first) { items.add(item) }
-                else if (forced) { items.add(hard()); items.add(item) }
-                else { items.add(fillItem(item)) }
-                start = i + 1
-            }
-            i++
-        }
-        return concat(items)
-    }
     func sequence(first: Int64, last: Int64, inList: Bool, forced!: Bool = false, skipGroup!: Int64 = -1): Doc {
         let docs = ArrayList<Doc>()
         var i = first
         var previous: Int64 = -1
         while (i < last) {
             let t = syntax.tokens[i]
+            if (t.first != skipGroup) {
+                if (let Some(end) <- syntax.assignments.get(t.first)) {
+                    let stop = tokenAt(end)
+                    if (previous >= 0 && stop > i && stop <= last) {
+                        let literal = stop == i + 1 && (t.text.startsWith("\"") || t.text.startsWith("'") || t.text.startsWith("#"))
+                        docs.add(choice(sequence(i, stop, inList, skipGroup: t.first), options.indentWidth, literal))
+                        previous = stop - 1; i = stop; continue
+                    }
+                }
+            }
             docs.add(if (forced && previous >= 0 && syntax.tokens[previous].text == ",") { hard() } else { separator(previous, i, inList) })
             if (t.first != skipGroup) {
                 if (let Some(end) <- syntax.enumGroups.get(t.first)) {
@@ -234,20 +211,11 @@ class Layout {
                     }
                 }
             }
-            if (t.first != skipGroup) {
-                if (let Some(end) <- chainEnds.get(t.first)) {
-                    let stop = tokenAt(end)
-                    if (stop > i && stop <= last) {
-                        docs.add(group(sequence(i, stop, inList, skipGroup: t.first), suffix: suffixWidth(stop - 1)))
-                        previous = stop - 1; i = stop; continue
-                    }
-                }
-            }
             let binaryEnd = syntax.binaryGroups.get(t.first) ?? t.last
             var groupEnd = i + 1
             while (groupEnd < last && syntax.tokens[groupEnd].first < binaryEnd) { groupEnd++ }
             if (t.first != skipGroup && binaryEnd > t.last && groupEnd <= last && syntax.tokens[groupEnd - 1].last == binaryEnd) {
-                docs.add(group(nest(sequence(i, groupEnd, inList, skipGroup: t.first), options.indentWidth)))
+                docs.add(fill(nest(sequence(i, groupEnd, inList, skipGroup: t.first), options.indentWidth)))
                 i = groupEnd - 1
             } else if (let Some(end) <- syntax.opaque.get(t.first)) {
                 docs.add(macroPrefix(t, end))
@@ -257,9 +225,7 @@ class Layout {
                 if (close < last) {
                     let block = t.text == "{" && syntax.blocks.contains(t.first)
                     let forcedList = syntax.multiline.contains(t.first)
-                    let pack = !block && (t.text == "(" || t.text == "[") && !hasComment(i + 1, close)
-                    let inner = if (pack) { listItems(i + 1, close, forcedList) }
-                        else { sequence(i + 1, close, !block, forced: forcedList) }
+                    let inner = sequence(i + 1, close, !block, forced: forcedList)
                     let parts = ArrayList<Doc>()
                     parts.add(text(t.text))
                     if (i + 1 != close) {
@@ -268,17 +234,18 @@ class Layout {
                             parts.add(nest(concat(body), options.indentWidth)); parts.add(hard())
                         } else {
                             let space = if (t.text == "{") { " " } else { "" }
-                            let body = ArrayList<Doc>(); body.add(if (forcedList) { hard() } else { soft(space) }); body.add(inner)
-                            parts.add(nest(concat(body), options.indentWidth)); parts.add(if (forcedList) { hard() } else { soft(space) })
+                            let body = ArrayList<Doc>(); body.add(if (forcedList) { hard() } else { soft(space, penalty: 60) }); body.add(inner)
+                            parts.add(nest(concat(body), options.indentWidth)); parts.add(if (forcedList) { hard() } else { soft(space, penalty: 60) })
                         }
                     }
                     parts.add(text(syntax.tokens[close].text))
-                    let normal = if (block) { concat(parts) } else { group(concat(parts), suffix: suffixWidth(close)) }
+                    let normal = if (block) { concat(parts) } else if (forcedList) { group(concat(parts)) }
+                        else { group(fill(concat(parts))) }
                     if (!forcedList && t.text == "(" && i + 1 < close && syntax.ifBodies.contains(syntax.tokens[i + 1].first)) {
                         let brace = tokenAt(syntax.ifBodies[syntax.tokens[i + 1].first])
                         let header = ArrayList<Doc>([text("("), sequence(i + 1, brace + 1, true)])
                         let inline = ArrayList<Doc>([text("("), inner, text(")")])
-                        docs.add(Doc(7, children: [concat(header), concat(inline), normal]))
+                        docs.add(Doc(10, children: [concat(header), concat(inline), normal]))
                     } else { docs.add(normal) }
                     i = close
                 } else { docs.add(text(t.text)) }
