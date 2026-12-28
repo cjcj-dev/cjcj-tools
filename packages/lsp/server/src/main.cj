@@ -1,6 +1,7 @@
 package cangjie_lsp
 
 import std.collection.*
+import std.sync.*
 import std.env.{getStdOut, getStdErr, getVariable}
 import std.convert.*
 import std.fs.*
@@ -123,7 +124,11 @@ func documentPath(raw: String): String {
     return Path(documentPath(directory)).join(path.fileName).toString()
 }
 func parent(path: String): String { return Path(path).parent.toString() }
-func send(value: JsonValue): Unit { getStdOut().write(EncodeMessage(value.toString())); getStdOut().flush() }
+private let output = Mutex()
+func send(value: JsonValue): Unit {
+    let frame = EncodeMessage(value.toString())
+    synchronized(output) { getStdOut().write(frame); getStdOut().flush() }
+}
 func response(id: JsonValue, result: JsonValue): Unit {
     send(object([("jsonrpc", JsonString("2.0")), ("id", id), ("result", result)]))
 }
@@ -207,18 +212,11 @@ private func overlaps(start: ProtocolPosition, end: ProtocolPosition, span: Sema
 class Server {
     let sdk: String
     let documents = DocumentStore()
-    let semantics = HashMap<String, SemanticDocument>()
-    let packages = HashMap<String, PackageAnalysis>()
-    let lastGood = HashMap<String, PackageAnalysis>()
-    let recovery = HashMap<String, SemanticDocument>()
-    let pluginActions = HashMap<String, ArrayList<(SemanticLocation, JsonValue)>>()
+    let worker = AnalysisWorker()
+    var locale: Option<String> = None
     let openedUris = HashMap<String, String>()
     let workspaceRoots = HashSet<String>()
     let removedSources = HashSet<String>()
-    // Watcher events may arrive after analysis has already rejected a missing row.
-    var lastSelectedFiles: Array<String> = []
-    var currentGraph: Option<ProjectGraph> = None
-    var analyzedDatabase = ""
     var compilationDatabase = ""
     let cliLocaleExplicit: Bool
     var versionedEdits = false
@@ -228,6 +226,188 @@ class Server {
     var exitCode: Int64 = 1
     init(sdk: String, cliLocaleExplicit!: Bool = false) {
         this.sdk = sdk; this.cliLocaleExplicit = cliLocaleExplicit
+    }
+
+    func addWorkspace(uri: String): Unit {
+        let directory = filePath(uri)
+        if (!FileInfo(directory).isDirectory()) { throw IllegalArgumentException("Workspace is not a directory") }
+        workspaceRoots.add(directory)
+    }
+    func configure(value: JsonValue): Bool {
+        var localeExplicit = false
+        if (!cliLocaleExplicit) {
+            if (let Some(raw) <- localeOption(value)) {
+                if (initialized) { locale = Some(raw) }
+                else if (applyRequestedLocale(raw)) { localeExplicit = !isAutoLocale(raw) }
+            }
+        }
+        if (let Some(database) <- value.asObject().get("compilationDatabase")) {
+            let next = database.asString().getValue()
+            if (next != compilationDatabase) { removedSources.clear() }
+            compilationDatabase = next
+        }
+        return localeExplicit
+    }
+
+    private func schedule(invalidate!: Bool = false): Unit {
+        worker.submit(SemanticSnapshot(sdk, documents.Snapshots(), openedUris.clone(), workspaceRoots.clone(),
+            removedSources.clone(), compilationDatabase, versionedEdits, locale), invalidate)
+    }
+
+    func receive(value: JsonValue): Unit {
+        let request = value.asObject()
+        let id = request.get("id")
+        if (string(value, "jsonrpc") != "2.0") { error(id.getOrDefault({ => JsonNull() }), -32600, "Invalid JSON-RPC version"); return }
+        let method = string(value, "method")
+        if (method == "exit") { exiting = true; exitCode = if (stopped) { 0 } else { 1 }; return }
+        if (stopped) { if (let Some(key) <- id) { error(key, -32600, "Server has shut down") }; return }
+        if (method == "initialize") {
+            if (initialized) { if (let Some(key) <- id) { error(key, -32600, "Already initialized") }; return }
+            let key = id.getOrThrow()
+            if (let Some(params) <- request.get("params")) {
+                if (let Some(folders) <- params.asObject().get("workspaceFolders")) {
+                    if (let Some(list) <- (folders as JsonArray)) {
+                        for (folder in list.getItems()) { addWorkspace(string(folder, "uri")) }
+                    }
+                }
+                if (workspaceRoots.isEmpty()) {
+                    if (let Some(root) <- params.asObject().get("rootUri")) {
+                        if (let Some(uri) <- (root as JsonString)) { addWorkspace(uri.getValue()) }
+                    }
+                }
+            }
+            var initializationLocaleExplicit = false
+            if (let Some(params) <- request.get("params")) {
+                if (let Some(options) <- params.asObject().get("initializationOptions")) {
+                    initializationLocaleExplicit = configure(options)
+                }
+                if (!cliLocaleExplicit && !initializationLocaleExplicit) {
+                    if (let Some(raw) <- localeValue(params)) { applyRequestedLocale(raw) }
+                }
+            }
+            if (let Some(params) <- request.get("params")) {
+                if (let Some(capabilities) <- params.asObject().get("capabilities")) {
+                    if (let Some(workspace) <- capabilities.asObject().get("workspace")) {
+                        if (let Some(edit) <- workspace.asObject().get("workspaceEdit")) {
+                            if (let Some(changes) <- edit.asObject().get("documentChanges")) { versionedEdits = changes.asBool().getValue() }
+                        }
+                    }
+                }
+            }
+            initialized = true
+            response(key, object([("capabilities", object([("positionEncoding", JsonString("utf-16")),
+                ("textDocumentSync", object([("openClose", JsonBool(true)), ("change", JsonInt(2))])),
+                ("documentSymbolProvider", JsonBool(true)), ("definitionProvider", JsonBool(true)), ("referencesProvider", JsonBool(true)),
+                ("documentHighlightProvider", JsonBool(true)), ("hoverProvider", JsonBool(true)),
+                ("codeActionProvider", JsonBool(true)),
+                ("renameProvider", object([("prepareProvider", JsonBool(true))])),
+                ("completionProvider", object([("resolveProvider", JsonBool(false)), ("triggerCharacters", JsonArray([JsonString(".")]))]))])),
+                ("serverInfo", object([("name", JsonString("cangjie-lsp")), ("version", JsonString("0.1.0"))]))]))
+            return
+        }
+        if (!initialized) { if (let Some(key) <- id) { error(key, -32002, "Server not initialized") }; return }
+        if (method == "shutdown") { worker.stop(); response(id.getOrThrow(), JsonNull()); stopped = true; return }
+        if (method == "initialized" || method == "$/cancelRequest") { return }
+        let params = request.get("params").getOrDefault({ => JsonObject() })
+        if (method == "workspace/didChangeConfiguration") { configure(field(params, "settings")); schedule(invalidate: true); return }
+        if (method == "workspace/didChangeWatchedFiles") {
+            for (change in field(params, "changes").asArray().getItems()) {
+                let path = filePath(string(change, "uri"))
+                if (number(change, "type") == 3) {
+                    for (file in worker.selectedFiles(compilationDatabase)) {
+                        var ancestor = file
+                        while (!ancestor.isEmpty()) {
+                            if (ancestor == path) { removedSources.add(file); break }
+                            let next = parent(ancestor)
+                            if (next == ancestor) { break }
+                            ancestor = next
+                        }
+                    }
+                } else { removedSources.remove(path) }
+            }
+            // Re-read unopened siblings after the client's real file event;
+            // the immutable open overlays still win during analysis.
+            schedule(invalidate: true); return
+        }
+        if (method == "textDocument/didOpen") {
+            let doc = field(params, "textDocument"); let path = filePath(string(doc, "uri"))
+            documents.Open(path, number(doc, "version"), string(doc, "text"))
+            openedUris[path] = string(doc, "uri")
+            schedule()
+            return
+        }
+        if (method == "textDocument/didChange") {
+            let doc = field(params, "textDocument"); let changes = ArrayList<TextChange>()
+            for (item in field(params, "contentChanges").asArray().getItems()) {
+                var range: Option<(ProtocolPosition, ProtocolPosition)> = None
+                if (let Some(r) <- item.asObject().get("range")) { range = Some((position(field(r, "start")), position(field(r, "end")))) }
+                changes.add(TextChange(string(item, "text"), range: range))
+            }
+            documents.Change(filePath(string(doc, "uri")), number(doc, "version"), changes.toArray())
+            schedule()
+            return
+        }
+        if (method == "textDocument/didClose") {
+            let path = filePath(string(field(params, "textDocument"), "uri")); let old = documents.Get(path)
+            documents.Close(path)
+            let uri = openedUris.remove(path).getOrThrow()
+            schedule(invalidate: true)
+            send(diagnosticsMessage(uri, old.version, []))
+            return
+        }
+
+        if (let Some(key) <- id) {
+            if (!["textDocument/completion", "textDocument/definition", "textDocument/hover",
+                "textDocument/documentSymbol", "textDocument/references", "textDocument/documentHighlight",
+                "textDocument/codeAction", "textDocument/rename", "textDocument/prepareRename"].contains(method)) {
+                error(key, -32601, "Method not found: " + method)
+                return
+            }
+            if (method == "textDocument/completion" && worker.databaseChanged(compilationDatabase)) {
+                schedule(invalidate: true)
+            }
+            worker.request(key, method, params, documents)
+        }
+    }
+}
+
+func diagnosticsMessage(uri: String, version: Int64, items: Array<JsonValue>): JsonValue {
+    object([("jsonrpc", JsonString("2.0")), ("method", JsonString("textDocument/publishDiagnostics")),
+        ("params", object([("uri", JsonString(uri)), ("version", JsonInt(version)), ("diagnostics", JsonArray(items))]))])
+}
+
+// Built privately on the worker from immutable document views. After commit
+// no maps, actions or compiler resources in this generation may be modified.
+class SemanticSnapshot {
+    let sdk: String
+    let opened: Array<DocumentSnapshot>
+    let openedUris: HashMap<String, String>
+    let workspaceRoots: HashSet<String>
+    let removedSources: HashSet<String>
+    let compilationDatabase: String
+    let versionedEdits: Bool
+    let locale: Option<String>
+    let notifications = ArrayList<JsonValue>()
+    let semantics = HashMap<String, SemanticDocument>()
+    let packages = HashMap<String, PackageAnalysis>()
+    let projectPackages = HashSet<String>()
+    let failedPackages = HashSet<String>()
+    let lastGood = HashMap<String, PackageAnalysis>()
+    let recovery = HashMap<String, SemanticDocument>()
+    let pluginActions = HashMap<String, ArrayList<(SemanticLocation, JsonValue)>>()
+    var currentGraph: Option<ProjectGraph> = None
+    var analyzedDatabase = ""
+
+    init(sdk: String, opened: Array<DocumentSnapshot>, uris: HashMap<String, String>, roots: HashSet<String>,
+        removed: HashSet<String>, database: String, versioned: Bool, locale: Option<String>) {
+        this.sdk = sdk
+        this.opened = opened
+        openedUris = uris
+        workspaceRoots = roots
+        removedSources = removed
+        compilationDatabase = database
+        versionedEdits = versioned
+        this.locale = locale
     }
 
     func documentUri(path: String): String {
@@ -289,13 +469,7 @@ class Server {
         actions
     }
     func publish(path: String, version: Int64, items: Array<JsonValue>): Unit {
-        send(object([("jsonrpc", JsonString("2.0")), ("method", JsonString("textDocument/publishDiagnostics")),
-            ("params", object([("uri", JsonString(documentUri(path))), ("version", JsonInt(version)), ("diagnostics", JsonArray(items))]))]))
-    }
-    func addWorkspace(uri: String): Unit {
-        let directory = filePath(uri)
-        if (!FileInfo(directory).isDirectory()) { throw IllegalArgumentException("Workspace is not a directory") }
-        workspaceRoots.add(directory)
+        notifications.add(diagnosticsMessage(documentUri(path), version, items))
     }
     func inWorkspace(path: String): Bool {
         var directory = parent(path)
@@ -310,20 +484,6 @@ class Server {
     func projectDiagnostic(message: String): JsonValue {
         return object([("range", rangeJson(ProtocolPosition(0, 0), ProtocolPosition(0, 0))), ("severity", JsonInt(1)),
             ("source", JsonString("cangjie")), ("message", JsonString(message))])
-    }
-    func configure(value: JsonValue): Bool {
-        var localeExplicit = false
-        if (!cliLocaleExplicit) {
-            if (let Some(raw) <- localeOption(value)) {
-                if (applyRequestedLocale(raw)) { localeExplicit = !isAutoLocale(raw) }
-            }
-        }
-        if (let Some(database) <- value.asObject().get("compilationDatabase")) {
-            let next = database.asString().getValue()
-            if (next != compilationDatabase) { removedSources.clear(); lastSelectedFiles = [] }
-            compilationDatabase = next
-        }
-        return localeExplicit
     }
     func projectLocations(key: String, declarationsOnly!: Bool = false, includeDeclaration!: Bool = false): Array<SemanticLocation> {
         let result = ArrayList<SemanticLocation>(); let seen = HashSet<String>()
@@ -345,38 +505,51 @@ class Server {
         }
         return false
     }
-    func analyze(): Unit {
-        semantics.clear(); recovery.clear(); pluginActions.clear(); currentGraph = None
-        let opened = documents.Snapshots()
-        let previous = packages.clone()
-        packages.clear()
+
+    func analyze(previous: SemanticSnapshot, cancelled: () -> Bool): Unit {
+        for ((key, unit) in previous.lastGood) { lastGood[key] = unit }
         try {
-            refresh(opened, previous)
+            if (let Some(raw) <- locale) { applyRequestedLocale(raw) }
+            refresh(previous.packages, cancelled)
         } catch (exception: Exception) {
             getStdErr().writeln("LSP_PROJECT_ERROR " + exception.message)
-            semantics.clear(); recovery.clear(); pluginActions.clear(); currentGraph = None
+            retire(previous)
+            semantics.clear(); recovery.clear(); packages.clear(); pluginActions.clear(); currentGraph = None
+            notifications.clear()
             for (snapshot in opened) { publish(snapshot.uri, snapshot.version, [projectDiagnostic(exception.message)]) }
-        } finally {
-            // A missing/invalid graph and removed units must lose both indexes.
-            for (key in lastGood.keys().toArray() where !packages.contains(key)) {
-                lastGood[key].release()
-                lastGood.remove(key)
-            }
-            for ((key, old) in previous where !old.document.succeeded && !packages.contains(key)) { old.release() }
+        }
+        for (key in lastGood.keys().toArray() where !packages.contains(key)) { lastGood.remove(key) }
+    }
+
+    // Both abort and commit can share cache hits with the retained generation.
+    // Release only the units no longer reachable from either retained index.
+    func retire(keep: SemanticSnapshot): Unit {
+        for ((key, unit) in packages) {
+            if (!unit.document.succeeded && !keep.owns(key, unit)) { unit.release() }
+        }
+        for ((key, unit) in lastGood) {
+            if (!keep.owns(key, unit)) { unit.release() }
         }
     }
 
-    private func refresh(opened: Array<DocumentSnapshot>, previous: HashMap<String, PackageAnalysis>): Unit {
+    private func owns(key: String, unit: PackageAnalysis): Bool {
+        let cached = if (unit.document.succeeded) { lastGood.get(key) } else { packages.get(key) }
+        cached.map { entry => refEq(entry, unit) } ?? false
+    }
+
+    private func refresh(previous: HashMap<String, PackageAnalysis>, cancelled: () -> Bool): Unit {
         let sources = HashMap<String, DocumentSnapshot>()
         let groups = HashMap<String, HashSet<String>>()
         for (snapshot in opened) { sources[snapshot.uri] = snapshot }
         if (!compilationDatabase.isEmpty()) {
             let contents = String.fromUtf8(File.readFrom(compilationDatabase))
             let graph = ProjectGraph(compilationDatabase, contents, HashSet<String>(sources.keys()), removedSources)
-            lastSelectedFiles = graph.files.keys().toArray()
             analyzedDatabase = contents
             currentGraph = Some(graph)
-            for ((key, command) in graph.commands) { groups[key] = command.files }
+            for ((key, command) in graph.commands) {
+                groups[key] = command.files
+                if (!command.moduleName.isEmpty()) { projectPackages.add(command.moduleName) }
+            }
             for (snapshot in opened where !graph.files.contains(snapshot.uri)) {
                 publish(snapshot.uri, snapshot.version, [projectDiagnostic("Document is outside the selected compilation database")])
             }
@@ -399,6 +572,7 @@ class Server {
         }
         let inputs = AnalysisInputs(compilationDatabase, analyzedDatabase)
         for ((key, files) in groups) {
+            if (cancelled()) { return }
             let paths = files.toArray()
             sort(paths)
             try {
@@ -409,10 +583,22 @@ class Server {
                 let leaf = currentGraph.isNone() && inWorkspace(paths[0]) && !workspaceHasChild(key, opened)
                 let context = inputs.context(peers, arguments, leaf)
                 let hashes = peers.map { peer => peer.text.hashCode() }
-                let unit = analyzePackage(key, peers, arguments, leaf, context, hashes, previous.get(key))
+                if (cancelled()) { return }
+                let unit = analyzePackage(key, peers, arguments, leaf, context, hashes, previous.get(key), cancelled)
                 packages[key] = unit
+                if (cancelled()) { return }
+                if (let Some(graph) <- currentGraph) {
+                    if (unit.document.succeeded) {
+                        let moduleName = graph.commands[key].moduleName
+                        let name = unit.document.SourcePackageName()
+                        if (moduleName.isEmpty() || name == moduleName || name.startsWith(moduleName + ".")) {
+                            projectPackages.add(name)
+                        }
+                    } else { failedPackages.add(paths[0]) }
+                }
                 let fallback = lastGood.get(key).filter { _ => unit.document.CanRecover() }
                 for (i in 0..peers.size) {
+                    if (cancelled()) { return }
                     let peer = peers[i]
                     let view = SemanticDocument(peer, unit.document)
                     semantics[peer.uri] = view
@@ -422,6 +608,7 @@ class Server {
                     if (sources.contains(peer.uri)) { publishAnalysis(view) }
                 }
             } catch (exception: Exception) {
+                if (currentGraph.isSome()) { failedPackages.add(paths[0]) }
                 getStdErr().writeln("LSP_PROJECT_ANALYSIS_ERROR " + exception.message)
                 for (path in paths) {
                     if (let Some(snapshot) <- sources.get(path)) {
@@ -433,24 +620,23 @@ class Server {
     }
 
     private func analyzePackage(key: String, peers: Array<DocumentSnapshot>, arguments: Array<String>, leaf: Bool,
-        context: String, hashes: Array<Int64>, previous: Option<PackageAnalysis>): PackageAnalysis {
+        context: String, hashes: Array<Int64>, previous: Option<PackageAnalysis>, cancelled: () -> Bool): PackageAnalysis {
         if (let Some(old) <- previous) {
             if (old.matches(peers, context, hashes)) { return old }
         }
         if (let Some(good) <- lastGood.get(key)) {
             if (good.matches(peers, context, hashes)) {
-                if (let Some(old) <- previous) { old.release() }
                 return good
             }
         }
-        let semantic = SemanticDocument(peers[0], sdk, companions: peers, compilerArguments: arguments, noSubpackages: leaf)
+        let semantic = SemanticDocument(peers[0], sdk, companions: peers, compilerArguments: arguments, noSubpackages: leaf,
+            cancelled: cancelled)
         let unit = PackageAnalysis(peers, context, hashes, semantic)
         getStdErr().writeln("LSP_ANALYSIS sdk=" + sdk + " file=" + peers[0].uri +
             " succeeded=" + semantic.succeeded.toString() + " errors=" + semantic.diagnostics.GetErrorCount().toString() +
             " files=" + peers.size.toString())
-        if (let Some(old) <- previous) { if (!old.document.succeeded) { old.release() } }
         if (let Some(good) <- lastGood.get(key)) {
-            if (semantic.succeeded || good.context != context) { good.release(); lastGood.remove(key) }
+            if (semantic.succeeded || good.context != context) { lastGood.remove(key) }
         }
         if (semantic.succeeded) { lastGood[key] = unit }
         unit
@@ -541,117 +727,32 @@ class Server {
         old.Hover(point)
     }
 
-    func receive(value: JsonValue): Unit {
-        let request = value.asObject()
-        let id = request.get("id")
-        if (string(value, "jsonrpc") != "2.0") { error(id.getOrDefault({ => JsonNull() }), -32600, "Invalid JSON-RPC version"); return }
-        let method = string(value, "method")
-        if (method == "exit") { exiting = true; exitCode = if (stopped) { 0 } else { 1 }; return }
-        if (stopped) { if (let Some(key) <- id) { error(key, -32600, "Server has shut down") }; return }
-        if (method == "initialize") {
-            if (initialized) { if (let Some(key) <- id) { error(key, -32600, "Already initialized") }; return }
-            let key = id.getOrThrow()
-            if (let Some(params) <- request.get("params")) {
-                if (let Some(folders) <- params.asObject().get("workspaceFolders")) {
-                    if (let Some(list) <- (folders as JsonArray)) {
-                        for (folder in list.getItems()) { addWorkspace(string(folder, "uri")) }
-                    }
-                }
-                if (workspaceRoots.isEmpty()) {
-                    if (let Some(root) <- params.asObject().get("rootUri")) {
-                        if (let Some(uri) <- (root as JsonString)) { addWorkspace(uri.getValue()) }
-                    }
+    func query(method: String, params: JsonValue, live: Option<DocumentSnapshot>): JsonValue {
+        if (method == "textDocument/documentSymbol") {
+            let path = filePath(string(field(params, "textDocument"), "uri"))
+            let symbols = JsonArray()
+            if (let Some(doc) <- semantics.get(path)) {
+                for ((name, kind, span) in doc.Symbols()) {
+                    let range = rangeJson(span.start, span.end)
+                    symbols.add(object([("name", JsonString(name)), ("kind", JsonInt(kind)),
+                        ("range", range), ("selectionRange", range)]))
                 }
             }
-            var initializationLocaleExplicit = false
-            if (let Some(params) <- request.get("params")) {
-                if (let Some(options) <- params.asObject().get("initializationOptions")) {
-                    initializationLocaleExplicit = configure(options)
-                }
-                if (!cliLocaleExplicit && !initializationLocaleExplicit) {
-                    if (let Some(raw) <- localeValue(params)) { applyRequestedLocale(raw) }
-                }
-            }
-            if (let Some(params) <- request.get("params")) {
-                if (let Some(capabilities) <- params.asObject().get("capabilities")) {
-                    if (let Some(workspace) <- capabilities.asObject().get("workspace")) {
-                        if (let Some(edit) <- workspace.asObject().get("workspaceEdit")) {
-                            if (let Some(changes) <- edit.asObject().get("documentChanges")) { versionedEdits = changes.asBool().getValue() }
-                        }
-                    }
-                }
-            }
-            initialized = true
-            response(key, object([("capabilities", object([("positionEncoding", JsonString("utf-16")),
-                ("textDocumentSync", object([("openClose", JsonBool(true)), ("change", JsonInt(2))])),
-                ("definitionProvider", JsonBool(true)), ("referencesProvider", JsonBool(true)),
-                ("documentHighlightProvider", JsonBool(true)), ("hoverProvider", JsonBool(true)),
-                ("codeActionProvider", JsonBool(true)),
-                ("renameProvider", object([("prepareProvider", JsonBool(true))])),
-                ("completionProvider", object([("resolveProvider", JsonBool(false)), ("triggerCharacters", JsonArray([JsonString(".")]))]))])),
-                ("serverInfo", object([("name", JsonString("cangjie-lsp")), ("version", JsonString("0.1.0"))]))]))
-            return
-        }
-        if (!initialized) { if (let Some(key) <- id) { error(key, -32002, "Server not initialized") }; return }
-        if (method == "shutdown") { response(id.getOrThrow(), JsonNull()); stopped = true; return }
-        if (method == "initialized" || method == "$/cancelRequest") { return }
-        let params = request.get("params").getOrDefault({ => JsonObject() })
-        if (method == "workspace/didChangeConfiguration") { configure(field(params, "settings")); analyze(); return }
-        if (method == "workspace/didChangeWatchedFiles") {
-            for (change in field(params, "changes").asArray().getItems()) {
-                let path = filePath(string(change, "uri"))
-                if (number(change, "type") == 3) {
-                    for (file in lastSelectedFiles) {
-                        var ancestor = file
-                        while (!ancestor.isEmpty()) {
-                            if (ancestor == path) { removedSources.add(file); break }
-                            let next = parent(ancestor)
-                            if (next == ancestor) { break }
-                            ancestor = next
-                        }
-                    }
-                } else { removedSources.remove(path) }
-            }
-            // Re-read unopened siblings after the client's real file event;
-            // the immutable open overlays still win during analysis.
-            analyze(); return
-        }
-        if (method == "textDocument/didOpen") {
-            let doc = field(params, "textDocument"); let path = filePath(string(doc, "uri"))
-            documents.Open(path, number(doc, "version"), string(doc, "text")); openedUris[path] = string(doc, "uri"); analyze(); return
-        }
-        if (method == "textDocument/didChange") {
-            let doc = field(params, "textDocument"); let changes = ArrayList<TextChange>()
-            for (item in field(params, "contentChanges").asArray().getItems()) {
-                var range: Option<(ProtocolPosition, ProtocolPosition)> = None
-                if (let Some(r) <- item.asObject().get("range")) { range = Some((position(field(r, "start")), position(field(r, "end")))) }
-                changes.add(TextChange(string(item, "text"), range: range))
-            }
-            documents.Change(filePath(string(doc, "uri")), number(doc, "version"), changes.toArray()); analyze(); return
-        }
-        if (method == "textDocument/didClose") {
-            let path = filePath(string(field(params, "textDocument"), "uri")); let old = documents.Get(path)
-            documents.Close(path); semantics.remove(path); publish(path, old.version, []); openedUris.remove(path); analyze(); return
+            return symbols
         }
         if (method == "textDocument/codeAction") {
-            response(id.getOrThrow(), codeActions(params)); return
+            return codeActions(params)
         }
         if (method == "textDocument/completion") {
-            // Refresh real disk/configuration inputs; open buffer overlays remain authoritative.
-            analyze()
             let path = filePath(string(field(params, "textDocument"), "uri"))
             let point = position(field(params, "position"))
             let prior = recovery.get(path).filter { _ => unchanged(path, point) }
-            let completion = CompletionRequest(sdk, semantics, compilationDatabase, analyzedDatabase, currentGraph,
-                path, point, prior: prior)
-            let result = try { completion.result() } catch (e: Exception) {
-                if (prior.isNone() || !completion.dependenciesValid) { throw e }
-                let previous = semantics.clone()
-                for (peer in completion.peers) { previous[peer.uri] = recovery[peer.uri] }
-                CompletionRequest(sdk, previous, compilationDatabase, analyzedDatabase, currentGraph, path, point).result()
-            }
-            completion.validateSnapshots(documents.Snapshots())
-            response(id.getOrThrow(), result); return
+            let doc = semantics.get(path).getOrThrow()
+            let valid = currentGraph.map { graph =>
+                failedPackages.all { file => graph.files[path].files.contains(file) }
+            } ?? true
+            let completion = CompletionRequest(doc, projectPackages, valid, point, prior, live)
+            return completion.result()
         }
         if (method == "textDocument/prepareRename" || method == "textDocument/rename") {
             if (!compilationDatabase.isEmpty() && currentGraph.isNone()) { throw IllegalArgumentException("Invalid project graph") }
@@ -661,57 +762,55 @@ class Server {
             if (method == "textDocument/rename" && name.isEmpty()) { throw IllegalArgumentException("Empty rename identifier") }
             let transaction = RenameTransaction(sdk, semantics, compilationDatabase, analyzedDatabase, currentGraph, path, position(field(params, "position")), name)
             if (method == "textDocument/prepareRename") {
-                response(id.getOrThrow(), object([("range", rangeJson(transaction.requestLocation.start, transaction.requestLocation.end)),
-                    ("placeholder", JsonString(transaction.target.name))]))
+                return object([("range", rangeJson(transaction.requestLocation.start, transaction.requestLocation.end)),
+                    ("placeholder", JsonString(transaction.target.name))])
             } else {
                 transaction.validate()
-                response(id.getOrThrow(), transaction.result(documents.Snapshots(), { p => documentUri(p) }))
+                return transaction.result(opened, { p => documentUri(p) })
             }
-            return
         }
-        if (method == "textDocument/definition" || method == "textDocument/references" ||
-            method == "textDocument/documentHighlight" || method == "textDocument/hover") {
-            let path = filePath(string(field(params, "textDocument"), "uri")); let semantic = match (semantics.get(path)) { case Some(value) => value; case None =>
+        let path = filePath(string(field(params, "textDocument"), "uri"))
+        let semantic = match (semantics.get(path)) {
+            case Some(value) => value
+            case None =>
                 if (compilationDatabase.isEmpty()) { throw IllegalArgumentException("Document has no semantic snapshot") }
-                response(id.getOrThrow(), JsonNull()); return }
-            let pos = position(field(params, "position"))
-            if (method == "textDocument/hover") {
-                if (let Some(found) <- hover(semantic, pos)) {
-                    response(id.getOrThrow(), object([("contents", object([
-                        ("kind", JsonString("plaintext")), ("value", JsonString(found.text))])),
-                        ("range", rangeJson(found.location.start, found.location.end))]))
-                } else { response(id.getOrThrow(), JsonNull()) }
-            } else if (!semantic.succeeded && semantic.Definition(pos).isNone() && semantic.ExportedTarget(pos).isEmpty()) {
-                response(id.getOrThrow(), JsonNull())
-            } else if (method == "textDocument/documentHighlight") {
-                let highlights = ArrayList<JsonValue>()
-                // References resolves declaration identity, including shadowing.
-                // LSP highlights belong only to the requested document.
-                for (found in semantic.References(pos, includeDeclaration: true)) {
-                    if (found.path == path) {
-                        highlights.add(object([("range", rangeJson(found.start, found.end)), ("kind", JsonInt(1))]))
-                    }
-                }
-                response(id.getOrThrow(), JsonArray(highlights))
-            } else if (method == "textDocument/definition") {
-                let key = semantic.ExportedTarget(pos)
-                if (!compilationDatabase.isEmpty() && !key.isEmpty()) {
-                    let found = projectLocations(key, declarationsOnly: true)
-                    response(id.getOrThrow(), if (found.size == 1) { locationJson(found[0]) } else { JsonNull() })
-                } else if (let Some(found) <- semantic.Definition(pos)) { response(id.getOrThrow(), locationJson(found)) }
-                else { response(id.getOrThrow(), JsonNull()) }
-            } else {
-                let include = field(field(params, "context"), "includeDeclaration").asBool().getValue()
-                let results = ArrayList<JsonValue>()
-                let key = semantic.ExportedTarget(pos)
-                let found = if (!compilationDatabase.isEmpty() && !key.isEmpty()) { projectLocations(key, includeDeclaration: include) }
-                    else { semantic.References(pos, includeDeclaration: include) }
-                for (location in found) { results.add(locationJson(location)) }
-                response(id.getOrThrow(), JsonArray(results))
-            }
-            return
+                return JsonNull()
         }
-        if (let Some(key) <- id) { error(key, -32601, "Method not found: " + method) }
+        let pos = position(field(params, "position"))
+        if (method == "textDocument/hover") {
+            if (let Some(found) <- hover(semantic, pos)) {
+                return object([("contents", object([
+                    ("kind", JsonString("plaintext")), ("value", JsonString(found.text))])),
+                    ("range", rangeJson(found.location.start, found.location.end))])
+            } else { return JsonNull() }
+        } else if (!semantic.succeeded && semantic.Definition(pos).isNone() && semantic.ExportedTarget(pos).isEmpty()) {
+            return JsonNull()
+        } else if (method == "textDocument/documentHighlight") {
+            let highlights = ArrayList<JsonValue>()
+            // References resolves declaration identity, including shadowing.
+            // LSP highlights belong only to the requested document.
+            for (found in semantic.References(pos, includeDeclaration: true)) {
+                if (found.path == path) {
+                    highlights.add(object([("range", rangeJson(found.start, found.end)), ("kind", JsonInt(1))]))
+                }
+            }
+            return JsonArray(highlights)
+        } else if (method == "textDocument/definition") {
+            let key = semantic.ExportedTarget(pos)
+            if (!compilationDatabase.isEmpty() && !key.isEmpty()) {
+                let found = projectLocations(key, declarationsOnly: true)
+                return if (found.size == 1) { locationJson(found[0]) } else { JsonNull() }
+            } else if (let Some(found) <- semantic.Definition(pos)) { return locationJson(found) }
+            else { return JsonNull() }
+        } else {
+            let include = field(field(params, "context"), "includeDeclaration").asBool().getValue()
+            let results = ArrayList<JsonValue>()
+            let key = semantic.ExportedTarget(pos)
+            let found = if (!compilationDatabase.isEmpty() && !key.isEmpty()) { projectLocations(key, includeDeclaration: include) }
+                else { semantic.References(pos, includeDeclaration: include) }
+            for (location in found) { results.add(locationJson(location)) }
+            return JsonArray(results)
+        }
     }
 }
 
@@ -766,5 +865,6 @@ main(args: Array<String>): Int64 {
             }
         }
     } catch (exception: Exception) { getStdErr().writeln(exception.message); return 2 }
+    finally { server.worker.join() }
     return server.exitCode
 }

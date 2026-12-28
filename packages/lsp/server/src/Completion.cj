@@ -1,6 +1,5 @@
 package cangjie_lsp
 import std.collection.*
-import std.fs.*
 import std.sort.*
 import stdx.encoding.json.*
 import cangjie_lsp_core.*
@@ -9,144 +8,63 @@ import cjcj::basic.DiagKindRefactor
 import cjcj::basic.tr
 
 class CompletionRequest {
-    let sdk: String
-    let noSubpackages: Bool
     let original: DocumentSnapshot
     let span: CompletionSpan
-    let peers: Array<DocumentSnapshot>
-    let arguments: Array<String>
-    let marker: String
-    let database: String
-    let databaseBytes: String
-    let projectPackages = HashSet<String>()
-    var dependenciesValid = true
-    init(sdk: String, semantics: HashMap<String, SemanticDocument>, database: String, analyzedDatabase: String, selectedGraph: Option<ProjectGraph>,
-        path: String, point: ProtocolPosition, prior!: Option<SemanticDocument> = None) {
-        this.sdk = sdk; this.database = database
-        let document = semantics.get(path).getOrThrow()
-        original = document.snapshot; noSubpackages = document.noSubpackages
-        // A later unterminated token can make the whole file fail lexing.
-        // The server checks the complete prefix through the request line.
+    let document: SemanticDocument
+    let prior: Option<SemanticDocument>
+    let projectPackages: HashSet<String>
+    let dependenciesValid: Bool
+    let editRange: JsonValue
+    let stale: Bool
+
+    init(document: SemanticDocument, projectPackages: HashSet<String>, valid: Bool,
+        point: ProtocolPosition, prior: Option<SemanticDocument>, live: Option<DocumentSnapshot>) {
+        this.document = document
+        this.projectPackages = projectPackages
+        dependenciesValid = valid
+        this.prior = prior
+        original = live ?? document.snapshot
+        stale = live.isSome()
         span = try { CompletionSpan(original.text, point) } catch (e: Exception) {
             let saved = prior ?? throw e
             CompletionSpan(saved.snapshot.text, point)
         }
-        var name = "__CangjieCompletionHole"
-        while (original.text.contains(name)) { name += "X" }
-        marker = name
-        databaseBytes = analyzedDatabase
-        let selected = ArrayList<DocumentSnapshot>()
-        if (database.isEmpty()) {
-            arguments = []
-            for (semantic in semantics.values()) { if (parent(semantic.snapshot.uri) == parent(path)) { selected.add(semantic.snapshot) } }
-        } else {
-            let graph = selectedGraph.getOrThrow()
-            let command = graph.files.get(path).getOrThrow()
-            arguments = command.semanticArguments()
-            for (file in command.files) { selected.add(semantics.get(file).getOrThrow().snapshot) }
-            // Configured modules remain authoritative even when source declarations disagree.
-            for (entry in graph.commands.values()) {
-                if (!entry.moduleName.isEmpty()) { projectPackages.add(entry.moduleName) }
-            }
-            for ((file, semantic) in semantics) {
-                if (!semantic.succeeded) {
-                    if (!command.files.contains(file)) { dependenciesValid = false }
-                    continue
-                }
-                let moduleName = graph.files[file].moduleName
-                let packageName = semantic.SourcePackageName()
-                if (moduleName.isEmpty() || packageName == moduleName || packageName.startsWith(moduleName + ".")) {
-                    projectPackages.add(packageName)
-                }
-            }
-        }
-        peers = selected.toArray()
+        editRange = rangeJson(ProtocolPositionAt(original.text, span.first), ProtocolPositionAt(original.text, span.last))
     }
-    func changed(name: String): DocumentSnapshot {
-        return DocumentSnapshot(original.uri, original.version,
-            original.text[0..span.first] + name + original.text[span.last..])
-    }
-    func compile(text: DocumentSnapshot): SemanticDocument {
-        let sources = peers.map { peer => if (peer.uri == original.uri) { text } else { peer } }
-        return SemanticDocument(text, sdk, companions: sources, compilerArguments: arguments, noSubpackages: noSubpackages)
-    }
-    func sameDeclaration(name: CompletionName, binding: SemanticBinding, probe: DocumentSnapshot,
-        candidate: DocumentSnapshot): Bool {
-        if (!name.exportKey.isEmpty() && name.exportKey == binding.exportKey) { return true }
-        if (let Some(expected) <- name.declaration) {
-            if (let Some(actual) <- binding.declaration) {
-                if (expected.path != actual.path || name.kind != binding.kind) { return false }
-                if (expected.path != original.uri) {
-                    return expected.start.line == actual.start.line && expected.start.character == actual.start.character
-                }
-                var offset = ProtocolOffset(probe.text, expected.start)
-                if (offset >= span.first + marker.size) { offset += name.name.size - marker.size }
-                let target = ProtocolPositionAt(candidate.text, offset)
-                return target.line == actual.start.line && target.character == actual.start.character
-            }
-        }
-        return false
-    }
-    func validateSnapshots(opened: Array<DocumentSnapshot>): Unit {
-        for (expected in peers) {
-            var current: Option<DocumentSnapshot> = None
-            for (snapshot in opened where snapshot.uri == expected.uri) { current = Some(snapshot) }
-            let actual = current.getOrDefault({ => DocumentSnapshot(expected.uri, 0,
-                String.fromUtf8(File.readFrom(expected.uri))) })
-            if (actual.version != expected.version || actual.text != expected.text) {
-                throw IllegalArgumentException("Completion snapshot changed")
-            }
-        }
-    }
+
     func result(): JsonValue {
         if (let Some(items) <- syntaxItems()) { return finish(items) }
-        let probeText = changed(marker)
-        let probe = compile(probeText)
-        let (outsideError, discovered) = try {
-            let importPath = probe.CompletionImportPath(marker, span.first)
-            if (let Some(items) <- projectImportItems(probe, importPath)) { return finish(items) }
-            if (!dependenciesValid) { throw IllegalArgumentException("Completion requires valid project dependencies") }
-            (probe.CompletionExternalError(marker, span.first), discoverNames(probe, importPath))
-        } finally { probe.compiler.DestroyASTResources(); probe.compiler.JoinDestroyASTResources() }
-        // Try actual prefix candidates first. A successful normal SEMA repairs
-        // propagated hole errors as well. Only seek a nonmatching empty-result
-        // witness when the probe has no diagnostic outside the request token.
-        let names = ArrayList<CompletionName>()
-        for (name in discovered where name.name.startsWith(span.prefix)) { names.add(name) }
-        for (name in discovered where !name.name.startsWith(span.prefix)) { names.add(name) }
-        var witnessed = false
-        let emitted = HashSet<String>(); let items = ArrayList<JsonValue>()
-        for (name in names) {
-            if (!witnessed && !name.name.startsWith(span.prefix) && !outsideError.isEmpty()) {
-                throw IllegalArgumentException(outsideError)
-            }
-            if (emitted.contains(name.name) || (witnessed && !name.name.startsWith(span.prefix))) { continue }
-            let text = changed(name.name)
-            let semantic = compile(text)
-            try {
-                let point = ProtocolPositionAt(text.text, span.first)
-                // Only a matching, resolved binding outside a failed body can
-                // survive unrelated errors. Empty lists still need full SEMA.
-                if (!semantic.succeeded && (!name.name.startsWith(span.prefix) ||
-                    semantic.FailedBody(point))) { continue }
-                var matched = false
-                for (binding in semantic.Bindings(partial: true)) {
-                    if (!binding.isDeclaration && binding.location.path == original.uri &&
-                        binding.location.start.line == point.line && binding.location.start.character == point.character &&
-                        sameDeclaration(name, binding, probeText, text)) { matched = true }
-                }
-                if (!matched) { continue }
-                let hover = semantic.Hover(point)
-                if (hover.isNone()) { continue }
-                witnessed = true
-                if (!name.name.startsWith(span.prefix)) { continue }
-                emitted.add(name.name)
-                items.add(item(name.name, hover.getOrThrow().text))
-            } finally { semantic.compiler.DestroyASTResources(); semantic.compiler.JoinDestroyASTResources() }
+        let before = original.text[0..span.first]
+        let lines = before.split("\n")
+        let line = lines[lines.size - 1].trimAsciiStart()
+        if (line.startsWith("import ")) {
+            let path = line[7..]
+            let organization = path.endsWith("::")
+            let prefix = if (organization) { path[..path.size - 2] }
+                else if (path.endsWith(".")) { path[..path.size - 1] } else { "" }
+            if (let Some(items) <- projectImportItems(prefix, organization)) { return finish(items) }
         }
-        // No successful repair is distinguishable from a valid empty name set
-        // only after a semantic witness. Never hide unrelated compilation errors.
-        if (!witnessed) { throw IllegalArgumentException("No semantically validated completion for this snapshot") }
+        if (!dependenciesValid) { throw IllegalArgumentException("Completion requires valid project dependencies") }
+        let point = ProtocolPositionAt(original.text, span.first)
+        let doc = prior ?? document
+        if (!stale) { doc.CheckCompletion(span.first, span.last) }
+        let at = ProtocolOffset(doc.snapshot.text, point)
+        let seen = HashSet<String>()
+        let items = ArrayList<JsonValue>()
+        let add = { name: String, detail: String =>
+            if (!name.isEmpty() && name.startsWith(span.prefix) && seen.add(name)) {
+                items.add(item(name, detail))
+            }
+        }
+        // Prefer the instantiated type of the actual overload at this token.
+        if (let Some(found) <- doc.Hover(point)) {
+            let start = ProtocolOffset(doc.snapshot.text, found.location.start)
+            let end = ProtocolOffset(doc.snapshot.text, found.location.end)
+            add(doc.snapshot.text[start..end], found.text)
+        }
+        for ((name, ty) in doc.CompletionNames(at, before.endsWith("."))) {
+            add(name, name + ": " + ty)
+        }
         return finish(items.toArray())
     }
 
@@ -220,53 +138,33 @@ class CompletionRequest {
         return if (items.isEmpty()) { None } else { Some(items.toArray()) }
     }
 
-    private func discoverNames(probe: SemanticDocument, importPath: Option<(String, Bool)>): Array<CompletionName> {
-        if (let Some((prefix, organization)) <- importPath) {
-            if (!prefix.isEmpty() && !organization) {
-                // A single-name import loads only that name from an indexed CJO.
-                // Discover exports with a wildcard, then validate each edit against
-                // the original snapshot and its exact declaration identity.
-                let wildcard = compile(changed("*"))
-                try {
-                    return wildcard.CompletionNames("*", span.first, "")
-                } finally { wildcard.compiler.DestroyASTResources(); wildcard.compiler.JoinDestroyASTResources() }
-            }
-        }
-        return probe.CompletionNames(marker, span.first, "")
-    }
-
-    private func projectImportItems(probe: SemanticDocument, importPath: Option<(String, Bool)>): Option<Array<JsonValue>> {
+    private func projectImportItems(prefix: String, organization: Bool): Option<Array<JsonValue>> {
         if (projectPackages.isEmpty()) { return None }
-        if (let Some((prefix, organization)) <- importPath) {
-            let parentName = if (prefix.isEmpty()) { "" } else { prefix + if (organization) { "::" } else { "." } }
-            let candidates = HashSet<String>()
-            for (packageName in projectPackages where packageName.startsWith(parentName)) {
-                candidates.add(packageName[parentName.size..].split(".")[0])
-            }
-            if (!prefix.isEmpty() && candidates.isEmpty()) { return None }
-            let names = candidates.toArray()
-            sort(names)
-            let items = ArrayList<JsonValue>()
-            for (name in names where name.startsWith(span.prefix)) { items.add(item(name, tr("project package", "项目包"))) }
-            if (!items.isEmpty()) { return Some(items.toArray()) }
-            for (diag in probe.records where diag.rKind == DiagKindRefactor.package_multiple_package_declarations) {
-                // A mismatched source declaration cannot override the selected module.
-                return Some([])
-            }
+        let parentName = if (prefix.isEmpty()) { "" } else { prefix + if (organization) { "::" } else { "." } }
+        let candidates = HashSet<String>()
+        for (packageName in projectPackages where packageName.startsWith(parentName)) {
+            candidates.add(packageName[parentName.size..].split(".")[0])
+        }
+        if (!prefix.isEmpty() && candidates.isEmpty()) { return None }
+        let names = candidates.toArray()
+        sort(names)
+        let items = ArrayList<JsonValue>()
+        for (name in names where name.startsWith(span.prefix)) { items.add(item(name, tr("project package", "项目包"))) }
+        if (!items.isEmpty()) { return Some(items.toArray()) }
+        for (diag in document.records where diag.rKind == DiagKindRefactor.package_multiple_package_declarations) {
+            // A mismatched source declaration cannot override the selected module.
+            return Some([])
         }
         return None
     }
 
     private func item(name: String, detail: String): JsonValue {
         return object([("label", JsonString(name)), ("detail", JsonString(detail)),
-            ("textEdit", object([("range", rangeJson(ProtocolPositionAt(original.text, span.first), ProtocolPositionAt(original.text, span.last))),
+            ("textEdit", object([("range", editRange),
                 ("newText", JsonString(name))]))])
     }
 
     private func finish(items: Array<JsonValue>): JsonValue {
-        if (!database.isEmpty() && String.fromUtf8(File.readFrom(database)) != databaseBytes) {
-            throw IllegalArgumentException("Project configuration changed during completion")
-        }
-        return object([("isIncomplete", JsonBool(false)), ("items", JsonArray(items))])
+        return object([("isIncomplete", JsonBool(stale)), ("items", JsonArray(items))])
     }
 }

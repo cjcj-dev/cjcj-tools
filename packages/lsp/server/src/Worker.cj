@@ -1,0 +1,185 @@
+package cangjie_lsp
+
+import std.collection.*
+import std.fs.File
+import std.sync.*
+import stdx.encoding.json.*
+import cangjie_lsp_protocol.*
+
+// The reader owns DocumentStore. Only this worker invokes the compiler. The
+// slot holds at most one unstarted generation, including during a long macro.
+class AnalysisWorker {
+    private let mutex = Mutex()
+    private let readers = Mutex()
+    private let ready: Condition
+    private var generation: Int64 = 0
+    private var completed: Int64 = 0
+    private var pending: Option<SemanticSnapshot> = None
+    private let empty = SemanticSnapshot("", [], HashMap<String, String>(), HashSet<String>(),
+        HashSet<String>(), "", false, None)
+    private var current: SemanticSnapshot
+    private var invalidated = false
+    private var stopping = false
+    private var selectedDatabase = ""
+    private var selected: Array<String> = []
+    private let deferred = ArrayList<(Int64, JsonValue, String, JsonValue)>()
+    private var task: Option<Future<Unit>> = None
+
+    init() {
+        synchronized(mutex) { ready = mutex.condition() }
+        current = empty
+    }
+
+    func submit(next: SemanticSnapshot, invalidate: Bool): Unit {
+        synchronized(mutex) {
+            generation++
+            pending = Some(next)
+            invalidated = invalidate
+            if (next.compilationDatabase != selectedDatabase) { selected = [] }
+            if (task.isNone()) { task = Some(spawn { run() }) }
+            ready.notify()
+        }
+    }
+
+    // Watcher events may follow an analysis that rejected a missing row.
+    func selectedFiles(database: String): Array<String> {
+        synchronized(mutex) {
+            if (selectedDatabase == database) { return selected }
+            return []
+        }
+    }
+
+    func databaseChanged(database: String): Bool {
+        if (database.isEmpty()) { return false }
+        // Some clients rewrite the selected command without a watcher
+        // notification. Successive writes can share both mtime and size.
+        // Never read the database while a newer generation is pending.
+        let previous = synchronized(mutex) {
+            if (generation != completed || current.currentGraph.isNone()) { return false }
+            current.analyzedDatabase
+        }
+        try { String.fromUtf8(File.readFrom(database)) != previous } catch (_: Exception) { true }
+    }
+
+    func request(id: JsonValue, method: String, params: JsonValue, documents: DocumentStore): Unit {
+        // Pin the snapshot until the read finishes. The worker needs this
+        // lock only to swap views, never for SEMA, macros, or AST teardown.
+        let result = synchronized(readers) {
+            let stale = synchronized(mutex) {
+                let rename = method == "textDocument/rename" || method == "textDocument/prepareRename"
+                // Disk events invalidate the old graph. Rename validation also
+                // invokes the frontend and must run on the worker.
+                if (generation > 0 && (invalidated || rename)) {
+                    deferred.add((generation, id, method, params))
+                    ready.notify()
+                    return
+                }
+                completed != generation
+            }
+            if (method == "textDocument/codeAction" && stale) { response(id, JsonArray()); return }
+            var live: Option<DocumentSnapshot> = None
+            if (stale) {
+                let path = filePath(string(field(params, "textDocument"), "uri"))
+                live = documents.Find(path)
+                if (live.isSome() && !current.semantics.contains(path)) {
+                    if (method == "textDocument/completion") {
+                        response(id, object([("isIncomplete", JsonBool(true)), ("items", JsonArray())]))
+                    } else if (method == "textDocument/documentSymbol") { response(id, JsonArray()) }
+                    else { response(id, JsonNull()) }
+                    return
+                }
+            }
+            current.query(method, params, live)
+        }
+        response(id, result)
+    }
+
+    private func cancelled(ticket: Int64): Bool {
+        synchronized(mutex) { return stopping || ticket != generation }
+    }
+
+    private func run(): Unit {
+        try {
+            while (true) {
+                let coalesce = synchronized(mutex) {
+                    while (!stopping && pending.isNone() && deferred.isEmpty()) { ready.wait() }
+                    if (stopping) { return }
+                    completed > 0 && pending.isSome()
+                }
+                // Give a batch of keystrokes one fixed window. New edits
+                // replace the slot without restarting the timer.
+                if (coalesce) { sleep(Duration.millisecond * 8) }
+                process()
+            }
+        } finally { current.retire(empty) }
+    }
+
+    private func process(): Unit {
+        let (ticket, job) = synchronized(mutex) {
+            if (stopping) { return }
+            let next = pending
+            pending = None
+            (generation, next)
+        }
+        if (let Some(next) <- job) {
+            let old = current
+            next.analyze(old, { => cancelled(ticket) })
+            let committed = synchronized(readers) { commit(ticket, next) }
+            if (!committed) { next.retire(old); return }
+            for (message in next.notifications) {
+                synchronized(mutex) {
+                    if (stopping || ticket != generation) { break }
+                    send(message)
+                }
+            }
+            old.retire(next)
+        }
+        respond(ticket)
+    }
+
+    private func commit(ticket: Int64, next: SemanticSnapshot): Bool {
+        synchronized(mutex) {
+            if (stopping || ticket != generation) { return false }
+            current = next
+            completed = ticket
+            invalidated = false
+            if (let Some(graph) <- next.currentGraph) {
+                selected = graph.files.keys().toArray()
+                selectedDatabase = next.compilationDatabase
+            }
+            return true
+        }
+    }
+
+    private func respond(ticket: Int64): Unit {
+        while (true) {
+            let (version, id, method, params) = synchronized(mutex) {
+                if (stopping || pending.isSome() || deferred.isEmpty()) { return }
+                deferred.remove(at: 0)
+            }
+            if (version != ticket) { error(id, -32801, "Document changed"); continue }
+            try {
+                let result = current.query(method, params, None)
+                synchronized(mutex) {
+                    if (stopping) { return }
+                    if (ticket != generation) { error(id, -32801, "Document changed") }
+                    else { response(id, result) }
+                }
+            } catch (e: Exception) { error(id, -32602, e.message) }
+        }
+    }
+
+    func stop(): Unit {
+        synchronized(mutex) {
+            stopping = true
+            pending = None
+            deferred.clear()
+            ready.notify()
+        }
+    }
+
+    func join(): Unit {
+        stop()
+        if (let Some(worker) <- task) { worker.get() }
+    }
+}

@@ -84,6 +84,7 @@ public class SemanticBinding {
 }
 
 private class PackageIndex {
+    let completion = CompletionIndex()
     let occurrences = ArrayList<BoundOccurrence>()
     let unsupportedImports = HashSet<Decl>()
     let sourceDeclarations = HashMap<Decl, Decl>()
@@ -119,7 +120,8 @@ public class SemanticDocument {
         failure = shared.failure
     }
 
-    public init(snapshot: DocumentSnapshot, targetSdk: String, importPaths!: Array<String> = [], companions!: Array<DocumentSnapshot> = [], compilerArguments!: Array<String> = [], noSubpackages!: Bool = false) {
+    public init(snapshot: DocumentSnapshot, targetSdk: String, importPaths!: Array<String> = [], companions!: Array<DocumentSnapshot> = [], compilerArguments!: Array<String> = [], noSubpackages!: Bool = false,
+        cancelled!: () -> Bool = { => false }, repairMembers!: Bool = true) {
         this.snapshot = snapshot
         diagnostics = DiagnosticEngine()
         index = PackageIndex()
@@ -184,12 +186,13 @@ public class SemanticDocument {
         for (record in records where record.diagSeverity == DiagSeverity.DS_ERROR) {
             index.errors.add(if (record.isRefactor) { record.mainHint.range.begin } else { record.start })
         }
-        if (!failure.isEmpty()) { return }
+        if (!failure.isEmpty() || cancelled()) { return }
         for (sourcePackage in compiler.GetSourcePackages()) {
             // Mangling assumes a checked package. Never synthesize export
             // identities for a partial tree.
             if (succeeded && !compilerArguments.isEmpty()) { BaseMangler().MangleExportIds(sourcePackage) }
             for (file in sourcePackage.files) {
+                if (cancelled()) { return }
                 try {
                     Walker(file, visitPre: Some({ node: Node =>
                         try { collect(node) } catch (e: Exception) {
@@ -197,6 +200,7 @@ public class SemanticDocument {
                             VisitAction.WALK_CHILDREN
                         }
                     }), walkExprDesugar: false).Walk()
+                    try { index.completion.collectImports(this, file) } catch (_: Exception) {}
                     if (succeeded) { for (spec in file.imports) { collectImport(file, spec.content) } }
                 } catch (e: Exception) {
                     // Recovery nodes can lack children required by the walker.
@@ -206,6 +210,35 @@ public class SemanticDocument {
             }
         }
         index.seen.clear()
+        if (repairMembers && !succeeded && compilerArguments.any { arg => arg == "--plugin" || arg.startsWith("--plugin=") } &&
+            !cancelled()) {
+            try { recoverPluginMembers(targetSdk, companions, compilerArguments) } catch (_: Exception) {}
+        }
+    }
+
+    // A parse error can stop declaration generators before any receiver is
+    // typed. Repair one trailing dot on the worker, retaining only member
+    // names and types. Never replace live diagnostics, fixes or bindings.
+    private func recoverPluginMembers(sdk: String, peers: Array<DocumentSnapshot>, args: Array<String>): Unit {
+        for (record in records where record.diagCategory == DiagCategory.PARSE) {
+            let begin = if (record.isRefactor) { record.mainHint.range.begin } else { record.start }
+            if (begin.fileID == 0) { continue }
+            let file = compiler.GetSourceManager().GetSource(begin.fileID)
+            let at = file.buffer[..file.PosToOffset(begin)].trimAsciiEnd().size
+            if (at == 0 || file.buffer[at - 1] != 46 || !index.completion.names(file.path, at, true).isEmpty()) {
+                continue
+            }
+            let hole = DocumentSnapshot(file.path, 0, file.buffer[..at] + "__completion" + file.buffer[at..])
+            let probe = SemanticDocument(hole, sdk, companions: peers, compilerArguments: args,
+                repairMembers: false)
+            try {
+                index.completion.remember(file.path, at, probe.CompletionNames(at, true))
+            } finally {
+                probe.compiler.DestroyASTResources()
+                probe.compiler.JoinDestroyASTResources()
+            }
+            return
+        }
     }
 
     private func damaged(decl: Decl): Bool {
@@ -324,6 +357,7 @@ public class SemanticDocument {
     }
 
     private func collect(node: Node): VisitAction {
+        try { index.completion.collect(this, node) } catch (_: Exception) {}
         if (node.IsInvalid()) { return VisitAction.WALK_CHILDREN }
         if (!succeeded) {
             if (let Some(fn) <- (node as FuncDecl)) {
@@ -475,6 +509,51 @@ public class SemanticDocument {
                 ASTKindName(decl.astKind), decl.identifier.Val(), item.isDeclaration, succeeded && renameAllowed(decl)))
         }
         return result.toArray()
+    }
+
+    // A missing dependency or another error in the enclosing function
+    // invalidates the binding. Errors on the incomplete token itself are
+    // expected, including the parser pointing just beyond a trailing dot.
+    public func CheckCompletion(first: Int64, last: Int64): Unit {
+        if (succeeded) { return }
+        let source = compiler.GetSourceManager()
+        let point = ProtocolPositionAt(snapshot.text, first)
+        for (record in records where record.diagSeverity == DiagSeverity.DS_ERROR) {
+            let begin = if (record.isRefactor) { record.mainHint.range.begin } else { record.start }
+            if (begin.fileID == 0 || record.diagCategory == DiagCategory.IMPORT_PACKAGE ||
+                record.diagCategory == DiagCategory.MODULE) {
+                throw IllegalArgumentException(record.errorMessage)
+            }
+            let file = source.GetSource(begin.fileID)
+            if (file.path != snapshot.uri) { continue }
+            let at = file.PosToOffset(begin)
+            if (at >= first && at <= last) { continue }
+            if (first == last && at + 1 >= first && at <= last + 1) { continue }
+            for (fn in index.invalidFunctions where fn.begin.fileID == begin.fileID &&
+                fn.begin.line <= point.line + 1 && fn.end.line >= point.line + 1 &&
+                fn.begin.line <= begin.line && fn.end.line >= begin.line) {
+                throw IllegalArgumentException(record.errorMessage)
+            }
+        }
+    }
+
+    public func CompletionNames(at: Int64, member: Bool): Array<(String, String)> {
+        index.completion.names(snapshot.uri, at, member)
+    }
+
+    public func Symbols(): Array<(String, Int64, SemanticLocation)> {
+        let result = ArrayList<(String, Int64, SemanticLocation)>()
+        for (item in index.occurrences where item.isDeclaration && item.location.path == snapshot.uri) {
+            let decl = item.declaration
+            let kind: Int64 = if ((decl as ClassDecl).isSome()) { 5 }
+                else if ((decl as InterfaceDecl).isSome()) { 11 }
+                else if ((decl as StructDecl).isSome()) { 23 }
+                else if ((decl as EnumDecl).isSome()) { 10 }
+                else if ((decl as FuncDecl).isSome()) { 12 }
+                else { 13 }
+            result.add((decl.identifier.Val(), kind, item.location))
+        }
+        result.toArray()
     }
 
     public func Hover(position: ProtocolPosition): Option<SemanticHover> {

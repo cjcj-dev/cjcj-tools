@@ -67,6 +67,7 @@ public class DocumentStore {
         documents[uri] = snapshot
         return snapshot
     }
+    public func Find(uri: String): Option<DocumentSnapshot> { return documents.get(uri) }
     public func Get(uri: String): DocumentSnapshot {
         return documents.get(uri).getOrThrow()
     }

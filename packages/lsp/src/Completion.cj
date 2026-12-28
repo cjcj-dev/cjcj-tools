@@ -3,9 +3,9 @@ import std.collection.*
 import cangjie_lsp_protocol.*
 import cjcj::ast.*
 import cjcj::lex.{Lexer, TokenKind, StringPartKind}
-import cjcj::basic.{SourceManager, DiagnosticEngine, DiagSeverity}
+import cjcj::basic.{SourceManager, DiagnosticEngine}
 import cjcj::frontend.ExtendMemberQueryType
-import cjcj::sema.HasLocalSignature
+import cjcj::sema.{HasLocalSignature, GetAccessibleDecls}
 
 public class CompletionSpan {
     public let first: Int64
@@ -26,6 +26,9 @@ public class CompletionSpan {
     private static func identifierBounds(text: String, offset: Int64): (Int64, Int64, ArrayList<String>) {
         let diagnostics = DiagnosticEngine()
         let lexer = Lexer(text, diagnostics, SourceManager())
+        let lines = ArrayList<Int64>([0])
+        let bytes = text.toArray()
+        for (i in 0..bytes.size where bytes[i] == 10) { lines.add(i + 1) }
         var calls = ArrayList<String>()
         var previous = ""
         var start = offset
@@ -34,7 +37,7 @@ public class CompletionSpan {
         while (true) {
             let token = lexer.Next()
             if (token.kind == TokenKind.END) { break }
-            let begin = byteOffset(text, token.Begin().line, token.Begin().column)
+            let begin = byteOffset(lines, token.Begin().line, token.Begin().column)
             let finish = begin + token.Length()
             // Only open calls at the cursor count. A substring search also matches wasm() and literal text.
             if (finish <= offset && token.kind != TokenKind.NL) {
@@ -50,7 +53,7 @@ public class CompletionSpan {
                     var inside = false
                     for (part in lexer.GetStrParts(token) where part.strKind == StringPartKind.EXPR) {
                         // The frontend's part includes both interpolation delimiters.
-                        let left = byteOffset(text, part.begin.line, part.begin.column) + 2
+                        let left = byteOffset(lines, part.begin.line, part.begin.column) + 2
                         let right = left + part.value.size - 3
                         if (left <= offset && offset <= right) {
                             let (innerStart, innerEnd, innerCalls) = identifierBounds(text[left..right], offset - left)
@@ -65,7 +68,7 @@ public class CompletionSpan {
             }
         }
         for (comment in lexer.GetComments()) {
-            let begin = byteOffset(text, comment.Begin().line, comment.Begin().column)
+            let begin = byteOffset(lines, comment.Begin().line, comment.Begin().column)
             if (begin <= offset && offset < begin + comment.Length()) {
                 throw IllegalArgumentException("Completion inside a comment is not a semantic reference")
             }
@@ -73,160 +76,125 @@ public class CompletionSpan {
         if (diagnostics.GetErrorCount() != 0) { throw IllegalArgumentException("Completion requires a lexically valid snapshot") }
         return (start, end, calls)
     }
-    private static func byteOffset(text: String, line: Int64, column: Int64): Int64 {
-        var row: Int64 = 1; var offset: Int64 = 0
-        let bytes = text.toArray()
-        while (row < line && offset < bytes.size) { if (bytes[offset] == 10) { row++ }; offset++ }
-        if (row != line || column < 1 || offset + column - 1 > bytes.size) { throw IllegalArgumentException("Invalid frontend token position") }
-        return offset + column - 1
+    private static func byteOffset(lines: ArrayList<Int64>, line: Int64, column: Int64): Int64 {
+        if (line < 1 || line > lines.size || column < 1) { throw IllegalArgumentException("Invalid frontend token position") }
+        return lines[line - 1] + column - 1
     }
 }
 
-// Names are discovered only from the request's lexical ancestors or actual
-// receiver. These records are NOT completion results: normal SEMA must resolve
-// every proposed replacement before it can cross the protocol boundary.
-public class CompletionName {
-    public let name: String
-    public let declaration: Option<SemanticLocation>
-    public let exportKey: String
-    public let kind: String
-    public init(name: String, declaration: Option<SemanticLocation>, exportKey: String, kind: String) {
-        this.name = name; this.declaration = declaration; this.exportKey = exportKey; this.kind = kind
-    }
-}
+// Project compiler-owned declarations into plain values on the analysis
+// worker. No walker, candidate compilation or type substitution on a request.
+class CompletionIndex {
+    private let members = HashMap<String, HashMap<Int64, Array<(String, String)>>>()
+    private let imports = HashMap<String, Array<(String, String)>>()
+    private let scopes = HashMap<String, ArrayList<(Int64, Int64, String)>>()
+    private let declarations = HashMap<String, ArrayList<(String, Int64, String, String)>>()
 
-extend SemanticDocument {
-    public func CompletionImportPath(marker: String, at: Int64): Option<(String, Bool)> {
-        for (pkg in compiler.GetSourcePackages()) {
-            for (file in pkg.files where file.filePath == snapshot.uri) {
-                let paths = ArrayList<(String, Bool)>()
-                Walker(file, visitPre: Some({ node: Node =>
-                    if (let Some(content) <- (node as ImportContent)) {
-                        let id = content.identifier
-                        if (id.Val() == marker && id.Begin().fileID != 0 &&
-                            compiler.GetSourceManager().GetSource(id.Begin().fileID).PosToOffset(id.Begin()) == at) {
-                            paths.add((content.GetPrefixPath(), content.hasDoubleColon && content.prefixPaths.size == 1))
-                        }
-                    }
-                    VisitAction.WALK_CHILDREN
-                }), walkExprDesugar: false).Walk()
-                if (paths.size == 1) { return Some(paths[0]) }
-            }
-        }
-        return None
+    private func visible(doc: SemanticDocument, decl: Decl): Bool {
+        doc.compiler.invocation.globalOptions.enableLocalMode ||
+            !(HasModalInputs(decl) || HasLocalModifier(decl, TokenKind.EXCLAVE) ||
+                (decl.GetTy().map(HasLocalSignature) ?? false))
     }
 
-    public func CompletionExternalError(marker: String, at: Int64): String {
-        // Preserve diagnostics outside the hole. A matching candidate must
-        // repair the entire normal SEMA input; these diagnostics forbid
-        // unrelated fallback names from certifying an empty result.
-        for (diagnostic in records) {
-            if (diagnostic.diagSeverity != DiagSeverity.DS_ERROR) { continue }
-            let begin = if (diagnostic.isRefactor) { diagnostic.mainHint.range.begin } else { diagnostic.start }
-            let end = if (diagnostic.isRefactor) { diagnostic.mainHint.range.end } else { diagnostic.end }
-            let message = diagnostic.errorMessage
-            if (begin.fileID == 0 || end.fileID != begin.fileID) { return message }
-            let source = compiler.GetSourceManager().GetSource(begin.fileID)
-            let first = source.PosToOffset(begin); let last = max(first, source.PosToOffset(end))
-            if (source.path != snapshot.uri || last < at || first > at + marker.size) {
-                return message
+    func collect(doc: SemanticDocument, node: Node): Unit {
+        if (node.begin.fileID == 0 || node.scopeName.isEmpty()) { return }
+        let source = doc.compiler.GetSourceManager().GetSource(node.begin.fileID)
+        let path = source.path
+        let start = source.PosToOffset(node.begin)
+        if (!scopes.contains(path)) { scopes[path] = ArrayList<(Int64, Int64, String)>() }
+        if (node.end.fileID == node.begin.fileID) {
+            let end = source.PosToOffset(node.end)
+            scopes[path].add((start, end, node.scopeName))
+            // A trailing dot can survive parsing as just its base expression.
+            if (end < source.buffer.size && source.buffer[end] == 46) {
+                if (let Some(expr) <- (node as Expr)) { receiver(doc, path, end + 1, expr, expr) }
             }
         }
-        return ""
+        if (let Some(member) <- (node as MemberAccess)) {
+            if (let Some(base) <- member.baseExpr) {
+                if (member.dotPos.fileID == node.begin.fileID) {
+                    receiver(doc, path, source.PosToOffset(member.dotPos) + 1, base, member)
+                }
+            }
+        }
+        if (let Some(decl) <- (node as Decl)) {
+            if (decl.identifier.Empty() || !visible(doc, decl)) { return }
+            let ty = decl.GetTy() ?? return ()
+            let scope = GetScopeNameWithoutTail(decl.scopeName)
+            if (!declarations.contains(scope)) { declarations[scope] = ArrayList<(String, Int64, String, String)>() }
+            let first = if (decl.TestAttr(Attribute.GLOBAL) || (decl as FuncDecl).isSome()) { -1 } else { start }
+            declarations[scope].add((path, first, decl.identifier.Val(), ty.String()))
+        }
     }
 
-    public func CompletionNames(marker: String, at: Int64, prefix: String): Array<CompletionName> {
-        let holes = ArrayList<Node>()
-        for (pkg in compiler.GetSourcePackages()) { for (file in pkg.files) {
-            Walker(file, visitPre: Some({ node: Node =>
-                var identifier: Option<Identifier> = None
-                if (let Some(content) <- (node as ImportContent)) { identifier = Some(content.identifier) }
-                if (let Some(ref) <- (node as RefExpr)) { identifier = Some(ref.ref.identifier) }
-                if (let Some(member) <- (node as MemberAccess)) { identifier = Some(member.field) }
-                if (let Some(ref) <- (node as RefType)) { identifier = Some(ref.ref.identifier) }
-                if (let Some(member) <- (node as QualifiedType)) { identifier = Some(member.field) }
-                if (let Some(id) <- identifier) {
-                    if (id.Val() == marker && id.Begin().fileID != 0) {
-                        let source = compiler.GetSourceManager().GetSource(id.Begin().fileID)
-                        if (source.path == snapshot.uri && source.PosToOffset(id.Begin()) == at) { holes.add(node) }
-                    }
-                }
-                VisitAction.WALK_CHILDREN
-            }), walkExprDesugar: false).Walk()
-        } }
-        if (holes.size != 1 || ((holes[0] as ImportContent).isNone() &&
-            (holes[0].curFile.isNone() || holes[0].scopeName.isEmpty()))) {
-            throw IllegalArgumentException("Completion has no unambiguous current semantic hole")
-        }
-        let hole = holes[0]
-        let candidates = ArrayList<CompletionName>()
-        let seen = HashSet<String>()
-        let localMode = compiler.invocation.globalOptions.enableLocalMode
-        let add = { name: String, decl: Decl =>
-            if (name != marker && name.startsWith(prefix) && !name.isEmpty()) {
-                if (!localMode && (HasModalInputs(decl) || HasLocalModifier(decl, TokenKind.EXCLAVE) ||
-                    (decl.GetTy().map(HasLocalSignature) ?? false))) { return }
-                let id = decl.identifier; var location: Option<SemanticLocation> = None
-                if (id.Begin().fileID != 0 && id.End().fileID == id.Begin().fileID) {
-                    let source = compiler.GetSourceManager().GetSource(id.Begin().fileID)
-                    location = Some(SemanticLocation(source.path,
-                        ProtocolPositionAt(source.buffer, source.PosToOffset(id.Begin())),
-                        ProtocolPositionAt(source.buffer, source.PosToOffset(id.End()))))
-                }
-                let key = if (!decl.fullPackageName.isEmpty() && !decl.exportId.isEmpty()) { decl.fullPackageName + "|" + decl.exportId } else { "" }
-                let identity = name + ":" + decl.objectId.toString()
-                if (seen.add(identity) && (location.isSome() || !key.isEmpty())) {
-                    candidates.add(CompletionName(name, location, key, ASTKindName(decl.astKind)))
-                }
+    func collectImports(doc: SemanticDocument, file: File): Unit {
+        let names = ArrayList<(String, String)>()
+        for (group in doc.compiler.importManager.getOrThrow().GetImportedDecls(file)) {
+            for (decl in group.decls where visible(doc, decl)) {
+                if (let Some(ty) <- decl.GetTy()) { names.add((group.name, ty.String())) }
             }
         }
-        if (let Some(content) <- (hole as ImportContent)) {
-            let packageName = content.GetPrefixPath()
-            if (packageName.isEmpty()) { throw IllegalArgumentException("Import completion requires a selected package") }
-            for ((name, declarations) in compiler.importManager.getOrThrow().GetPackageMembers(packageName)) {
-                for (decl in declarations) { add(name, decl) }
-            }
-            return candidates.toArray()
-        }
-        var receiver: Option<Node> = None
-        if (let Some(member) <- (hole as MemberAccess)) { receiver = Some(member.baseExpr.getOrThrow()) }
-        if (let Some(member) <- (hole as QualifiedType)) { receiver = Some(member.baseType.getOrThrow()) }
-        if (let Some(base) <- receiver) {
-            var packageReceiver = false
-            if (let Some(target) <- base.GetTarget()) {
-                if (let Some(pkg) <- (target as PackageDecl)) {
-                    packageReceiver = true
-                    for ((name, declarations) in compiler.importManager.getOrThrow().GetPackageMembers(pkg.fullPackageName)) {
-                        for (decl in declarations) { add(name, decl) }
-                    }
-                }
-            }
-            if (!packageReceiver) {
-                let ty = base.GetTy().getOrThrow()
-                if (ty.IsInvalid() || ty.HasInvalidTy()) { throw IllegalArgumentException("Completion receiver type is invalid") }
-                if (let Some(decl) <- Ty.GetDeclPtrOfTy(ty)) {
-                    for (item in decl.GetMemberDecls()) { add(item.identifier.Val(), item) }
-                    if (let Some(inherited) <- (decl as InheritableDecl)) {
-                        for (parent in inherited.GetAllSuperDecls()) { for (item in parent.GetMemberDecls()) { add(item.identifier.Val(), item) } }
-                    }
-                }
-                for (item in compiler.GetAllVisibleExtendMembers(ExtendMemberQueryType.ByTy(ty), hole.curFile.getOrThrow())) { add(item.identifier.Val(), item) }
-            }
-        } else {
-            let scopes = HashSet<String>(); var scope = hole.scopeName
-            while (!scope.isEmpty()) { scopes.add(scope); scope = GetParentScopeName(scope) }
-            for (pkg in compiler.GetSourcePackages()) { for (file in pkg.files) {
-                Walker(file, visitPre: Some({ node: Node =>
-                    if (let Some(decl) <- (node as Decl)) {
-                        if (scopes.contains(GetScopeNameWithoutTail(decl.scopeName))) { add(decl.identifier.Val(), decl) }
-                    }
-                    VisitAction.WALK_CHILDREN
-                }), walkExprDesugar: false).Walk()
-            } }
-            for (group in compiler.importManager.getOrThrow().GetImportedDecls(hole.curFile.getOrThrow())) {
-                for (decl in group.decls) { add(group.name, decl) }
+        imports[file.filePath] = names.toArray()
+    }
+
+    private func receiver(doc: SemanticDocument, path: String, at: Int64, base: Expr, site: Expr): Unit {
+        let file = site.curFile ?? return ()
+        let compiler = doc.compiler
+        let names = ArrayList<(String, String)>()
+        let ty = base.GetTy() ?? return ()
+        if (ty.IsInvalid() || ty.HasInvalidTy()) { return }
+        let tm = compiler.typeManager.getOrThrow().AsFaithfulSemaTypeManager()
+        let ctx = compiler.GetASTContextByPackage(file.curPackage.getOrThrow()) ?? return ()
+        let candidates = ArrayList<Decl>()
+        let target = base.GetTarget()
+        let instance = (base as RefExpr).map { ref => ref.isThis || ref.isSuper } ?? false
+        let staticAccess = !instance && (target.map { d => (d as InheritableDecl).isSome() } ?? false)
+        if (let Some(decl) <- Ty.GetDeclPtrOfTy(ty)) {
+            candidates.add(all: decl.GetMemberDecls())
+            if (let Some(inherited) <- (decl as InheritableDecl)) {
+                for (parent in inherited.GetAllSuperDecls()) { candidates.add(all: parent.GetMemberDecls()) }
             }
         }
-        return candidates.toArray()
+        candidates.add(all: compiler.GetAllVisibleExtendMembers(ExtendMemberQueryType.ByTy(ty), file))
+        let mapping = tm.GetSubstituteMapping(ty, TypeSubst())
+        for (decl in GetAccessibleDecls(tm, ctx, site, candidates)) {
+            if (decl.TestAttr(Attribute.STATIC) != staticAccess || !visible(doc, decl) ||
+                decl.TestAttr(Attribute.CONSTRUCTOR)) { continue }
+            if (let Some(memberTy) <- decl.GetTy()) {
+                names.add((decl.identifier.Val(), tm.GetInstantiatedTy(memberTy, mapping).String()))
+            }
+        }
+        remember(path, at, names.toArray())
+    }
+
+    func remember(path: String, at: Int64, names: Array<(String, String)>): Unit {
+        if (!members.contains(path)) { members[path] = HashMap<Int64, Array<(String, String)>>() }
+        members[path][at] = names
+    }
+
+    func names(path: String, at: Int64, member: Bool): Array<(String, String)> {
+        if (member) {
+            let entries = members.get(path) ?? return []
+            return entries.get(at) ?? []
+        }
+        var scope = ""
+        var length = Int64.Max
+        if (let Some(ranges) <- scopes.get(path)) {
+            for ((first, last, name) in ranges where first <= at && at <= last && last - first <= length) {
+                scope = name
+                length = last - first
+            }
+        }
+        let result = ArrayList<(String, String)>()
+        while (!scope.isEmpty()) {
+            if (let Some(entries) <- declarations.get(scope)) {
+                for ((file, first, name, detail) in entries where first < 0 || (path == file && first < at)) {
+                    result.add((name, detail))
+                }
+            }
+            scope = GetParentScopeName(scope)
+        }
+        if (let Some(entries) <- imports.get(path)) { result.add(all: entries) }
+        result.toArray()
     }
 }

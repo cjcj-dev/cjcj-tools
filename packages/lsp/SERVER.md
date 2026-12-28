@@ -19,7 +19,8 @@ bin/cangjie-lsp --sdk /absolute/target/sdk
 
 The current implemented protocol surface is initialize/initialized,
 shutdown/exit, incremental UTF-16 didOpen/didChange/didClose, definition,
-references, document highlights, hover, prepareRename/rename, completion, plugin quick fixes, and published frontend diagnostics. Same-directory open documents
+references, document highlights, document symbols, hover, prepareRename/rename,
+completion, plugin quick fixes, and published frontend diagnostics. Same-directory open documents
 are analyzed together using cached source buffers and declaration identity.
 Local absolute file URIs are decoded at the protocol boundary. The server
 advertises only its implemented semantic request capabilities; it does not
@@ -34,6 +35,34 @@ frames. Run the same client against the independent installation and the fresh
 unpacked installation. The explicit target SDK remains an input; it is not
 silently replaced by the compiler's host SDK.
 
+## Background analysis
+
+The reader applies every UTF-16 edit in order. One worker takes the newest
+pending generation of open buffers, URI spellings, project settings and file
+events. After the first analysis, the worker allows 8 ms for a batch of edits.
+New generations supersede pending work and cancel active work at package and
+indexing boundaries. The worker checks the generation again before swapping
+the snapshot and publishing versioned diagnostics.
+
+Hover, definition, document symbols and completion use the latest completed
+snapshot while typing. Before the first result for an open file, the server
+returns null or an empty list. Completion marks cold and pending results
+incomplete. Close, watched files and configuration changes invalidate the
+selected graph. Requests that need the new graph are deferred while the
+reader continues to process input. Quick fixes require current diagnostics.
+Rename validation runs on the worker and rejects a superseded generation.
+
+Shutdown acknowledges the request and drops pending work. Exit and EOF join
+the worker and release cached compilers. Cancellation is cooperative. A
+native macro already running in the frontend must return before teardown.
+
+Run `node tests/async-client.mjs EXE SDK WORK` to hold a real macro in flight,
+send a burst of edits, verify replies and snapshot replacement, and exercise
+shutdown under load. Modes `eof` and `exit` exercise early termination. Mode
+`bench` times five bursts of eight edits on a five-file macro package. Both
+latencies start before the first edit. The client pipelines hover then
+completion and waits for final diagnostics before starting the next sample.
+
 ## Package analysis and recovery
 
 Each compilation database command owns one compiler and one index. Without a
@@ -46,8 +75,9 @@ Each refresh compares sorted source paths, hashes and contents, effective
 arguments, database identity and content hash, locale, subpackage selection,
 and file metadata for imported CJOs, macro libraries and plugins. A content
 match reuses the package analysis with the current document versions.
-Diagnostics and quick fixes always come from that live analysis. The server
-processes changes in order and logs one `LSP_ANALYSIS` line per package compile.
+Diagnostics and quick fixes always come from the live analysis. The server
+logs one `LSP_ANALYSIS` line per package analysis cache miss, including work
+that finishes after a newer edit supersedes it.
 
 A package with errors can still supply resolved identifiers from unaffected
 code. During syntax or macro errors, hover and completion can consult the last
@@ -142,8 +172,18 @@ The real stdio test is tests/rename-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTO
 
 ## Semantic completion
 
-Completion accepts a UTF-16 identifier position, including a partially spelled identifier or a member-access hole, in the current standalone or explicitly selected project snapshot. A request-local marker locates the actual frontend AST scope or receiver. Candidate names come from that scope, loaded import declarations, receiver/superclass members and visible extension members; the list is not returned directly. Each proposed replacement is compiled through normal SEMA and must bind to the discovered declaration with the resulting resolved type. This preserves the frontend's actual package relation, access, declaration-order, overload and generic-constraint rules. Same-package protected access is legal; unrelated-package refusal is established by the selected frontend, not Java access rules.
+The worker indexes lexical scopes, imports, accessible receiver and inherited
+members, visible extensions and instantiated member types. A parse error at a
+trailing dot can prevent plugin declaration generation. In that case the
+worker can run one additional probe and retain only the missing member list.
+The original diagnostics and fixes remain authoritative.
 
-Each item contains a label, resolved type detail, and a replacement textEdit for the current identifier range. The method does not invent call arguments or perform additional imports. A matching candidate can survive errors outside its function if the frontend confirms its binding and type. Empty results still require a successful semantic repair. Requests preserve document and compilation-database identity, and return isIncomplete=false only after the selected candidates finish. Completion edits do not carry a protocol version; clients must apply them to the matching request snapshot. Before responding, the server rechecks selected open-buffer or disk text and versions. Closing a document restores its disk snapshot; reopening and watched-file refresh use the updated source. Unknown documents and unavailable project dependencies remain rejected.
+Completion uses the live UTF-16 identifier range for the replacement edit,
+filters the indexed names by prefix, and prefers the resolved occurrence
+type for an existing reference. The request does no candidate recompilation.
+An item describes a visible symbol and does not guarantee that the entire
+program will compile after insertion. Edits carry no protocol version and
+should be applied only to the buffer used for the request. Notify the server
+of changes to closed files and project artifacts through watched-file events.
 
 The real consumer is tests/completion-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTORY PROJECT MODE. Named modes isolate actual member, shadowing, generic, import, package-access and error cases; project mode applies edits and invokes the normal CJPM build/loader/program recipe. Wire and natural/cleanup exit statuses are retained. Linux host evidence is recorded per product and test revision: already completed subsets are not represented as one final-ELF full matrix. Exact product cuts and final unpacked consumption remain required before this feature's complete finite handoff; macro, other-platform, full LSP and full SDK qualifications remain separate.
