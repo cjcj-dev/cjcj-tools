@@ -98,9 +98,10 @@ class CompletionRequest {
         let probeText = changed(marker)
         let probe = compile(probeText)
         let (outsideError, discovered) = try {
-            if (let Some(items) <- projectImportItems(probe)) { return finish(items) }
+            let importPath = probe.CompletionImportPath(marker, span.first)
+            if (let Some(items) <- projectImportItems(probe, importPath)) { return finish(items) }
             if (!dependenciesValid) { throw IllegalArgumentException("Completion requires valid project dependencies") }
-            (probe.CompletionExternalError(marker, span.first), probe.CompletionNames(marker, span.first, ""))
+            (probe.CompletionExternalError(marker, span.first), discoverNames(probe, importPath))
         } finally { probe.compiler.DestroyASTResources(); probe.compiler.JoinDestroyASTResources() }
         // Try actual prefix candidates first. A successful normal SEMA repairs
         // propagated hole errors as well. Only seek a nonmatching empty-result
@@ -211,9 +212,24 @@ class CompletionRequest {
         return if (items.isEmpty()) { None } else { Some(items.toArray()) }
     }
 
-    private func projectImportItems(probe: SemanticDocument): Option<Array<JsonValue>> {
+    private func discoverNames(probe: SemanticDocument, importPath: Option<(String, Bool)>): Array<CompletionName> {
+        if (let Some((prefix, organization)) <- importPath) {
+            if (!prefix.isEmpty() && !organization) {
+                // A single-name import loads only that name from an indexed CJO.
+                // Discover exports with a wildcard, then validate each edit against
+                // the original snapshot and its exact declaration identity.
+                let wildcard = compile(changed("*"))
+                try {
+                    return wildcard.CompletionNames("*", span.first, "")
+                } finally { wildcard.compiler.DestroyASTResources(); wildcard.compiler.JoinDestroyASTResources() }
+            }
+        }
+        return probe.CompletionNames(marker, span.first, "")
+    }
+
+    private func projectImportItems(probe: SemanticDocument, importPath: Option<(String, Bool)>): Option<Array<JsonValue>> {
         if (projectPackages.isEmpty()) { return None }
-        if (let Some((prefix, organization)) <- probe.CompletionImportPath(marker, span.first)) {
+        if (let Some((prefix, organization)) <- importPath) {
             let parentName = if (prefix.isEmpty()) { "" } else { prefix + if (organization) { "::" } else { "." } }
             let candidates = HashSet<String>()
             for (packageName in projectPackages where packageName.startsWith(parentName)) {

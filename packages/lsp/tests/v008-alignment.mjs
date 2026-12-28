@@ -142,13 +142,15 @@ request(6, 'textDocument/completion', {textDocument: {uri: completionUri}, posit
 const completion = await take(value => value.id === 6);
 assert(completion.result.items.some(item => item.label === 'RuntimeFn'), JSON.stringify(completion));
 
-const asmCompletions = [
+const syntaxCompletions = [
   ['func completionAsm(): Unit { unsafe { as', 'asm'],
   ['globalA', 'globalAsm'],
   ['func completionAsm(): Unit { unsafe { asm("nop", options(no', 'nomem'],
   ['globalAsm(".text", options(att', 'att_syntax'],
+  ['@When[wasm32_wasip', 'wasm32_wasip2'],
+  ['@When[wasm32_wasip', 'wasm32_wasip3'],
 ];
-for (const [index, [line, expected]] of asmCompletions.entries()) {
+for (const [index, [line, expected]] of syntaxCompletions.entries()) {
   const version = index + 2;
   const textDocument = {uri: completionUri, version};
   note('textDocument/didChange', {textDocument, contentChanges: [{text: `package lsp_v008\n${line}`}]});
