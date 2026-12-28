@@ -12,7 +12,7 @@ private func retainedSemanticOption(id: ID): Bool {
         id == ID.WASM_JSPI || id == ID.WASM_STACK_SWITCHING ||
         id == ID.WASM_WIDE_ARITHMETIC || id == ID.WASM_FP16 ||
         id == ID.WASM_WIT || id == ID.WASM_WORLD || id == ID.WASM_ADAPTER ||
-        id == ID.CONDITIONAL_COMPILATION_CONFIG
+        id == ID.CONDITIONAL_COMPILATION_CONFIG || id == ID.PLUGIN_PATH || id == ID.PLUGIN_OPTION
 }
 
 private func removeLangOptions(args: Array<String>): (Array<String>, Array<String>) {
@@ -75,12 +75,19 @@ class ProjectCommand {
             if (arg == "-p") { i += 2; continue }
             if (arg.startsWith("--package=")) { i++; continue }
             if (arg.startsWith("@")) { throw IllegalArgumentException("Project response-file arguments are not supported") }
-            if (arg == "--import-path" || arg == "--output-dir" || arg == "-o" || arg == "-L" || arg == "--sysroot") {
+            // Consume opaque option values before classifying positional inputs
+            // (a plugin value can itself end in .cj, .o or .a).
+            if (arg == "--plugin-option" || arg == "--plugin-arg") {
+                if (i + 1 >= arguments.size) { throw IllegalArgumentException("Missing plugin option") }
+                result.add(arg); result.add(arguments[i + 1]); i += 2; continue
+            }
+            if (arg == "--import-path" || arg == "--output-dir" || arg == "-o" || arg == "-L" ||
+                arg == "--sysroot" || arg == "--plugin") {
                 if (i + 1 >= arguments.size) { throw IllegalArgumentException("Missing project path argument") }
                 result.add(arg); result.add(absolute(arguments[i + 1])); i += 2; continue
             }
             var handled = false
-            for (prefix in ["--import-path=", "--output-dir=", "--sysroot="]) {
+            for (prefix in ["--import-path=", "--output-dir=", "--sysroot=", "--plugin="]) {
                 if (arg.startsWith(prefix)) { result.add(prefix + absolute(arg[prefix.size..])); handled = true; break }
             }
             if (!handled) {

@@ -19,7 +19,7 @@ bin/cangjie-lsp --sdk /absolute/target/sdk
 
 The current implemented protocol surface is initialize/initialized,
 shutdown/exit, incremental UTF-16 didOpen/didChange/didClose, definition,
-references, document highlights, hover, prepareRename/rename, completion, and published frontend diagnostics. Same-directory open documents
+references, document highlights, hover, prepareRename/rename, completion, plugin quick fixes, and published frontend diagnostics. Same-directory open documents
 are analyzed together using cached source buffers and declaration identity.
 Local absolute file URIs are decoded at the protocol boundary. The server
 advertises only its implemented semantic request capabilities; it does not
@@ -69,6 +69,33 @@ Project mode indexes only files listed in the selected database. Open buffers ov
 Cross-package source queries use the frontend's CJO export identities and actual source declarations, not pointer equality across CompilerInstances or name matching. Binary-only dependencies return no fabricated definition location. Imported type information still comes from the selected CJO: rebuild the normal project after changing a dependency's exported API and notify the server/configuration refresh. A source overlay does not silently manufacture a new CJO. Local declarations retain their own instance identity.
 
 This is Linux host development analysis with the fixed shared frontend and matching major1 analysis prefix. It does not establish macro, complete SDK, other-platform or all-protocol qualification. P/core/leaf fixtures are deliberately not a full SDK.
+
+## Compiler plugins
+
+Use a trusted compilation database. Opening its sources can run native plugins
+inside the server. For sandboxed execution, select the WASI plugin artifact in
+CJPM. The frontend uses the same WASI runner as the compiler.
+
+The server reads `--plugin` and `--plugin-option` from each selected command.
+Both split and `=` forms work. Relative plugin paths use the command directory.
+After changing `[compiler-plugins]`, rebuild with `--export-compile-commands`
+and notify the server of the database change.
+
+Parse generators and semantic checkers run on editor snapshots. Plugin
+diagnostics include the plugin ID, optional code and related locations.
+`textDocument/codeAction` returns matching quick fixes as workspace edits.
+The editor applies the edits and sends `didChange` to refresh diagnostics.
+
+For Linux builds, select the matching compiler checkout with `--cjcj-dir` or
+`CJCJ_DIR` to link the compiler support archive and heap initialization shim
+from `runtime_shim`. Keep `--frontend-packages` pointed at the matching compiled
+packages. With the plugin SDK active, run the native and WASI Compose test
+from the tools repository root.
+
+```sh
+node build.mjs test --tool lsp --suite tests/plugin-client.mjs -- \
+  "$LSP_EXE" "$CANGJIE_HOME" "$WORK" "$CJPM" "$CJCJ_DIR"
+```
 
 ## Semantic hover
 

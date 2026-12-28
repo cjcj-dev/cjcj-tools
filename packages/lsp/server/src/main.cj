@@ -8,6 +8,8 @@ import stdx.encoding.json.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*
 import cjcj::basic.{DiagSeverity, applyLocaleOption, tr}
+import cjcj::frontend.{PluginDiagnosticRecord, PluginQuickFix}
+import cjcj::meta_transformation.PluginDiagSeverity
 
 // JSON-RPC lengths count bytes. The Windows CRT defaults pipes to text mode.
 @When[os == "Windows"]
@@ -190,10 +192,22 @@ func applyCliLocale(args: Array<String>): Option<String> {
     return found
 }
 
+private func before(a: ProtocolPosition, b: ProtocolPosition): Bool {
+    a.line < b.line || (a.line == b.line && a.character < b.character)
+}
+
+// Nonempty LSP ranges are half-open. A cursor or a point diagnostic can
+// still select the other range at its start.
+private func overlaps(start: ProtocolPosition, end: ProtocolPosition, span: SemanticLocation): Bool {
+    if (start.line == span.start.line && start.character == span.start.character) { return true }
+    before(start, span.end) && before(span.start, end)
+}
+
 class Server {
     let sdk: String
     let documents = DocumentStore()
     let semantics = HashMap<String, SemanticDocument>()
+    let pluginActions = HashMap<String, ArrayList<(SemanticLocation, JsonValue)>>()
     let openedUris = HashMap<String, String>()
     let workspaceRoots = HashSet<String>()
     let removedSources = HashSet<String>()
@@ -217,6 +231,58 @@ class Server {
     }
     func locationJson(location: SemanticLocation): JsonValue {
         return object([("uri", JsonString(documentUri(location.path))), ("range", rangeJson(location.start, location.end))])
+    }
+    func pluginDiagnostic(semantic: SemanticDocument, record: PluginDiagnosticRecord, span: SemanticLocation): JsonValue {
+        let severity: Int64 = match (record.severity) {
+            case PluginDiagSeverity.ERROR => 1
+            case PluginDiagSeverity.WARNING => 2
+            case PluginDiagSeverity.NOTE => 3
+        }
+        let source = if (record.pluginId.isEmpty()) { "cjcj-plugin" } else { record.pluginId }
+        let result = object([("range", rangeJson(span.start, span.end)), ("severity", JsonInt(severity)),
+            ("source", JsonString(source)), ("message", JsonString(record.message))])
+        if (!record.code.isEmpty()) { result.put("code", JsonString(record.code)) }
+        if (!record.related.isEmpty()) {
+            let related = JsonArray()
+            for (item in record.related) {
+                related.add(object([("location", locationJson(semantic.PluginLocation(item.span))),
+                    ("message", JsonString(item.message))]))
+            }
+            result.put("relatedInformation", related)
+        }
+        result
+    }
+
+    private func pluginEdit(semantic: SemanticDocument, fix: PluginQuickFix): JsonValue {
+        // The plugin SDK encodes insertion as an empty span and deletion as
+        // an empty replacement. Preserve edit order within each target URI.
+        let changes = JsonObject()
+        for (edit in fix.edits) {
+            let span = semantic.PluginLocation(edit.span)
+            let uri = documentUri(span.path)
+            if (changes.get(uri).isNone()) { changes.put(uri, JsonArray()) }
+            changes[uri].asArray().add(object([("range", rangeJson(span.start, span.end)),
+                ("newText", JsonString(edit.replacement))]))
+        }
+        object([("changes", changes)])
+    }
+
+    func codeActions(params: JsonValue): JsonValue {
+        let actions = JsonArray()
+        let path = filePath(string(field(params, "textDocument"), "uri"))
+        let cached = pluginActions.get(path) ?? return actions
+        if (let Some(context) <- params.asObject().get("context")) {
+            if (let Some(only) <- context.asObject().get("only")) {
+                if (!only.asArray().getItems().any { kind => kind.asString().getValue() == "quickfix" }) { return actions }
+            }
+        }
+        let range = field(params, "range")
+        let start = position(field(range, "start"))
+        let end = position(field(range, "end"))
+        for ((span, action) in cached) {
+            if (overlaps(start, end, span)) { actions.add(action) }
+        }
+        actions
     }
     func publish(path: String, version: Int64, items: Array<JsonValue>): Unit {
         send(object([("jsonrpc", JsonString("2.0")), ("method", JsonString("textDocument/publishDiagnostics")),
@@ -275,7 +341,7 @@ class Server {
         return false
     }
     func analyze(): Unit {
-        semantics.clear(); currentGraph = None; analyzedDatabase = ""
+        semantics.clear(); pluginActions.clear(); currentGraph = None; analyzedDatabase = ""
         let opened = documents.Snapshots()
         let sources = HashMap<String, DocumentSnapshot>()
         let openVersions = HashMap<String, Int64>()
@@ -348,7 +414,20 @@ class Server {
             var hasError = false
             getStdErr().writeln("LSP_ANALYSIS sdk=" + sdk + " file=" + snapshot.uri +
                 " succeeded=" + semantic.succeeded.toString() + " errors=" + semantic.diagnostics.GetErrorCount().toString())
-            for (diag in semantic.records) {
+            for (record in semantic.pluginDiagnostics) {
+                let span = semantic.PluginLocation(record.span)
+                if (span.path != snapshot.uri) { continue }
+                let item = pluginDiagnostic(semantic, record, span)
+                if (let PluginDiagSeverity.ERROR <- record.severity) { hasError = true }
+                items.add(item)
+                for (fix in record.fixes) {
+                    let action = object([("title", JsonString(fix.title)), ("kind", JsonString("quickfix")),
+                        ("diagnostics", JsonArray([item])), ("edit", pluginEdit(semantic, fix))])
+                    if (!pluginActions.contains(span.path)) { pluginActions[span.path] = ArrayList<(SemanticLocation, JsonValue)>() }
+                    pluginActions[span.path].add((span, action))
+                }
+            }
+            for (diag in semantic.records where !semantic.IsPluginMirror(diag)) {
                 let begin = if (diag.isRefactor) { diag.mainHint.range.begin } else { diag.start }
                 let end = if (diag.isRefactor) { diag.mainHint.range.end } else { diag.end }
                 // Configuration/import failures may have no source location.
@@ -436,6 +515,7 @@ class Server {
                 ("textDocumentSync", object([("openClose", JsonBool(true)), ("change", JsonInt(2))])),
                 ("definitionProvider", JsonBool(true)), ("referencesProvider", JsonBool(true)),
                 ("documentHighlightProvider", JsonBool(true)), ("hoverProvider", JsonBool(true)),
+                ("codeActionProvider", JsonBool(true)),
                 ("renameProvider", object([("prepareProvider", JsonBool(true))])),
                 ("completionProvider", object([("resolveProvider", JsonBool(false)), ("triggerCharacters", JsonArray([JsonString(".")]))]))])),
                 ("serverInfo", object([("name", JsonString("cangjie-lsp")), ("version", JsonString("0.1.0"))]))]))
@@ -481,6 +561,9 @@ class Server {
         if (method == "textDocument/didClose") {
             let path = filePath(string(field(params, "textDocument"), "uri")); let old = documents.Get(path)
             documents.Close(path); semantics.remove(path); publish(path, old.version, []); openedUris.remove(path); analyze(); return
+        }
+        if (method == "textDocument/codeAction") {
+            response(id.getOrThrow(), codeActions(params)); return
         }
         if (method == "textDocument/completion") {
             // Refresh real disk/configuration inputs; open buffer overlays remain authoritative.

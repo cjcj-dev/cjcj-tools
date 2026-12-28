@@ -7,13 +7,14 @@ import cjcj::ast.*
 import cjcj::ast.AnnotationKind as AstAnnotationKind
 import cjcj::ast.File as ASTFile
 import cjcj::lex.{Lexer, TokenKind}
-import cjcj::basic.SourceManager
+import cjcj::basic.{Position, SourceManager}
 import cjcj::basic.{applyLocaleOption, Diagnostic, isZh, tr}
 import cjcj::mangle.BaseMangler
 import cjcj::option.{CreateOptionTable, ArgList}
 import cjcj::basic.DiagnosticEngine as BasicDiagnosticEngine
 import cjcj::basic.{DiagnosticHandler, DiagHandlerKind, DiagSeverity}
 import cjcj::frontend.{CompilerInvocation, CompilerInstance, CompileStage, DiagnosticEngine, SrcCodeCacheInfo}
+import cjcj::frontend.{PluginDiagnosticRecord, PluginSpan}
 
 @When[os == "Windows"]
 func sdkCompilerEntry(sdk: String): String { sdk + "/bin/cjc.exe" }
@@ -91,6 +92,8 @@ public class SemanticDocument {
     public let noSubpackages: Bool
     public let succeeded: Bool
     public let records: ArrayList<Diagnostic>
+    // Keep fixes with the exact snapshot that produced them, including failed SEMA.
+    public let pluginDiagnostics: Array<PluginDiagnosticRecord>
     private let occurrences = ArrayList<BoundOccurrence>()
     private let unsupportedImports = HashSet<Decl>()
     private let sourceDeclarations = HashMap<Decl, Decl>()
@@ -146,6 +149,7 @@ public class SemanticDocument {
         // last point before diagnostics can be emitted.
         applyLocaleOption(if (isZh()) { "zh" } else { "en" })
         succeeded = compiler.Compile(stage: CompileStage.SEMA) && diagnostics.GetErrorCount() == 0
+        pluginDiagnostics = diagnostics.getPluginDiagnostics()
         if (succeeded) {
             for (sourcePackage in compiler.GetSourcePackages()) {
                 if (!compilerArguments.isEmpty()) { BaseMangler().MangleExportIds(sourcePackage) }
@@ -155,6 +159,42 @@ public class SemanticDocument {
                 }
             }
         }
+    }
+
+    public func PluginLocation(span: PluginSpan): SemanticLocation {
+        let path = if (span.file.isEmpty()) { snapshot.uri } else { span.file }
+        let sm = compiler.GetSourceManager()
+        let point = { line: Int32, column: Int32 =>
+            // Plugin positions are one-based UTF-8 byte coordinates. Imported
+            // CJO declarations may carry a span without a source buffer.
+            if (let Some(id) <- sm.TryGetFileID(path)) {
+                let source = sm.GetSource(id)
+                let pos = Position(id, max(Int64(line), 1), max(Int64(column), 1))
+                if (!source.buffer.isEmpty() && pos.line <= source.lineOffsets.size) {
+                    return ProtocolPositionAt(source.buffer, source.PosToOffset(pos))
+                }
+            }
+            ProtocolPosition(max(Int64(line) - 1, 0), max(Int64(column) - 1, 0))
+        }
+        SemanticLocation(path, point(span.startLine, span.startCol), point(span.endLine, span.endCol))
+    }
+
+    // ReportPluginReply also emits a one-column diagnostic for CLI consumers.
+    // Preserve the handler's counts and unrelated plugin loader/runtime errors.
+    public func IsPluginMirror(diag: Diagnostic): Bool {
+        if (!diag.isRefactor || pluginDiagnostics.isEmpty()) { return false }
+        let begin = diag.mainHint.range.begin
+        for (record in pluginDiagnostics) {
+            let span = record.span
+            if (begin.fileID != 0 && (begin.line != Int64(span.startLine) || begin.column != Int64(span.startCol) ||
+                compiler.GetSourceManager().GetSource(begin.fileID).path != span.file)) { continue }
+            let unlocated = if (begin.fileID == 0 && !span.file.isEmpty()) {
+                "${span.file}:${span.startLine}:${span.startCol}: "
+            } else { "" }
+            let code = if (record.code.isEmpty()) { "" } else { "[${record.code}] " }
+            if (diag.errorMessage == "[${record.pluginId}] " + unlocated + code + record.message) { return true }
+        }
+        false
     }
 
     private func location(identifier: Identifier): Option<SemanticLocation> {

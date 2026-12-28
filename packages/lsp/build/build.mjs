@@ -5,7 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {spawnSync} from 'node:child_process';
-const {values:o}=parseArgs({options:Object.fromEntries(['phase','frontend','frontend-packages','runtime-config','sdk','cjpm','build','jobs','server','json-build','llvm-shim','llvm-library','install'].map(k=>[k,{type:'string'}]))});
+const {values:o}=parseArgs({options:Object.fromEntries(['phase','frontend','frontend-packages','cjcj-dir','runtime-config','sdk','cjpm','build','jobs','server','json-build','llvm-shim','llvm-library','install'].map(k=>[k,{type:'string'}]))});
 if(o.phase && !['build','install'].includes(o.phase))throw Error('Invalid --phase');
 function install(build,prefix) {
  const facts=JSON.parse(fs.readFileSync(build+'/server-build-command.json','utf8'));
@@ -71,7 +71,18 @@ if(o.server){
  path.join(stdxLib,'libstdx.serialization.serialization.a')];
  // ELF std.ast must call the compiler's macro-context adapters in this
  // executable. Its own C++ entry points expect a different context object.
- if(process.platform==='linux')link.push('--export-dynamic-symbol=CJ_*','-rpath','$ORIGIN/../lib');
+ if(process.platform==='linux'){
+  // Match the v0.0.9 compiler's runtime initialization for repeated in-process
+  // SEMA. Older standalone shim bundles may not supply these objects.
+  const checkout=o['cjcj-dir']??process.env.CJCJ_DIR;
+  const shims=checkout?path.resolve(checkout,'runtime_shim'):path.dirname(path.resolve(o['runtime-config']));
+  const support=path.join(shims,'libcjselfhost_support.a'),heap=path.join(shims,'cjc_heap_defaults.o');
+  if(fs.existsSync(support))link.push(support);
+  if(fs.existsSync(heap))link.push(heap,'--wrap=CJ_MRT_CjRuntimeInit','--wrap=CJ_MRT_CjRuntimeInitWithConfigV1');
+  // Plugins loaded by the runtime need the installed std libraries too.
+  // DT_RUNPATH only covers the executable's direct dependencies.
+  link.push('--export-dynamic-symbol=CJ_*','--disable-new-dtags','-rpath','$ORIGIN/../lib');
+ }
  if(process.platform==='darwin')link.push('-export_dynamic','-rpath','@executable_path/../lib');
  fs.writeFileSync(app+'/cjpm.toml','[package]\nname = "cangjie_lsp"\nversion = "0.1.0"\ncjc-version = "1.1.0"\noutput-type = "executable"\nsrc-dir = "src"\n'+nativePackageOptions(app,link,'',true)+'\n[target.'+hostTriple+'.bin-dependencies]\npath-option = '+JSON.stringify(bins)+'\n');
  const argv=[o.cjpm,'build','--target-dir',app+'/target','-j',jobs,'-V'],started=new Date().toISOString();
