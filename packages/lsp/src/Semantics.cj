@@ -12,7 +12,7 @@ import cjcj::basic.{applyLocaleOption, Diagnostic, isZh, tr}
 import cjcj::mangle.BaseMangler
 import cjcj::option.{CreateOptionTable, ArgList}
 import cjcj::basic.DiagnosticEngine as BasicDiagnosticEngine
-import cjcj::basic.{DiagnosticHandler, DiagHandlerKind, DiagSeverity}
+import cjcj::basic.{DiagnosticHandler, DiagHandlerKind, DiagSeverity, DiagCategory}
 import cjcj::frontend.{CompilerInvocation, CompilerInstance, CompileStage, DiagnosticEngine, SrcCodeCacheInfo}
 import cjcj::frontend.{PluginDiagnosticRecord, PluginSpan}
 
@@ -83,24 +83,46 @@ public class SemanticBinding {
     }
 }
 
-// The instance owns source storage, declarations and resolved references for
-// this immutable snapshot. Queries never borrow an AST from another version.
+private class PackageIndex {
+    let occurrences = ArrayList<BoundOccurrence>()
+    let unsupportedImports = HashSet<Decl>()
+    let sourceDeclarations = HashMap<Decl, Decl>()
+    let annotationHovers = ArrayList<SemanticHover>()
+    let errors = ArrayList<Position>()
+    let invalidFunctions = ArrayList<FuncDecl>()
+    let seen = HashSet<String>()
+}
+
+// One compiler and one index per immutable package. File views carry the
+// current editor version, even on a content-identical cache hit.
 public class SemanticDocument {
     public let snapshot: DocumentSnapshot
-    public let diagnostics = DiagnosticEngine()
+    public let diagnostics: DiagnosticEngine
     public let compiler: CompilerInstance
     public let noSubpackages: Bool
     public let succeeded: Bool
     public let records: ArrayList<Diagnostic>
     // Keep fixes with the exact snapshot that produced them, including failed SEMA.
     public let pluginDiagnostics: Array<PluginDiagnosticRecord>
-    private let occurrences = ArrayList<BoundOccurrence>()
-    private let unsupportedImports = HashSet<Decl>()
-    private let sourceDeclarations = HashMap<Decl, Decl>()
-    private let annotationHovers = ArrayList<SemanticHover>()
+    private let index: PackageIndex
+    public let failure: String
+
+    public init(snapshot: DocumentSnapshot, shared: SemanticDocument) {
+        this.snapshot = snapshot
+        compiler = shared.compiler
+        diagnostics = shared.diagnostics
+        noSubpackages = shared.noSubpackages
+        succeeded = shared.succeeded
+        records = shared.records
+        pluginDiagnostics = shared.pluginDiagnostics
+        index = shared.index
+        failure = shared.failure
+    }
 
     public init(snapshot: DocumentSnapshot, targetSdk: String, importPaths!: Array<String> = [], companions!: Array<DocumentSnapshot> = [], compilerArguments!: Array<String> = [], noSubpackages!: Bool = false) {
         this.snapshot = snapshot
+        diagnostics = DiagnosticEngine()
+        index = PackageIndex()
         this.noSubpackages = noSubpackages
         let invocation = CompilerInvocation()
         let args = ArrayList<String>(compilerArguments)
@@ -130,8 +152,9 @@ public class SemanticDocument {
         // Option parsing validates physical source paths. Register any selected
         // editor-only source with the same URI used by the compiler buffer cache.
         let inputs = invocation.globalOptions.srcFiles
-        if (!inputs.contains(snapshot.uri)) { inputs.add(snapshot.uri) }
-        for (peer in companions where !inputs.contains(peer.uri)) { inputs.add(peer.uri) }
+        let selected = HashSet<String>(inputs)
+        if (selected.add(snapshot.uri)) { inputs.add(snapshot.uri) }
+        for (peer in companions where selected.add(peer.uri)) { inputs.add(peer.uri) }
         invocation.globalOptions.executablePath = sdkCompilerEntry(targetSdk)
         // --sdk selects the analysis modules independently of the host process
         // and of a symlinked compiler entry. DetectCangjieHome realpaths argv0.
@@ -143,22 +166,89 @@ public class SemanticDocument {
         records = handler.records
         compiler.loadSrcFilesFromCache = true
         compiler.bufferCache[snapshot.uri] = SrcCodeCacheInfo(snapshot.text)
-        for (peer in companions) { compiler.bufferCache[peer.uri] = SrcCodeCacheInfo(peer.text) }
+        for (peer in companions where peer.uri != snapshot.uri) { compiler.bufferCache[peer.uri] = SrcCodeCacheInfo(peer.text) }
         // Compiler construction may initialize another frontend diagnostic
         // catalog after argument parsing. Re-apply the selected locale at the
         // last point before diagnostics can be emitted.
         applyLocaleOption(if (isZh()) { "zh" } else { "en" })
-        succeeded = compiler.Compile(stage: CompileStage.SEMA) && diagnostics.GetErrorCount() == 0
+        // enableParallelMacro controls scheduling. The separate enableMacroInLSP
+        // path skips parent runtime initialization, though binding still opens
+        // the library here. Use the compiler's serial runtime and keep emitted
+        // diagnostics if expansion throws before SEMA completes.
+        var exception = ""
+        let compiled = try { compiler.Compile(stage: CompileStage.SEMA) }
+            catch (e: Exception) { exception = "Frontend analysis failed: " + e.message; false }
+        failure = exception
+        succeeded = compiled && diagnostics.GetErrorCount() == 0
         pluginDiagnostics = diagnostics.getPluginDiagnostics()
-        if (succeeded) {
-            for (sourcePackage in compiler.GetSourcePackages()) {
-                if (!compilerArguments.isEmpty()) { BaseMangler().MangleExportIds(sourcePackage) }
-                for (file in sourcePackage.files) {
-                    Walker(file, visitPre: Some({ node: Node => collect(node) }), walkExprDesugar: false).Walk()
-                    for (spec in file.imports) { collectImport(file, spec.content) }
+        for (record in records where record.diagSeverity == DiagSeverity.DS_ERROR) {
+            index.errors.add(if (record.isRefactor) { record.mainHint.range.begin } else { record.start })
+        }
+        if (!failure.isEmpty()) { return }
+        for (sourcePackage in compiler.GetSourcePackages()) {
+            // Mangling assumes a checked package. Never synthesize export
+            // identities for a partial tree.
+            if (succeeded && !compilerArguments.isEmpty()) { BaseMangler().MangleExportIds(sourcePackage) }
+            for (file in sourcePackage.files) {
+                try {
+                    Walker(file, visitPre: Some({ node: Node =>
+                        try { collect(node) } catch (e: Exception) {
+                            if (succeeded) { throw e }
+                            VisitAction.WALK_CHILDREN
+                        }
+                    }), walkExprDesugar: false).Walk()
+                    if (succeeded) { for (spec in file.imports) { collectImport(file, spec.content) } }
+                } catch (e: Exception) {
+                    // Recovery nodes can lack children required by the walker.
+                    // Preserve the other files and the original diagnostics.
+                    if (succeeded) { throw e }
                 }
             }
         }
+        index.seen.clear()
+    }
+
+    private func damaged(decl: Decl): Bool {
+        if (succeeded) { return false }
+        if (decl.IsInvalid() || decl.identifier.Empty()) { return true }
+        for (point in index.errors) {
+            if (point.fileID == 0 || (point.fileID == decl.begin.fileID &&
+                point.line >= decl.begin.line && point.line <= decl.end.line)) { return true }
+        }
+        false
+    }
+
+    public func HasErrorAt(point: ProtocolPosition): Bool {
+        if (succeeded) { return false }
+        let id = compiler.GetSourceManager().TryGetFileID(snapshot.uri) ?? return true
+        for (error in index.errors) {
+            if (error.fileID == 0 || (error.fileID == id && error.line == point.line + 1)) { return true }
+        }
+        return index.errors.isEmpty()
+    }
+
+    // A resolved call inside a failed body may be an intermediate overload
+    // choice. Do not expose it as a navigation or completion witness.
+    public func FailedBody(point: ProtocolPosition): Bool {
+        if (succeeded) { return false }
+        if (HasErrorAt(point)) { return true }
+        let id = compiler.GetSourceManager().TryGetFileID(snapshot.uri) ?? return true
+        for (decl in index.invalidFunctions where decl.begin.fileID == id &&
+            decl.begin.line <= point.line + 1 && decl.end.line >= point.line + 1) { return true }
+        false
+    }
+
+    public func CanRecover(): Bool {
+        if (succeeded || index.errors.isEmpty()) { return false }
+        var recoverable = false
+        for (record in records where record.diagSeverity == DiagSeverity.DS_ERROR) {
+            let category = record.diagCategory
+            if (category == DiagCategory.IMPORT_PACKAGE || category == DiagCategory.MODULE ||
+                category == DiagCategory.CONDITIONAL_COMPILATION) { return false }
+            if (category == DiagCategory.LEX || category == DiagCategory.PARSE ||
+                category == DiagCategory.MACRO_EXPAND) { recoverable = true }
+        }
+        recoverable
     }
 
     public func PluginLocation(span: PluginSpan): SemanticLocation {
@@ -202,6 +292,8 @@ public class SemanticDocument {
         let end = identifier.End()
         if (begin.fileID == 0 || begin.fileID != end.fileID || begin.line < 1 || end.line < 1) { return None }
         let source = compiler.GetSourceManager().GetSource(begin.fileID)
+        if (source.buffer.isEmpty() || end.line > source.lineOffsets.size ||
+            begin.line > end.line || begin.column < 1 || end.column < 1) { return None }
         let first = source.PosToOffset(begin)
         let last = source.PosToOffset(end)
         if (last <= first) { return None }
@@ -209,14 +301,13 @@ public class SemanticDocument {
     }
 
     private func add(declaration: Decl, identifier: Identifier, isDeclaration: Bool, resolvedType: Option<Ty>): Unit {
-        let source = sourceDeclarations.get(declaration).getOrDefault({ => declaration })
+        let source = index.sourceDeclarations.get(declaration).getOrDefault({ => declaration })
+        if (damaged(source) || identifier.Empty()) { return }
         if (let Some(found) <- location(identifier)) {
-            for (old in occurrences) {
-                if (old.declaration == source && old.isDeclaration == isDeclaration &&
-                    old.location.path == found.path && old.location.start.line == found.start.line &&
-                    old.location.start.character == found.start.character) { return }
-            }
-            occurrences.add(BoundOccurrence(source, found, isDeclaration, resolvedType))
+            let begin = identifier.Begin()
+            let key = "${source.objectId}:${isDeclaration}:${begin.fileID}:${begin.line}:${begin.column}"
+            if (!index.seen.add(key)) { return }
+            index.occurrences.add(BoundOccurrence(source, found, isDeclaration, resolvedType))
         }
     }
 
@@ -228,16 +319,22 @@ public class SemanticDocument {
         let lookup = if (content.kind == ImportKind.IMPORT_ALIAS) { content.aliasName.Val() } else { content.identifier.Val() }
         let targets = compiler.importManager.getOrThrow().GetImportedDeclsByName(file, lookup)
         // Ambiguous import groups cannot supply an exact single-token rename.
-        if (targets.size != 1) { for (decl in targets) { unsupportedImports.add(decl) }; return }
+        if (targets.size != 1) { for (decl in targets) { index.unsupportedImports.add(decl) }; return }
         add(targets[0], content.identifier, false, targets[0].GetTy())
     }
 
     private func collect(node: Node): VisitAction {
+        if (node.IsInvalid()) { return VisitAction.WALK_CHILDREN }
+        if (!succeeded) {
+            if (let Some(fn) <- (node as FuncDecl)) {
+                if (damaged(fn)) { index.invalidFunctions.add(fn) }
+            }
+        }
         // Walker visits MainDecl and its actual desugarDecl at the same token.
         // Preserve the source declaration identity; the generated function is
         // not a second editable declaration (and main remains non-renamable).
         if (let Some(entry) <- (node as MainDecl)) {
-            if (let Some(lowered) <- entry.desugarDecl) { sourceDeclarations[lowered] = entry }
+            if (let Some(lowered) <- entry.desugarDecl) { index.sourceDeclarations[lowered] = entry }
         }
         if (let Some(declaration) <- (node as Decl)) { add(declaration, declaration.identifier, true, declaration.GetTy()) }
         if (let Some(annotation) <- (node as Annotation)) {
@@ -253,7 +350,7 @@ public class SemanticDocument {
                     case AstAnnotationKind.WHEN => tr("@When: conditional compilation annotation", "@When：条件编译注解")
                     case _ => tr("@" + annotation.identifier.Val() + ": Cangjie annotation", "@" + annotation.identifier.Val() + "：仓颉注解")
                 }
-                annotationHovers.add(SemanticHover(description, found))
+                index.annotationHovers.add(SemanticHover(description, found))
             }
         }
         if (let Some(reference) <- (node as RefExpr)) {
@@ -289,7 +386,8 @@ public class SemanticDocument {
     }
 
     private func target(position: ProtocolPosition): Option<Decl> {
-        for (occurrence in occurrences) {
+        if (FailedBody(position)) { return None }
+        for (occurrence in index.occurrences) {
             let found = occurrence.location
             if (found.path == snapshot.uri && position.line == found.start.line &&
                 position.line == found.end.line && position.character >= found.start.character &&
@@ -311,7 +409,7 @@ public class SemanticDocument {
     public func ExportedOccurrences(key: String, declarationsOnly!: Bool = false, includeDeclaration!: Bool = false): Array<SemanticLocation> {
         let result = ArrayList<SemanticLocation>()
         if (key.isEmpty()) { return result.toArray() }
-        for (item in occurrences) {
+        for (item in index.occurrences) {
             if (exportedKey(item.declaration) == key &&
                 (if (declarationsOnly) { item.isDeclaration } else { includeDeclaration || !item.isDeclaration })) { result.add(item.location) }
         }
@@ -345,7 +443,7 @@ public class SemanticDocument {
         }
     }
     private func renameAllowed(decl: Decl): Bool {
-        if (decl.isInMacroCall || decl.curMacroCall.isSome() || unsupportedImports.contains(decl) ||
+        if (decl.isInMacroCall || decl.curMacroCall.isSome() || index.unsupportedImports.contains(decl) ||
             decl.TestAnyAttr(Attribute.CONSTRUCTOR, Attribute.PRIMARY_CONSTRUCTOR, Attribute.ENUM_CONSTRUCTOR) ||
             decl.TestAnyAttr(Attribute.OVERRIDE, Attribute.OPEN, Attribute.ABSTRACT)) { return false }
         if (let Some(owner) <- decl.outerDecl) {
@@ -366,27 +464,27 @@ public class SemanticDocument {
         return (decl as VarDecl).isSome() || (decl as FuncDecl).isSome() || (decl as StructDecl).isSome() ||
             (decl as ClassDecl).isSome() || (decl as TypeAliasDecl).isSome() || (decl as GenericParamDecl).isSome()
     }
-    public func Bindings(): Array<SemanticBinding> {
+    public func Bindings(partial!: Bool = false): Array<SemanticBinding> {
         let result = ArrayList<SemanticBinding>()
-        if (!succeeded) { return result.toArray() }
-        for (item in occurrences) {
+        if (!succeeded && !partial) { return result.toArray() }
+        for (item in index.occurrences) {
             let decl = item.declaration
             let key = if (decl.exportId.isEmpty() || decl.fullPackageName.isEmpty()) { "" }
                 else { decl.fullPackageName + "|" + decl.exportId }
             result.add(SemanticBinding(item.location, location(decl.identifier), key,
-                ASTKindName(decl.astKind), decl.identifier.Val(), item.isDeclaration, renameAllowed(decl)))
+                ASTKindName(decl.astKind), decl.identifier.Val(), item.isDeclaration, succeeded && renameAllowed(decl)))
         }
         return result.toArray()
     }
 
     public func Hover(position: ProtocolPosition): Option<SemanticHover> {
-        if (!succeeded) { return None }
-        for (found in annotationHovers) {
+        if (HasErrorAt(position)) { return None }
+        for (found in index.annotationHovers) {
             if (found.location.path == snapshot.uri && position.line == found.location.start.line &&
                 position.line == found.location.end.line && position.character >= found.location.start.character &&
                 position.character < found.location.end.character) { return Some(found) }
         }
-        for (item in occurrences) {
+        for (item in index.occurrences) {
             let found = item.location
             if (found.path != snapshot.uri || position.line != found.start.line ||
                 position.line != found.end.line || position.character < found.start.character ||
@@ -395,9 +493,11 @@ public class SemanticDocument {
             // instantiated generics and selected overloads), not its spelling or
             // the uninstantiated declaration in another compiler instance.
             if (let Some(ty) <- item.resolvedType) {
-                if (!ty.IsInvalid() && !ty.HasInvalidTy()) {
-                    return Some(SemanticHover(item.declaration.identifier.Val() + ": " + ty.String(), found))
-                }
+                try {
+                    if (!ty.IsInvalid() && !ty.HasInvalidTy()) {
+                        return Some(SemanticHover(item.declaration.identifier.Val() + ": " + ty.String(), found))
+                    }
+                } catch (e: Exception) { if (succeeded) { throw e } }
             }
             return None
         }
@@ -412,7 +512,7 @@ public class SemanticDocument {
     public func References(position: ProtocolPosition, includeDeclaration!: Bool = false): Array<SemanticLocation> {
         let results = ArrayList<SemanticLocation>()
         if (let Some(declaration) <- target(position)) {
-            for (occurrence in occurrences) {
+            for (occurrence in index.occurrences) {
                 if (occurrence.declaration == declaration && (includeDeclaration || !occurrence.isDeclaration)) {
                     results.add(occurrence.location)
                 }

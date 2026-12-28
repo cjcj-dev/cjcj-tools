@@ -1,6 +1,6 @@
 # Cangjie stdio LSP server
 
-The executable is built from `server/main.cj`, `cangjie_lsp_core`, and
+The executable is built from `server/src/main.cj`, `cangjie_lsp_core`, and
 `cangjie_lsp_protocol`. It links the selected Cangjie frontend packages and
 normal stdx JSON targets. It does not launch or link the former C++ LSP backend.
 
@@ -34,18 +34,43 @@ frames. Run the same client against the independent installation and the fresh
 unpacked installation. The explicit target SDK remains an input; it is not
 silently replaced by the compiler's host SDK.
 
-This is a development-host nonmacro scope. Shared frontend 523a macro execution
-has a separately preserved failing producer/host combination and is not granted
-by nonmacro server results. These tests neither delete that obligation nor grant
-full target SDK, managed, or cross-platform LSP qualification.
+## Package analysis and recovery
 
-Workspace successor: explicit initialize.workspaceFolders/rootUri enables the normal same-directory source-package graph, including unopened .cj siblings (excluding _test.cj). Open snapshots override disk. didClose restores disk and workspace/didChangeWatchedFiles refreshes unopened sources. Use the explicit compilation database mode below for CJPM import/build graphs. tests/server-client.mjs mode workspace covers this directory mode. Semantic completion uses the current snapshot as described below; historical a3e results keep their original scope.
+Each compilation database command owns one compiler and one index. Without a
+database, the server groups open files by directory. Setting `workspaceFolders`
+or `rootUri` also includes unopened sibling `.cj` files except `_test.cj`.
+Open buffers override disk. Closing a buffer restores disk contents, and
+`workspace/didChangeWatchedFiles` refreshes unopened sources.
+
+Each refresh compares sorted source paths, hashes and contents, effective
+arguments, database identity and content hash, locale, subpackage selection,
+and file metadata for imported CJOs, macro libraries and plugins. A content
+match reuses the package analysis with the current document versions.
+Diagnostics and quick fixes always come from that live analysis. The server
+processes changes in order and logs one `LSP_ANALYSIS` line per package compile.
+
+A package with errors can still supply resolved identifiers from unaffected
+code. During syntax or macro errors, hover and completion can consult the last
+successful analysis of the same package with matching configuration and
+artifacts. The request line and preceding text must be unchanged. A missing
+or invalid project graph clears these results. Rename still requires successful
+current semantics across the selected project.
+
+Use trusted macro libraries. The compiler evaluates them in the server process.
+The server catches frontend exceptions and reports diagnostics. Native crashes
+and hangs inside a library remain possible. The SDK's `LSPMacroServer` requires
+a compatible macro runtime and is not selected automatically.
+
+Run `node tests/package-client.mjs EXE SDK WORK` for directory and project
+cache counts, partial errors, and macro edits. The `bench` mode measures five
+edits per workload through diagnostics and hover. The macro case requires a
+matching host SDK with `--compile-macro` and dynamic standard libraries.
 
 `textDocument/documentHighlight` uses the selected snapshot's resolved declaration
 identity and returns declaration/reference ranges only in the requested file.
-Highlights use kind Text (1); read/write classification is not claimed. An
-invalid SEMA snapshot returns null, a valid position without a symbol returns
-an empty array, and unknown documents keep the invalid-params response.
+Highlights use kind Text (1). An unresolved target during a failed analysis
+returns null. A valid position without a symbol returns an empty array.
+Unknown standalone documents keep the invalid-params response.
 `server-client.mjs ... highlight` exercises shadowing, UTF-16 after a non-BMP
 character, unopened siblings, buffer/disk changes and error snapshot recovery
 through stdio. Mode `highlight-control` makes an independent definition query.
@@ -101,7 +126,7 @@ node build.mjs test --tool lsp --suite tests/plugin-client.mjs -- \
 
 `textDocument/hover` returns plaintext resolved identifier/type with the request occurrence UTF-16 range. Declaration identifiers, resolved expression references and member names use the same snapshot as definition/references. Reference and member types come from the resolved AST occurrence, including instantiated generics and selected overloads; declarations use their own semantic type. Display uses the selected frontend's type renderer (for example its uninstantiated generic is `Generics-T`, while `same<Int64>` has the instantiated `(Int64) -> Int64` type). It does not expose declaration bodies or initializers as hover text.
 
-Failed snapshots, missing/invalid types and positions without a collected resolved identifier return null. Unknown nonproject documents keep the existing invalid-params response. The snapshot owns all AST types; no cross-instance pointer or name matching is used. Source documentation extraction is not advertised.
+Damaged declarations, missing or invalid types and unresolved positions return null when no safe recovery is available. Unknown nonproject documents keep the existing invalid-params response. The snapshot owns all AST types; no cross-instance pointer or name matching is used. Source documentation extraction is not advertised.
 
 `node tests/hover-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTORY PROJECT [all|target|control|project]` uses real framed stdio. The project argument is an existing normal CJPM-generated database with direct/transitive/binary dependencies; it is not generated by this client. The default checks declared/inferred types, parameter/member references, generic instantiation, overload selection, shadowing, UTF-16 ranges, buffer changes, invalid snapshots, project refresh and natural shutdown. Target isolates hover's type pipeline and control makes an independent definition query. Run against the normal installation and the fresh unpacked installation with the original install hidden. Linux host finite evidence is recorded separately; other platforms, macros and full SDK qualification remain separate.
 
@@ -119,6 +144,6 @@ The real stdio test is tests/rename-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTO
 
 Completion accepts a UTF-16 identifier position, including a partially spelled identifier or a member-access hole, in the current standalone or explicitly selected project snapshot. A request-local marker locates the actual frontend AST scope or receiver. Candidate names come from that scope, loaded import declarations, receiver/superclass members and visible extension members; the list is not returned directly. Each proposed replacement is compiled through normal SEMA and must bind to the discovered declaration with the resulting resolved type. This preserves the frontend's actual package relation, access, declaration-order, overload and generic-constraint rules. Same-package protected access is legal; unrelated-package refusal is established by the selected frontend, not Java access rules.
 
-Each item contains a label, resolved type detail, and a replacement textEdit for the current identifier range. The method does not invent call arguments or perform additional imports. A valid semantic repair is required even to establish an empty result; unknown syntax, unavailable dependencies and unrelated semantic errors are rejected. Requests preserve document and compilation-database identity, and return isIncomplete=false only after the selected candidates finish. Completion edits do not carry a protocol version; clients must apply them to the matching request snapshot. Before responding, the server rechecks selected open-buffer or disk text and versions. Closing a document restores its disk snapshot; reopening and watched-file refresh use the updated source. Unknown documents and invalid snapshots remain rejected.
+Each item contains a label, resolved type detail, and a replacement textEdit for the current identifier range. The method does not invent call arguments or perform additional imports. A matching candidate can survive errors outside its function if the frontend confirms its binding and type. Empty results still require a successful semantic repair. Requests preserve document and compilation-database identity, and return isIncomplete=false only after the selected candidates finish. Completion edits do not carry a protocol version; clients must apply them to the matching request snapshot. Before responding, the server rechecks selected open-buffer or disk text and versions. Closing a document restores its disk snapshot; reopening and watched-file refresh use the updated source. Unknown documents and unavailable project dependencies remain rejected.
 
 The real consumer is tests/completion-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTORY PROJECT MODE. Named modes isolate actual member, shadowing, generic, import, package-access and error cases; project mode applies edits and invokes the normal CJPM build/loader/program recipe. Wire and natural/cleanup exit statuses are retained. Linux host evidence is recorded per product and test revision: already completed subsets are not represented as one final-ELF full matrix. Exact product cuts and final unpacked consumption remain required before this feature's complete finite handoff; macro, other-platform, full LSP and full SDK qualifications remain separate.

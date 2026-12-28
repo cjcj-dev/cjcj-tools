@@ -2,6 +2,7 @@ package cangjie_lsp
 
 import std.collection.*
 import std.fs.*
+import std.sort.*
 import stdx.encoding.json.*
 import cjcj::option.{CreateOptionTable, ArgList, ArgInstanceType, Group, ID, Kind}
 
@@ -43,6 +44,7 @@ class ProjectCommand {
     let moduleName: String
     let files = HashSet<String>()
     var hasSubpackages = false
+    private var validated: Option<Array<String>> = None
     init(directory: String, arguments: Array<String>) {
         this.directory = directory; this.arguments = arguments
         this.moduleName = readModuleName(arguments)
@@ -66,6 +68,9 @@ class ProjectCommand {
         return ""
     }
     func semanticArguments(): Array<String> {
+        // ProjectGraph validates once after finalizing files and subpackages.
+        // Completion and rename share that exact command for this refresh.
+        if (let Some(args) <- validated) { return args }
         let result = ArrayList<String>([arguments[0]])
         var i: Int64 = 1
         while (i < arguments.size) {
@@ -99,7 +104,9 @@ class ProjectCommand {
         }
         // A missing file accepted by the graph has an open editor snapshot.
         if (!hasSubpackages) { result.add("--no-sub-pkg") }
-        for (file in files where exists(file)) { result.add(file) }
+        let ordered = files.toArray()
+        sort(ordered)
+        for (file in ordered where exists(file)) { result.add(file) }
         // The database is a driver command. Use its real option metadata for
         // the same DRIVER/GLOBAL split as GenerateFrontendOptions, retaining
         // driver-owned semantic options for frontend-only CompilerInvocation.
@@ -122,7 +129,9 @@ class ProjectCommand {
             }
         }
         for (arg in retained) { frontend.add(arg) }
-        return frontend.toArray()
+        let args = frontend.toArray()
+        validated = Some(args)
+        return args
     }
 }
 

@@ -21,11 +21,16 @@ class CompletionRequest {
     let projectPackages = HashSet<String>()
     var dependenciesValid = true
     init(sdk: String, semantics: HashMap<String, SemanticDocument>, database: String, analyzedDatabase: String, selectedGraph: Option<ProjectGraph>,
-        path: String, point: ProtocolPosition) {
+        path: String, point: ProtocolPosition, prior!: Option<SemanticDocument> = None) {
         this.sdk = sdk; this.database = database
         let document = semantics.get(path).getOrThrow()
         original = document.snapshot; noSubpackages = document.noSubpackages
-        span = CompletionSpan(original.text, point)
+        // A later unterminated token can make the whole file fail lexing.
+        // The server checks the complete prefix through the request line.
+        span = try { CompletionSpan(original.text, point) } catch (e: Exception) {
+            let saved = prior ?? throw e
+            CompletionSpan(saved.snapshot.text, point)
+        }
         var name = "__CangjieCompletionHole"
         while (original.text.contains(name)) { name += "X" }
         marker = name
@@ -119,10 +124,13 @@ class CompletionRequest {
             let text = changed(name.name)
             let semantic = compile(text)
             try {
-                if (!semantic.succeeded) { continue }
                 let point = ProtocolPositionAt(text.text, span.first)
+                // Only a matching, resolved binding outside a failed body can
+                // survive unrelated errors. Empty lists still need full SEMA.
+                if (!semantic.succeeded && (!name.name.startsWith(span.prefix) ||
+                    semantic.FailedBody(point))) { continue }
                 var matched = false
-                for (binding in semantic.Bindings()) {
+                for (binding in semantic.Bindings(partial: true)) {
                     if (!binding.isDeclaration && binding.location.path == original.uri &&
                         binding.location.start.line == point.line && binding.location.start.character == point.character &&
                         sameDeclaration(name, binding, probeText, text)) { matched = true }

@@ -4,6 +4,7 @@ import std.collection.*
 import std.env.{getStdOut, getStdErr, getVariable}
 import std.convert.*
 import std.fs.*
+import std.sort.*
 import stdx.encoding.json.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*
@@ -207,6 +208,9 @@ class Server {
     let sdk: String
     let documents = DocumentStore()
     let semantics = HashMap<String, SemanticDocument>()
+    let packages = HashMap<String, PackageAnalysis>()
+    let lastGood = HashMap<String, PackageAnalysis>()
+    let recovery = HashMap<String, SemanticDocument>()
     let pluginActions = HashMap<String, ArrayList<(SemanticLocation, JsonValue)>>()
     let openedUris = HashMap<String, String>()
     let workspaceRoots = HashSet<String>()
@@ -323,7 +327,8 @@ class Server {
     }
     func projectLocations(key: String, declarationsOnly!: Bool = false, includeDeclaration!: Bool = false): Array<SemanticLocation> {
         let result = ArrayList<SemanticLocation>(); let seen = HashSet<String>()
-        for (semantic in semantics.values() where semantic.succeeded) {
+        for (unit in packages.values()) {
+            let semantic = unit.document
             for (found in semantic.ExportedOccurrences(key, declarationsOnly: declarationsOnly, includeDeclaration: includeDeclaration)) {
                 let identity = found.path + ":" + found.start.line.toString() + ":" + found.start.character.toString()
                 if (seen.add(identity)) { result.add(found) }
@@ -341,135 +346,201 @@ class Server {
         return false
     }
     func analyze(): Unit {
-        semantics.clear(); pluginActions.clear(); currentGraph = None; analyzedDatabase = ""
+        semantics.clear(); recovery.clear(); pluginActions.clear(); currentGraph = None
         let opened = documents.Snapshots()
+        let previous = packages.clone()
+        packages.clear()
+        try {
+            refresh(opened, previous)
+        } catch (exception: Exception) {
+            getStdErr().writeln("LSP_PROJECT_ERROR " + exception.message)
+            semantics.clear(); recovery.clear(); pluginActions.clear(); currentGraph = None
+            for (snapshot in opened) { publish(snapshot.uri, snapshot.version, [projectDiagnostic(exception.message)]) }
+        } finally {
+            // A missing/invalid graph and removed units must lose both indexes.
+            for (key in lastGood.keys().toArray() where !packages.contains(key)) {
+                lastGood[key].release()
+                lastGood.remove(key)
+            }
+            for ((key, old) in previous where !old.document.succeeded && !packages.contains(key)) { old.release() }
+        }
+    }
+
+    private func refresh(opened: Array<DocumentSnapshot>, previous: HashMap<String, PackageAnalysis>): Unit {
         let sources = HashMap<String, DocumentSnapshot>()
-        let openVersions = HashMap<String, Int64>()
-        var project: Option<ProjectGraph> = None
+        let groups = HashMap<String, HashSet<String>>()
+        for (snapshot in opened) { sources[snapshot.uri] = snapshot }
         if (!compilationDatabase.isEmpty()) {
-            try {
-                let overlays = HashSet<String>()
-                for (snapshot in opened) { overlays.add(snapshot.uri) }
-                analyzedDatabase = String.fromUtf8(File.readFrom(compilationDatabase))
-                let graph = ProjectGraph(compilationDatabase, analyzedDatabase, overlays, removedSources)
-                lastSelectedFiles = graph.files.keys().toArray()
-                project = Some(graph)
-                currentGraph = project
+            let contents = String.fromUtf8(File.readFrom(compilationDatabase))
+            let graph = ProjectGraph(compilationDatabase, contents, HashSet<String>(sources.keys()), removedSources)
+            lastSelectedFiles = graph.files.keys().toArray()
+            analyzedDatabase = contents
+            currentGraph = Some(graph)
+            for ((key, command) in graph.commands) { groups[key] = command.files }
+            for (snapshot in opened where !graph.files.contains(snapshot.uri)) {
+                publish(snapshot.uri, snapshot.version, [projectDiagnostic("Document is outside the selected compilation database")])
             }
-            catch (exception: Exception) {
-                getStdErr().writeln("LSP_PROJECT_ERROR " + exception.message)
-                for (snapshot in opened) { publish(snapshot.uri, snapshot.version, [projectDiagnostic(exception.message)]) }
-                return
-            }
-        }
-        // The compiler's source package consists of ordinary sibling .cj
-        // files. Open buffers override disk, never the other way round.
-        // Imported package/build configuration remains a separate project edge.
-        if (let Some(graph) <- project) {
+        } else {
+            analyzedDatabase = ""
             for (snapshot in opened) {
-                if (graph.files.contains(snapshot.uri)) { sources[snapshot.uri] = snapshot }
-            }
-            for (path in graph.files.keys() where !sources.contains(path)) {
-                sources[path] = DocumentSnapshot(path, 0, String.fromUtf8(File.readFrom(path)))
+                let directory = parent(snapshot.uri)
+                if (!groups.contains(directory)) {
+                    let paths = HashSet<String>()
+                    groups[directory] = paths
+                    if (inWorkspace(snapshot.uri) && exists(directory)) {
+                        for (entry in Directory.readFrom(directory) where entry.isRegular() &&
+                            entry.name.endsWith(".cj") && !entry.name.endsWith("_test.cj")) {
+                            paths.add(documentPath(Path(directory).join(entry.name).toString()))
+                        }
+                    }
+                }
+                groups[directory].add(snapshot.uri)
             }
         }
-        for (snapshot in opened) {
-            if (project.isNone() && inWorkspace(snapshot.uri) && exists(parent(snapshot.uri))) {
-                for (entry in Directory.readFrom(parent(snapshot.uri))) {
-                    if (entry.isRegular() && entry.name.endsWith(".cj") && !entry.name.endsWith("_test.cj")) {
-                        let path = documentPath(Path(parent(snapshot.uri)).join(entry.name).toString())
-                        sources[path] = DocumentSnapshot(path, 0, String.fromUtf8(File.readFrom(path)))
+        let inputs = AnalysisInputs(compilationDatabase, analyzedDatabase)
+        for ((key, files) in groups) {
+            let paths = files.toArray()
+            sort(paths)
+            try {
+                let peers = paths.map { path => sources.get(path).getOrDefault({ =>
+                    DocumentSnapshot(path, 0, String.fromUtf8(File.readFrom(path)))
+                }) }
+                let arguments = currentGraph.map { graph => graph.commands[key].semanticArguments() } ?? Array<String>()
+                let leaf = currentGraph.isNone() && inWorkspace(paths[0]) && !workspaceHasChild(key, opened)
+                let context = inputs.context(peers, arguments, leaf)
+                let hashes = peers.map { peer => peer.text.hashCode() }
+                let unit = analyzePackage(key, peers, arguments, leaf, context, hashes, previous.get(key))
+                packages[key] = unit
+                let fallback = lastGood.get(key).filter { _ => unit.document.CanRecover() }
+                for (i in 0..peers.size) {
+                    let peer = peers[i]
+                    let view = SemanticDocument(peer, unit.document)
+                    semantics[peer.uri] = view
+                    if (let Some(good) <- fallback) {
+                        recovery[peer.uri] = SemanticDocument(good.sources[i], good.document)
+                    }
+                    if (sources.contains(peer.uri)) { publishAnalysis(view) }
+                }
+            } catch (exception: Exception) {
+                getStdErr().writeln("LSP_PROJECT_ANALYSIS_ERROR " + exception.message)
+                for (path in paths) {
+                    if (let Some(snapshot) <- sources.get(path)) {
+                        publish(path, snapshot.version, [projectDiagnostic(exception.message)])
                     }
                 }
             }
         }
-        for (snapshot in opened) {
-            if (let Some(graph) <- project) {
-                if (!graph.files.contains(snapshot.uri)) { publish(snapshot.uri, snapshot.version, [projectDiagnostic("Document is outside the selected compilation database")]); continue }
-            }
-            sources[snapshot.uri] = snapshot; openVersions[snapshot.uri] = snapshot.version
-        }
-        let snapshots = sources.values().toArray()
-        for (snapshot in snapshots) {
-            let peers = ArrayList<DocumentSnapshot>()
-            var arguments: Array<String> = []
-            if (let Some(graph) <- project) {
-                let command = graph.files[snapshot.uri]
-                arguments = command.semanticArguments()
-                for (peer in snapshots) { if (command.files.contains(peer.uri)) { peers.add(peer) } }
-            } else {
-                for (peer in snapshots) { if (parent(peer.uri) == parent(snapshot.uri)) { peers.add(peer) } }
-            }
-            let semantic = try {
-                let leaf = project.isNone() && inWorkspace(snapshot.uri) && !workspaceHasChild(parent(snapshot.uri), opened)
-                SemanticDocument(snapshot, sdk, companions: peers.toArray(), compilerArguments: arguments, noSubpackages: leaf)
-            }
-                catch (exception: Exception) {
-                    getStdErr().writeln("LSP_PROJECT_ANALYSIS_ERROR " + exception.message)
-                    if (let Some(version) <- openVersions.get(snapshot.uri)) { publish(snapshot.uri, version, [projectDiagnostic(exception.message)]) }
-                    continue
-                }
-            semantics[snapshot.uri] = semantic
-            let items = ArrayList<JsonValue>()
-            var hasError = false
-            getStdErr().writeln("LSP_ANALYSIS sdk=" + sdk + " file=" + snapshot.uri +
-                " succeeded=" + semantic.succeeded.toString() + " errors=" + semantic.diagnostics.GetErrorCount().toString())
-            for (record in semantic.pluginDiagnostics) {
-                let span = semantic.PluginLocation(record.span)
-                if (span.path != snapshot.uri) { continue }
-                let item = pluginDiagnostic(semantic, record, span)
-                if (let PluginDiagSeverity.ERROR <- record.severity) { hasError = true }
-                items.add(item)
-                for (fix in record.fixes) {
-                    let action = object([("title", JsonString(fix.title)), ("kind", JsonString("quickfix")),
-                        ("diagnostics", JsonArray([item])), ("edit", pluginEdit(semantic, fix))])
-                    if (!pluginActions.contains(span.path)) { pluginActions[span.path] = ArrayList<(SemanticLocation, JsonValue)>() }
-                    pluginActions[span.path].add((span, action))
-                }
-            }
-            for (diag in semantic.records where !semantic.IsPluginMirror(diag)) {
-                let begin = if (diag.isRefactor) { diag.mainHint.range.begin } else { diag.start }
-                let end = if (diag.isRefactor) { diag.mainHint.range.end } else { diag.end }
-                // Configuration/import failures may have no source location.
-                // Publish their real message on the document whose analysis
-                // failed; never turn that failure into an empty diagnostic set.
-                var first = ProtocolPosition(0, 0)
-                var last = ProtocolPosition(0, 0)
-                if (begin.fileID != 0) {
-                    let source = semantic.compiler.GetSourceManager().GetSource(begin.fileID)
-                    if (source.path != snapshot.uri) { continue }
-                    let beginOffset = source.PosToOffset(begin)
-                    let endOffset = if (end.fileID == begin.fileID) { source.PosToOffset(end) } else { beginOffset }
-                    first = ProtocolPositionAt(source.buffer, beginOffset)
-                    last = ProtocolPositionAt(source.buffer, max(beginOffset, endOffset))
-                }
-                let message = localizedDiagnosticMessage(diag)
-                if (begin.fileID == 0) {
-                    getStdErr().writeln("LSP_ANALYSIS_DIAGNOSTIC sdk=" + sdk + " file=" + snapshot.uri +
-                        " succeeded=" + semantic.succeeded.toString() + " message=" + message)
-                }
-                let severity: Int64 = match (diag.diagSeverity) {
-                    case DiagSeverity.DS_ERROR => 1
-                    case DiagSeverity.DS_WARNING => 2
-                    case DiagSeverity.DS_NOTE => 3
-                    case _ => 4
-                }
-                if (severity == 1) { hasError = true }
-                items.add(object([("range", rangeJson(first, last)),
-                    ("severity", JsonInt(severity)), ("source", JsonString("cangjie")), ("message", JsonString(message))]))
-            }
-            if (!semantic.succeeded && !hasError) {
-                // This reports the actual Compile result, not a guessed type
-                // error. A failure located in another file still invalidates
-                // this snapshot and must not look like successful analysis.
-                items.add(object([("range", rangeJson(ProtocolPosition(0, 0), ProtocolPosition(0, 0))),
-                    ("severity", JsonInt(1)), ("source", JsonString("cangjie")),
-                    ("message", JsonString(tr("Frontend analysis failed; see compiler diagnostics for this snapshot",
-                        "前端分析失败；请查看此快照的编译器诊断信息"))) ]))
-            }
-            if (let Some(version) <- openVersions.get(snapshot.uri)) { publish(snapshot.uri, version, items.toArray()) }
-        }
     }
+
+    private func analyzePackage(key: String, peers: Array<DocumentSnapshot>, arguments: Array<String>, leaf: Bool,
+        context: String, hashes: Array<Int64>, previous: Option<PackageAnalysis>): PackageAnalysis {
+        if (let Some(old) <- previous) {
+            if (old.matches(peers, context, hashes)) { return old }
+        }
+        if (let Some(good) <- lastGood.get(key)) {
+            if (good.matches(peers, context, hashes)) {
+                if (let Some(old) <- previous) { old.release() }
+                return good
+            }
+        }
+        let semantic = SemanticDocument(peers[0], sdk, companions: peers, compilerArguments: arguments, noSubpackages: leaf)
+        let unit = PackageAnalysis(peers, context, hashes, semantic)
+        getStdErr().writeln("LSP_ANALYSIS sdk=" + sdk + " file=" + peers[0].uri +
+            " succeeded=" + semantic.succeeded.toString() + " errors=" + semantic.diagnostics.GetErrorCount().toString() +
+            " files=" + peers.size.toString())
+        if (let Some(old) <- previous) { if (!old.document.succeeded) { old.release() } }
+        if (let Some(good) <- lastGood.get(key)) {
+            if (semantic.succeeded || good.context != context) { good.release(); lastGood.remove(key) }
+        }
+        if (semantic.succeeded) { lastGood[key] = unit }
+        unit
+    }
+
+    private func publishAnalysis(semantic: SemanticDocument): Unit {
+        let snapshot = semantic.snapshot
+        let items = ArrayList<JsonValue>()
+        var hasError = false
+        for (record in semantic.pluginDiagnostics) {
+            let span = semantic.PluginLocation(record.span)
+            if (span.path != snapshot.uri) { continue }
+            let item = pluginDiagnostic(semantic, record, span)
+            if (let PluginDiagSeverity.ERROR <- record.severity) { hasError = true }
+            items.add(item)
+            for (fix in record.fixes) {
+                let action = object([("title", JsonString(fix.title)), ("kind", JsonString("quickfix")),
+                    ("diagnostics", JsonArray([item])), ("edit", pluginEdit(semantic, fix))])
+                if (!pluginActions.contains(span.path)) { pluginActions[span.path] = ArrayList<(SemanticLocation, JsonValue)>() }
+                pluginActions[span.path].add((span, action))
+            }
+        }
+        for (diag in semantic.records where !semantic.IsPluginMirror(diag)) {
+            let begin = if (diag.isRefactor) { diag.mainHint.range.begin } else { diag.start }
+            let end = if (diag.isRefactor) { diag.mainHint.range.end } else { diag.end }
+            // Configuration/import failures may have no source location.
+            // Publish their real message on the document whose analysis
+            // failed; never turn that failure into an empty diagnostic set.
+            var first = ProtocolPosition(0, 0)
+            var last = ProtocolPosition(0, 0)
+            if (begin.fileID != 0) {
+                let source = semantic.compiler.GetSourceManager().GetSource(begin.fileID)
+                if (source.path != snapshot.uri) { continue }
+                let beginOffset = source.PosToOffset(begin)
+                let endOffset = if (end.fileID == begin.fileID) { source.PosToOffset(end) } else { beginOffset }
+                first = ProtocolPositionAt(source.buffer, beginOffset)
+                last = ProtocolPositionAt(source.buffer, max(beginOffset, endOffset))
+            }
+            let message = localizedDiagnosticMessage(diag)
+            if (begin.fileID == 0) {
+                getStdErr().writeln("LSP_ANALYSIS_DIAGNOSTIC sdk=" + sdk + " file=" + snapshot.uri +
+                    " succeeded=" + semantic.succeeded.toString() + " message=" + message)
+            }
+            let severity: Int64 = match (diag.diagSeverity) {
+                case DiagSeverity.DS_ERROR => 1
+                case DiagSeverity.DS_WARNING => 2
+                case DiagSeverity.DS_NOTE => 3
+                case _ => 4
+            }
+            if (severity == 1) { hasError = true }
+            items.add(object([("range", rangeJson(first, last)),
+                ("severity", JsonInt(severity)), ("source", JsonString("cangjie")), ("message", JsonString(message))]))
+        }
+        if (!semantic.failure.isEmpty()) {
+            items.add(projectDiagnostic(semantic.failure))
+        } else if (!semantic.succeeded && !hasError) {
+            // This reports the actual Compile result, not a guessed type
+            // error. A failure located in another file still invalidates
+            // this snapshot and must not look like successful analysis.
+            items.add(object([("range", rangeJson(ProtocolPosition(0, 0), ProtocolPosition(0, 0))),
+                ("severity", JsonInt(1)), ("source", JsonString("cangjie")),
+                ("message", JsonString(tr("Frontend analysis failed; see compiler diagnostics for this snapshot",
+                    "前端分析失败；请查看此快照的编译器诊断信息"))) ]))
+        }
+        publish(snapshot.uri, snapshot.version, items.toArray())
+    }
+    // Never project an old token onto changed text. Only reuse a query
+    // before the edit, with the same complete line and lexical prefix.
+    private func unchanged(path: String, point: ProtocolPosition): Bool {
+        let live = semantics.get(path) ?? return false
+        let good = recovery.get(path) ?? return false
+        if (live.HasErrorAt(point)) { return false }
+        if (point.line > live.snapshot.text.size) { return false }
+        let next = ProtocolPosition(point.line + 1, 0)
+        let end = ProtocolOffset(live.snapshot.text, next)
+        return end == ProtocolOffset(good.snapshot.text, next) &&
+            live.snapshot.text[0..end] == good.snapshot.text[0..end]
+    }
+
+    private func hover(doc: SemanticDocument, point: ProtocolPosition): Option<SemanticHover> {
+        if (let Some(found) <- doc.Hover(point)) { return Some(found) }
+        let path = doc.snapshot.uri
+        if (!unchanged(path, point)) { return None }
+        let old = recovery[path]
+        if (let Some(target) <- old.Definition(point)) {
+            if (!unchanged(target.path, target.start)) { return None }
+        }
+        old.Hover(point)
+    }
+
     func receive(value: JsonValue): Unit {
         let request = value.asObject()
         let id = request.get("id")
@@ -569,12 +640,21 @@ class Server {
             // Refresh real disk/configuration inputs; open buffer overlays remain authoritative.
             analyze()
             let path = filePath(string(field(params, "textDocument"), "uri"))
-            let completion = CompletionRequest(sdk, semantics, compilationDatabase, analyzedDatabase, currentGraph, path, position(field(params, "position")))
-            let result = completion.result()
+            let point = position(field(params, "position"))
+            let prior = recovery.get(path).filter { _ => unchanged(path, point) }
+            let completion = CompletionRequest(sdk, semantics, compilationDatabase, analyzedDatabase, currentGraph,
+                path, point, prior: prior)
+            let result = try { completion.result() } catch (e: Exception) {
+                if (prior.isNone() || !completion.dependenciesValid) { throw e }
+                let previous = semantics.clone()
+                for (peer in completion.peers) { previous[peer.uri] = recovery[peer.uri] }
+                CompletionRequest(sdk, previous, compilationDatabase, analyzedDatabase, currentGraph, path, point).result()
+            }
             completion.validateSnapshots(documents.Snapshots())
             response(id.getOrThrow(), result); return
         }
         if (method == "textDocument/prepareRename" || method == "textDocument/rename") {
+            if (!compilationDatabase.isEmpty() && currentGraph.isNone()) { throw IllegalArgumentException("Invalid project graph") }
             if (!versionedEdits) { throw IllegalArgumentException("Rename requires versioned documentChanges capability") }
             let path = filePath(string(field(params, "textDocument"), "uri"))
             let name = if (method == "textDocument/rename") { string(params, "newName") } else { "" }
@@ -594,14 +674,15 @@ class Server {
             let path = filePath(string(field(params, "textDocument"), "uri")); let semantic = match (semantics.get(path)) { case Some(value) => value; case None =>
                 if (compilationDatabase.isEmpty()) { throw IllegalArgumentException("Document has no semantic snapshot") }
                 response(id.getOrThrow(), JsonNull()); return }
-            if (!semantic.succeeded) { response(id.getOrThrow(), JsonNull()); return }
             let pos = position(field(params, "position"))
             if (method == "textDocument/hover") {
-                if (let Some(found) <- semantic.Hover(pos)) {
+                if (let Some(found) <- hover(semantic, pos)) {
                     response(id.getOrThrow(), object([("contents", object([
                         ("kind", JsonString("plaintext")), ("value", JsonString(found.text))])),
                         ("range", rangeJson(found.location.start, found.location.end))]))
                 } else { response(id.getOrThrow(), JsonNull()) }
+            } else if (!semantic.succeeded && semantic.Definition(pos).isNone() && semantic.ExportedTarget(pos).isEmpty()) {
+                response(id.getOrThrow(), JsonNull())
             } else if (method == "textDocument/documentHighlight") {
                 let highlights = ArrayList<JsonValue>()
                 // References resolves declaration identity, including shadowing.
