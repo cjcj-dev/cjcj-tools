@@ -101,7 +101,7 @@ class CompletionRequest {
             if (let Some(items) <- projectImportItems(probe)) { return finish(items) }
             if (!dependenciesValid) { throw IllegalArgumentException("Completion requires valid project dependencies") }
             (probe.CompletionExternalError(marker, span.first), probe.CompletionNames(marker, span.first, ""))
-        } finally { probe.compiler.DestroyASTResources() }
+        } finally { probe.compiler.DestroyASTResources(); probe.compiler.JoinDestroyASTResources() }
         // Try actual prefix candidates first. A successful normal SEMA repairs
         // propagated hole errors as well. Only seek a nonmatching empty-result
         // witness when the probe has no diagnostic outside the request token.
@@ -133,7 +133,7 @@ class CompletionRequest {
                 if (!name.name.startsWith(span.prefix)) { continue }
                 emitted.add(name.name)
                 items.add(item(name.name, hover.getOrThrow().text))
-            } finally { semantic.compiler.DestroyASTResources() }
+            } finally { semantic.compiler.DestroyASTResources(); semantic.compiler.JoinDestroyASTResources() }
         }
         // No successful repair is distinguishable from a valid empty name set
         // only after a semantic witness. Never hide unrelated compilation errors.
