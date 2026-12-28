@@ -53,7 +53,7 @@ await check('warm-mode-changed',rebuilt.buildType==='release'&&rebuilt.sourceRef
 const trace=work+'/cached-build.execve';
 await run('cached-build',['strace','-f','-s','65536','-e','trace=execve','-o',trace,process.execPath,entry,'build','--build-dir',build,'-t','release','--jobs','4']);
 const executed=(await fs.readFile(trace,'utf8')).split('\n').filter(line=>line.includes('execve(')&&line.endsWith('= 0'));
-await check('cached-build-reuses-CJ-product',!executed.some(line=>line.includes('/bin/cjc"')&&!line.includes('"--scan-dependency"')&&!/\["[^"]+", "-v"\]/.test(line))&&await hash(build+'/cjfmt')===rebuilt.sha256,executed);
+await check('cached-build-reuses-CJ-product',!executed.some(line=>line.includes('/bin/cjc"')&&!line.includes('"--scan-dependency"')&&!/\["[^"]+", "(?:-v|--output-type=obj)"\]/.test(line))&&await hash(build+'/cjfmt')===rebuilt.sha256,executed);
 await run('normal-install',[process.execPath,entry,'install','--build-dir',build,'--prefix',prefix]);
 await check('install-consumes-cangjie-product',await hash(prefix+'/bin/cjfmt')===rebuilt.sha256);
 const loader=await run('installed-loader',['ldd',prefix+'/bin/cjfmt']);
@@ -67,12 +67,13 @@ async function functional(label,install){
 await functional('installed',prefix);
 // Exercise a controlled cut through the same package build entry.
 const cutTool=products+'/cut/tool';
+await fs.cp(path.join(tool,'../build'),products+'/cut/build',{recursive:true});
 await fs.cp(tool,cutTool,{recursive:true,filter:src=>src!==build&&!src.startsWith(build+path.sep)});
 const main=cutTool+'/src/Main.cj',original=await fs.readFile(main,'utf8'),anchor='formatted = formatSource(syntax, options, args)';
 if(original.split(anchor).length!==2)throw Error('cut anchor not unique');
 await fs.writeFile(main,original.replace(anchor,'formatted = text'));
 const diff=await run('cut-diff',['diff','-u',tool+'/src/Main.cj',main],1);await fs.writeFile(work+'/cut.diff',diff.stdout);
-const cutEntry=cutTool+'/build/build.mjs',cutBuild=products+'/cut/build',cutInstall=products+'/cut/install';
+const cutEntry=cutTool+'/build/build.mjs',cutBuild=products+'/cut/target',cutInstall=products+'/cut/install';
 for(const arm of ['cut','restored']){
  if(arm==='restored')await fs.writeFile(main,original);
  await run(arm+'-normal-build',[process.execPath,cutEntry,'build','--build-dir',cutBuild,'-t','release','-j','4']);

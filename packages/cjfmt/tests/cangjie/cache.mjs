@@ -12,7 +12,7 @@ function compilerCommands(file) {
  return fs.readFileSync(file,'utf8').split('\n').filter(line=>line.includes('execve(')&&line.endsWith('= 0')&&line.includes('/bin/cjc"'));
 }
 function producing(file) {
- return compilerCommands(file).filter(line=>!line.includes('"--scan-dependency"')&&!/\["[^"]+", "-v"\]/.test(line));
+ return compilerCommands(file).filter(line=>!line.includes('"--scan-dependency"')&&!/\["[^"]+", "(?:-v|--output-type=obj)"\]/.test(line));
 }
 if(v.trace){const rows=producing(v.trace);console.log(JSON.stringify({marker:rows.length?'FMT_CACHE_RECOMPILED':'FMT_CACHE_REUSED',producing:rows}));process.exit(rows.length?41:0);}
 assert(v.work&&v.inputs,'--work and --inputs required');
@@ -20,6 +20,7 @@ const tool=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),ro
 assert(!fs.existsSync(work),'work must be new');fs.mkdirSync(work,{recursive:true});
 const ev=path.join(work,'evidence'),source=path.join(work,'source'),build=path.resolve(v['resume-build']??path.join(work,'build')),install=path.join(work,'install'),unpack=path.join(work,'unpack');fs.mkdirSync(ev);fs.mkdirSync(path.join(source,'packages'),{recursive:true});
 fs.copyFileSync(path.join(root,'build.mjs'),path.join(source,'build.mjs'));fs.cpSync(tool,path.join(source,'packages/cjfmt'),{recursive:true});
+fs.cpSync(path.join(root,'packages/build'),path.join(source,'packages/build'),{recursive:true});
 const script=path.join(source,'packages/cjfmt/build/cangjie.mjs'),main=path.join(source,'packages/cjfmt/src/Main.cj'),original=fs.readFileSync(script,'utf8'),mainOriginal=fs.readFileSync(main,'utf8');
 const entry=path.join(source,'build.mjs'),suite=path.join(tool,'tests/cangjie/cache.mjs'),node=process.execPath;
 const config=JSON.parse(fs.readFileSync(inputs,'utf8')).cjfmt,env={...process.env,...config.env};
@@ -47,8 +48,15 @@ try {
  const anchor='if(previous?.equals(bytes))return;';assert.equal(original.split(anchor).length,2);
  fs.writeFileSync(script,original.replace(anchor,'if(false)return; // isolated same-byte staging cut'));
  fs.writeFileSync(ev+'/cut-source.mjs',fs.readFileSync(script));
- const cut=buildArm('cut-cache');run('cut-exact-target',[node,suite,'--trace',cut],41);functional('cut-independent-control',build+'/cjfmt/cjfmt');
+ // CJPM can reuse an object after a same-byte rewrite. Detect the producer
+ // regression at the staging boundary even when the compiler cache absorbs it.
+ const beforeCut=staged();
+ buildArm('cut-cache');
+ const afterCut=staged();
+ check('cut-rewrites-unchanged-inputs',afterCut.every((f,i)=>f.mtime!==beforeCut[i].mtime),{beforeCut,afterCut});
+ functional('cut-independent-control',build+'/cjfmt/cjfmt');
  fs.writeFileSync(script,original);cacheArm('restored-cache');
+ check('restored-preserves-inputs',JSON.stringify(staged())===JSON.stringify(afterCut));
  run('normal-install',[node,entry,'install','--tool','cjfmt','--inputs',inputs,'--build-root',build,'--prefix',install]);functional('installed',install+'/bin/cjfmt');
  const archive=work+'/cjfmt-cache-fixed.tar.gz';run('same-install-package',[node,entry,'package','--tool','cjfmt','--prefix',install,'--archive',archive]);fs.mkdirSync(unpack);run('fresh-unpack',['tar','-xzf',archive,'-C',unpack]);run('package-diff',['diff','-qr',install,unpack]);
  // All previous consumers are synchronous and have exited; only this new prefix is hidden.
