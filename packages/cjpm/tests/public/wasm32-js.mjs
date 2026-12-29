@@ -175,6 +175,16 @@ process.exitCode = result.status ?? 1;
   run('unchanged-build', 'api', [cjpm, ...build], 0, /cjpm build success/, compilerEnv);
   check('unchanged-build-keeps-products', () => assert.deepEqual(mtimes(), originalMtimes));
 
+  const archive = path.join(apiRelease, 'provider/libprovider.a');
+  for (const [name, locate] of [
+    ['archive-manifest', () => archive + '.wasm-js-exports'],
+    ['archive-provider', () => providerHelper(archive + '.providers')],
+  ]) {
+    check(`delete-${name}`, () => fs.unlinkSync(locate()));
+    run(`rebuild-missing-${name}`, 'api', [cjpm, ...build], 0, /Compiling package `provider`/, compilerEnv);
+    check(`restore-${name}`, () => assert(fs.existsSync(locate())));
+  }
+
   function editAsset(value) {
     const sourceHelper = path.join(work, 'provider/helpers/clock-base.mjs');
     const originalTime = fs.statSync(sourceHelper);
@@ -189,11 +199,14 @@ process.exitCode = result.status ?? 1;
   check('build-provider-cjo-unchanged', () => assert.deepEqual(snapshotCjo(), buildCjo));
   run('consume-repackaged-asset', 'api', [process.execPath, 'consume.mjs', '42'], 0, /provider returned 42/);
 
-  for (const [name, file] of [['adapter', files('.mjs')], ['declaration', files('.d.mts')], ['provider-file', packagedHelper]]) {
+  for (const [name, file] of [['manifest', files('.wasm.wasm-js-exports')],
+    ['adapter', files('.mjs')], ['declaration', files('.d.mts')], ['provider-file', packagedHelper]]) {
     check(`delete-${name}`, () => fs.unlinkSync(file));
     run(`rebuild-missing-${name}`, 'api', [cjpm, ...build], 0, /Compiling package `api`/, compilerEnv);
     check(`restore-${name}`, () => assert(fs.existsSync(file)));
   }
+
+  run('consume-restored-api', 'api', [process.execPath, 'consume.mjs', '42'], 0, /provider returned 42/);
 
   project('app', 'executable', 'main(): Int64 { println("JS_APP_EXECUTED"); 0 }\n');
   run('run-js', 'app', [cjpm, 'run', '--target', target], 0, /JS_APP_EXECUTED/);
@@ -203,6 +216,13 @@ process.exitCode = result.status ?? 1;
     assert(fs.existsSync(path.join(bin, 'main.mjs')));
     assert(!fs.existsSync(path.join(bin, 'main.providers')));
   });
+  run('cache-js-app', 'app', [cjpm, ...build], 0, /cjpm build success/);
+  for (const suffix of ['.wasm.wasm-js-exports', '.mjs', '.d.mts']) {
+    const file = path.join(work, 'app', release, 'bin/main' + suffix);
+    check('delete-app' + suffix, () => fs.unlinkSync(file));
+    run('rebuild-app' + suffix, 'app', [cjpm, ...build], 0, /Compiling package `app`/);
+    check('restore-app' + suffix, () => assert(fs.existsSync(file)));
+  }
   check('sdk-unittest-layout', () => assert(fs.existsSync(path.join(std, 'std.unittest.cjo')),
     'SDK must include the JavaScript std.unittest to run guest tests'));
   project('api', 'static', 'import middle.readClock\npublic func answer(): Int32 { readClock() }\n', apiDependencies);

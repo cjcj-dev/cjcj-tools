@@ -6,6 +6,7 @@ import std.sort.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*
 import cjcj::basic.isZh
+import cjcj::macro_pkg.{GetOpenedLibHandles, CloseSymbolTable}
 
 // Cache only the current analysis and its most recent successful predecessor.
 // Versions belong to the editor views, not the compiler input.
@@ -37,19 +38,52 @@ class PackageAnalysis {
     }
 }
 
+// The analysis worker is the sole user of the frontend and its library handles.
+class AnalysisLibraries {
+    private let macros = HashMap<String, String>()
+
+    func refreshMacro(path: String, fingerprint: String): Unit {
+        if (let Some(old) <- macros.get(path) && old != fingerprint) {
+            // OpenMacroLibrary otherwise returns the previous implementation by path.
+            for (handle in GetOpenedLibHandles() where handle.path == path && handle.opened) {
+                if (CloseSymbolTable(handle) != 0 || handle.opened) {
+                    throw IllegalStateException("Cannot reload macro library " + path)
+                }
+            }
+        }
+        macros[path] = fingerprint
+    }
+}
+
 // Search the same flat and module-qualified layouts as the macro resolver.
 // Memoize shared import directories for this refresh only.
 class AnalysisInputs {
     private let directories = HashMap<String, String>()
+    private let stamps = HashMap<String, String>()
+    private let libraries: AnalysisLibraries
     private let database: String
-    init(path: String, contents: String) {
+    init(path: String, contents: String, libraries: AnalysisLibraries) {
+        this.libraries = libraries
         database = path + "\u{0}" + contents.hashCode().toString()
     }
 
     private func stamp(path: String): String {
+        if (let Some(saved) <- stamps.get(path)) { return saved }
         if (!exists(path)) { return path + ":missing" }
-        let file = FileInfo(path)
-        return path + ":" + file.size.toString() + ":" + file.lastModificationTime.toUnixTimeStamp().toNanoseconds().toString()
+        // An equal-size rebuild can preserve even the exact timestamp. Share
+        // the digest across packages only for this analysis refresh.
+        var hasher = DefaultHasher()
+        try (file = File(canonicalize(Path(path)), OpenMode.Read)) {
+            let buffer = Array<Byte>(65536, repeat: 0)
+            while (true) {
+                let count = file.read(buffer)
+                if (count == 0) { break }
+                for (byte in buffer[..count]) { hasher.write(byte) }
+            }
+        }
+        let result = path + ":" + hasher.finish().toString()
+        stamps[path] = result
+        result
     }
 
     private func artifacts(directory: String, nested: Bool): String {
@@ -60,7 +94,11 @@ class AnalysisInputs {
             for (entry in Directory.readFrom(directory)) {
                 let path = Path(directory).join(entry.name).toString()
                 if (entry.isRegular() && (entry.name.endsWith(".cjo") || entry.name.startsWith("lib-macro_"))) {
-                    inputs.add(stamp(path))
+                    let fingerprint = stamp(path)
+                    inputs.add(fingerprint)
+                    if (entry.name.startsWith("lib-macro_")) {
+                        libraries.refreshMacro(path, fingerprint)
+                    }
                 } else if (nested && entry.isDirectory()) {
                     inputs.add(artifacts(path, false))
                 }

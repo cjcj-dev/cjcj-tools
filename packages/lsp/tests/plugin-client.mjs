@@ -23,7 +23,9 @@ function build(root, suffix) {
     return result.stdout;
   }
   const plugin = 'compose_v2.' + suffix;
-  run('compile', path.join(sdk, 'bin/cjc'), path.join(samples, 'compose_v2.cj'),
+  const input = path.join(root, 'compose_v2.cj');
+  fs.copyFileSync(path.join(samples, 'compose_v2.cj'), input);
+  run('compile', path.join(sdk, 'bin/cjc'), input,
     suffix === 'wasm' ? '--target=wasm32-wasi' : '--output-type=dylib', '-o', plugin);
   for (const [name, deps] of [['compose_rt', []], ['ui_lib', ['compose_rt']], ['app', ['ui_lib', 'compose_rt']]]) {
     const dir = path.join(root, name);
@@ -66,6 +68,9 @@ async function exercise(root, database, suffix) {
   const app = path.join(root, 'app/src/app.cj'), lib = path.join(root, 'ui_lib/src/ui_lib.cj');
   const rows = JSON.parse(fs.readFileSync(database, 'utf8'));
   const alternate = path.join(root, 'relative.json');
+  const image = path.join(root, 'compose_v2.' + suffix);
+  const stamp = 1700000000;
+  fs.utimesSync(image, stamp, stamp);
   for (const file of [app, lib]) {
     const row = rows.find(row => row.file === file);
     const args = row.arguments, i = args.indexOf('--plugin');
@@ -130,6 +135,29 @@ async function exercise(root, database, suffix) {
     const fixes = await actions(range(5, 25));
     assert.deepEqual(fixes, [{title: 'Annotate the caller with @Composable', kind: 'quickfix',
       diagnostics: [diagnostic], edit: {changes: {[uri(app)]: [edit]}}}]);
+    // Replace a live plugin with a rebuild of identical size and timestamp.
+    // No source, database, or compiler options change during the refresh.
+    const before = fs.readFileSync(image);
+    const revised = path.join(root, 'compose_v2.cj');
+    fs.writeFileSync(revised, fs.readFileSync(revised, 'utf8')
+      .replace('COMPOSE001', 'COMPOSE002'));
+    fs.renameSync(image, image + '.old');
+    const built = spawnSync(path.join(sdk, 'bin/cjc'), [revised,
+      suffix === 'wasm' ? '--target=wasm32-wasi' : '--output-type=dylib', '-o', image],
+      {cwd: root, encoding: 'utf8', timeout: 180000});
+    assert.equal(built.status, 0, built.stderr);
+    fs.utimesSync(image, stamp, stamp);
+    assert.equal(fs.statSync(image).size, before.length);
+    assert(!fs.readFileSync(image).equals(before));
+    send('workspace/didChangeWatchedFiles', {changes: [{uri: uri(image), type: 2}]});
+    const refreshed = await diagnostics(app, 1);
+    await actions(diagnostic.range);
+    const analyses = stderr.split('\n').filter(line => line.startsWith('LSP_ANALYSIS ') && line.includes('file=' + app + ' '));
+    assert.equal(analyses.length, 2, stderr);
+    // The runtime keeps native images loaded for the lifetime of the process.
+    // Both plugins must invalidate the document. WASM also reloads its code.
+    if (suffix === 'wasm') assert.deepEqual(refreshed, [{...diagnostic, code: 'COMPOSE002'}]);
+
     send('textDocument/didChange', {textDocument: {uri: uri(app), version: 2},
       contentChanges: fixes[0].edit.changes[uri(app)].map(({range, newText}) => ({range, text: newText}))});
     assert.deepEqual(await diagnostics(app, 2), []);

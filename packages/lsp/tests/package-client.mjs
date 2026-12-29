@@ -1,4 +1,4 @@
-// node package-client.mjs EXE SDK WORK [bench|macro|partial|workspace|project|storm|close]
+// node package-client.mjs EXE SDK WORK [bench|macro|freshness|partial|workspace|project|storm|close]
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -83,9 +83,9 @@ const declaration = 'public func answer(): Int64 { 42 }';
 const use = 'public func use(): Int64 { answer() }';
 const at = use.indexOf('answer') + 2;
 
-function buildMacro(root, lib) {
+function buildMacro(root, lib, body = 'tokens') {
   const source = path.join(root, 'macro.cj');
-  fs.writeFileSync(source, 'macro package macros\nimport std.ast.*\npublic macro Identity(tokens: Tokens): Tokens { tokens }\n');
+  fs.writeFileSync(source, 'macro package macros\nimport std.ast.*\npublic macro Identity(tokens: Tokens): Tokens { ' + body + ' }\n');
   const result = spawnSync(path.join(sdk, 'bin/cjc'), ['--dy-std', '--compile-macro', source, '--output-dir=' + lib],
     {cwd: root, encoding: 'utf8', timeout: 60000});
   assert.equal(result.status, 0, result.stderr);
@@ -140,6 +140,7 @@ async function workspace(macro, project) {
     if (macro && !bench) {
       const library = fs.readdirSync(lib).find(name => name.startsWith('lib-macro_'));
       assert(library);
+      // A timestamp-only change must keep the cached analysis.
       const later = new Date(Date.now() + 5000);
       fs.utimesSync(path.join(lib, library), later, later);
       assert.deepEqual(await edit(file, text, 8), []);
@@ -153,7 +154,7 @@ async function workspace(macro, project) {
   });
   console.log(JSON.stringify({label, timings, analyses: log.length}));
   if (!bench) {
-    assert.equal(log.length, macro ? 10 : 7, log.join('\n'));
+    assert.equal(log.length, macro ? 9 : 7, log.join('\n'));
     if (!macro) assert.equal(log.filter(line => line.includes(files[0])).length, 1);
   }
 }
@@ -161,6 +162,59 @@ async function workspace(macro, project) {
 if (bench || enabled('workspace')) await workspace(false, false);
 if (enabled('project')) await workspace(false, true);
 if (bench || enabled('macro')) await workspace(true, true);
+if (enabled('freshness')) {
+  const root = path.resolve(work, 'freshness'), lib = path.join(root, 'lib');
+  const dir = path.join(root, 'consumer'), peer = path.join(root, 'peer');
+  for (const folder of [dir, peer, lib]) fs.mkdirSync(folder, {recursive: true});
+  const compile = name => buildMacro(root, lib, `quote(public class ${name} {})`);
+  compile('First');
+  const library = path.join(lib, fs.readdirSync(lib).find(name => name.startsWith('lib-macro_')));
+  const before = fs.readFileSync(library);
+  const cjo = path.join(lib, 'macros.cjo'), stamp = 1700000000;
+  fs.utimesSync(library, stamp, stamp);
+  function compileHelper(name) {
+    const input = path.join(root, 'helper.cj');
+    fs.writeFileSync(input, 'package helper\npublic func ' + name + '(): Unit {}\n');
+    const result = spawnSync(path.join(sdk, 'bin/cjc'), [input, '--output-type=staticlib', '--output-dir=' + lib],
+      {cwd: root, encoding: 'utf8', timeout: 60000});
+    assert.equal(result.status, 0, result.stderr);
+    const output = path.join(lib, 'helper.cjo');
+    fs.utimesSync(output, stamp, stamp);
+    return fs.readFileSync(output);
+  }
+  const previous = compileHelper('older');
+  const file = path.join(dir, 'main.cj'), other = path.join(peer, 'peer.cj');
+  const source = 'package consumer\nimport macros.*\nimport helper.*\n@Identity\npublic class Input {}\n' +
+    'func use(): First { newer(); First() }\n';
+  fs.writeFileSync(file, source);
+  fs.writeFileSync(other, 'package peer\nfunc run(): Unit {}\n');
+  const db = path.join(root, 'compile_commands.json');
+  fs.writeFileSync(db, JSON.stringify([file, other].map(f => ({
+    file: f, directory: path.dirname(f), arguments: ['cjc', '-p', path.dirname(f), '--output-type=staticlib',
+      ...(f === file ? ['--import-path', lib] : [])]
+  }))));
+  const log = await session('freshness', root, db, async (edit, query, send, take) => {
+    assert.match(JSON.stringify(await edit(file, source, 1)), /newer/);
+    const updated = compileHelper('newer');
+    assert.equal(updated.length, previous.length);
+    assert(!updated.equals(previous));
+    assert.deepEqual(await edit(file, source, 2), []);
+    // Keep the imported interface identical. Only the macro implementation changes.
+    fs.renameSync(cjo, cjo + '.saved');
+    fs.renameSync(library, path.join(root, 'original'));
+    compile('Other');
+    fs.renameSync(cjo + '.saved', cjo);
+    fs.utimesSync(library, stamp, stamp);
+    assert.equal(fs.statSync(library).size, before.length);
+    assert(!fs.readFileSync(library).equals(before));
+    send('textDocument/didOpen', {textDocument: {uri: uri(other), version: 1, languageId: 'cangjie',
+      text: fs.readFileSync(other, 'utf8')}});
+    const next = await take(value => value.method === 'textDocument/publishDiagnostics' &&
+      value.params.uri === uri(file));
+    assert.match(JSON.stringify(next.params.diagnostics), /First/);
+  });
+  assert.equal(log.filter(line => line.includes(file)).length, 3);
+}
 if (enabled('partial')) {
   const root = path.resolve(work, 'partial');
   fs.mkdirSync(root, {recursive: true});

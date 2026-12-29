@@ -13,6 +13,7 @@ import cjcj::macro_pkg.{ClearMacroExpansionCache, MacroExpansionCacheStats}
 class AnalysisWorker {
     private let mutex = Mutex()
     private let readers = Mutex()
+    private let libraries = AnalysisLibraries()
     private let ready: Condition
     private var generation: Int64 = 0
     private var completed: Int64 = 0
@@ -132,7 +133,7 @@ class AnalysisWorker {
         if (let Some(next) <- job) {
             let old = current
             if (invalidate) { ClearMacroExpansionCache() }
-            next.analyze(old, closed, { => cancelled(ticket) })
+            next.analyze(old, closed, libraries, { => cancelled(ticket) })
             let committed = synchronized(readers) { commit(ticket, next) }
             if (!committed) { next.retire(old); return }
             if (next.opened.isEmpty()) { ClearMacroExpansionCache() }

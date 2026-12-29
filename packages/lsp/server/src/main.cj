@@ -506,7 +506,7 @@ class SemanticSnapshot {
         return false
     }
 
-    func analyze(previous: SemanticSnapshot, closed: HashSet<String>, cancelled: () -> Bool): Unit {
+    func analyze(previous: SemanticSnapshot, closed: HashSet<String>, libraries: AnalysisLibraries, cancelled: () -> Bool): Unit {
         // A closed overlay can still have the same path as its broken disk
         // replacement. Preserve recovery only for unaffected packages.
         for ((key, unit) in previous.lastGood) {
@@ -516,7 +516,7 @@ class SemanticSnapshot {
         }
         try {
             if (let Some(raw) <- locale) { applyRequestedLocale(raw) }
-            refresh(previous, cancelled)
+            refresh(previous, libraries, cancelled)
         } catch (exception: Exception) {
             getStdErr().writeln("LSP_PROJECT_ERROR " + exception.message)
             retire(previous)
@@ -543,7 +543,7 @@ class SemanticSnapshot {
         cached.map { entry => refEq(entry, unit) } ?? false
     }
 
-    private func refresh(previous: SemanticSnapshot, cancelled: () -> Bool): Unit {
+    private func refresh(previous: SemanticSnapshot, libraries: AnalysisLibraries, cancelled: () -> Bool): Unit {
         let sources = HashMap<String, DocumentSnapshot>()
         let groups = HashMap<String, HashSet<String>>()
         for (snapshot in opened) { sources[snapshot.uri] = snapshot }
@@ -579,7 +579,7 @@ class SemanticSnapshot {
                 groups[directory].add(snapshot.uri)
             }
         }
-        let inputs = AnalysisInputs(compilationDatabase, analyzedDatabase)
+        let inputs = AnalysisInputs(compilationDatabase, analyzedDatabase, libraries)
         for ((key, files) in groups) {
             if (cancelled()) { return }
             let paths = files.toArray()
@@ -631,6 +631,9 @@ class SemanticSnapshot {
 
     private func analyzePackage(key: String, peers: Array<DocumentSnapshot>, arguments: Array<String>, leaf: Bool,
         context: String, hashes: Array<Int64>, previous: Option<PackageAnalysis>, cancelled: () -> Bool): PackageAnalysis {
+        if (let Some(good) <- lastGood.get(key)) {
+            if (good.context != context) { lastGood.remove(key) }
+        }
         if (let Some(old) <- previous) {
             if (old.matches(peers, context, hashes)) { return old }
         }
@@ -645,9 +648,6 @@ class SemanticSnapshot {
         getStdErr().writeln("LSP_ANALYSIS sdk=" + sdk + " file=" + peers[0].uri +
             " succeeded=" + semantic.succeeded.toString() + " errors=" + semantic.diagnostics.GetErrorCount().toString() +
             " files=" + peers.size.toString())
-        if (let Some(good) <- lastGood.get(key)) {
-            if (good.context != context) { lastGood.remove(key) }
-        }
         unit
     }
 

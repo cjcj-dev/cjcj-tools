@@ -292,19 +292,46 @@ private func initializeEngine(buildConfig: BuildConfig): IncrementalEngine {
     )
 }
 
-private func createCompileTasksFromResolves(
+private func pluginGuestTarget(item: ResolveItem): String {
+    if (isWasmWasiTarget(crossCompileTarget) || crossCompileTarget == WASM_WASIP2_TARGET) {
+        crossCompileTarget
+    } else { item.pluginWasiTarget }
+}
+
+// Resolves are producer-first. Walk back from each guest before registering
+// tasks so shared and transitive source dependencies get one producer per ABI.
+private func pluginDependencyTargets(module: ModuleResolve, config: BuildConfig): HashMap<String, HashSet<String>> {
+    let targets = HashMap<String, HashSet<String>>()
+    for (i in (module.resolves.size - 1)..=0 : -1) {
+        let item = module.resolves[i]
+        if (config.packageList.isMacro(item.fullName)) { continue }
+        let required = targets.get(item.fullName) ?? HashSet<String>()
+        if (item.pluginTarget == Some("wasm")) { required.add(pluginGuestTarget(item)) }
+        if (required.isEmpty()) { continue }
+        let dependencies = item.requires.iterator() |> concat(item.superPkgCfg?.subPkgSet ?? HashSet<String>())
+        for (name in dependencies where !config.packageList.isMacro(name)) {
+            if (!targets.contains(name)) { targets[name] = HashSet<String>() }
+            targets[name].add(all: required)
+        }
+    }
+    targets
+}
+
+func createCompileTasksFromResolves(
     module: ModuleResolve,
     buildConfig: BuildConfig
 ): (ArrayList<CompileTask>, HashSet<TaskId>) {
     // The `--output-type` for `exe` files is set to `staticlib` when compiling it via `cjpm test`
     // So the output type has to be a part of task identifier
     let productTasks = HashMap<String, HashMap<String, TaskId>>()
+    let guestTargets = pluginDependencyTargets(module, buildConfig)
     module.resolves.iterator().fold((ArrayList<CompileTask>(), HashSet<TaskId>())) { acc, r: ResolveItem =>
         if (!r.hasProdFiles) {
             return acc
         }
         let (compileTasksData, typeInfoOnlyDeps) = acc
-        let compileTasks = createPackageCompileTasks(r, buildConfig, productTasks)
+        let compileTasks = createPackageCompileTasks(r, buildConfig, productTasks,
+            guestTargets: guestTargets.get(r.fullName) ?? HashSet<String>())
         for (compileTask in compileTasks) {
             for (depTaskId in compileTask.requireTasks
                 where compileTask.requiresOnlyTypeInfo && depTaskId.hasTypeInfo 
@@ -324,9 +351,7 @@ private func registerCompileTasks(
     engine: IncrementalEngine
 ): Unit {
     let mappedTaskIds = HashMap<TaskId, TaskId>()
-    let wasmSdkInputs = if (buildConfig.isCrossCompile && isWasmCrossCompile()) {
-        getWasmSdkCacheOptions(crossCompileTarget)
-    } else { Array<String>() }
+    let sdkByTarget = HashMap<String, Array<String>>()
 
     // When switcing between `isCompilePipelineParralel` and regular modes
     // we need `Compile` task to return the same hash as `Monitor`
@@ -343,7 +368,11 @@ private func registerCompileTasks(
 
     for (compileTask in compileTasksData) {
         registerReadSourceTask(engine, compileTask)
-        registerReadCompilerOptionsTask(engine, compileTask, buildConfig, wasmSdkInputs)
+        let target = compileTask.target
+        if (isWasmTarget(target) && !sdkByTarget.contains(target)) {
+            sdkByTarget[target] = getWasmSdkCacheOptions(target)
+        }
+        registerReadCompilerOptionsTask(engine, compileTask, buildConfig, sdkByTarget.get(target) ?? [])
 
         let taskDeps = if (!buildConfig.isCompilePipelineParallel && compileTask.requiresOnlyTypeInfo) {
             let mappedDepTasks = ArrayList<TaskId>()
@@ -376,7 +405,8 @@ private func registerCompileTasks(
             registerMonitorTask(engine, compileTask, monitorId)
         }
 
-        if (!buildConfig.isCompilePipelineParallel && typeInfoOnlyDeps.contains(compileTask.id)) {
+        // Macro consumers execute the library even when other imports need only a CJO.
+        if (!buildConfig.isCompilePipelineParallel && !compileTask.isMacro && typeInfoOnlyDeps.contains(compileTask.id)) {
             extractCjo(compileTask)
         }
     }
@@ -393,18 +423,26 @@ private func collectRebuildList(engine: IncrementalEngine): HashSet<String> {
 
 private func createArtifactGroup(compileTask: CompileTask): ArtifactGroup {
     func cjo(): Artifact { 
-        Artifact(Path(compileTask.targetPath).join("${swapOrgName(compileTask.fullName)}.cjo").toString(), CheckTimestamp) 
+        Artifact(Path(compileTask.targetPath).join("${swapOrgName(compileTask.fullName)}.cjo").toString(), CheckContents)
     }
     func artifact(name: String, checkKind: ArtifactCheckKind): Artifact { 
         Artifact(Path(compileTask.targetPath).join(name).toString(), checkKind) 
     }
-    func wasmProduct(name: String, library: Bool): ArtifactGroup {
-        let stem = name.removeSuffix(".wasm")
-        let files = ArrayList<Artifact>([artifact("${stem}.mjs", CheckContents)])
-        if (library) {
+    func wasmJsProduct(name: String, archive!: Bool = false): ArtifactGroup {
+        let stem = if (archive) { name } else { name.removeSuffix(".wasm") }
+        let files = ArrayList<Artifact>([
+            artifact("${name}.wasm-js-exports", CheckContents),
+            artifact("${stem}.providers", CheckOptionalTree)
+        ])
+        if (archive) {
+            // Asset edits can leave both the archive and its declarations unchanged.
+            for (asset in compileTask.wasmJsAssets) {
+                files.add(Artifact(Path(compileTask.modulePath).join(asset).toString(), CheckContents))
+            }
+        } else {
+            files.add(artifact("${stem}.mjs", CheckContents))
             files.add(artifact("${stem}.d.mts", CheckContents))
         }
-        files.add(artifact("${stem}.providers", CheckOptionalTree))
         ArtifactGroup(artifact(name, CheckContents), cjo(), additional: files.toArray())
     }
 
@@ -415,15 +453,10 @@ private func createArtifactGroup(compileTask: CompileTask): ArtifactGroup {
             } else {
                 makeCangjieStaticlibName(compileTask.filename)
             }
-            if (isWasmTarget(compileTask.target)) {
-                // Asset-only edits can leave the archive and declaration bytes unchanged. Carry the
-                // package input through the task result so that the final linker repackages it.
-                let assets = compileTask.wasmJsAssets.iterator().map { asset =>
-                    Artifact(Path(compileTask.modulePath).join(asset).toString(), CheckContents)
-                } |> collectArray
-                return ArtifactGroup(artifact(name, CheckContents), cjo(), additional: assets)
+            if (isWasmJsTarget(compileTask.target)) {
+                return wasmJsProduct(name, archive: true)
             }
-            ArtifactGroup(artifact(name, CheckExists), cjo())
+            ArtifactGroup(artifact(name, CheckContents), cjo())
         case Dynamic =>
             let name = if (compileTask.isMacro) { 
                 makeTargetMacroName(compileTask.filename, compileTask.target) 
@@ -431,22 +464,22 @@ private func createArtifactGroup(compileTask: CompileTask): ArtifactGroup {
                 makeTargetDylibName(compileTask.filename, compileTask.target)
             }
             if (isWasmJsTarget(compileTask.target)) {
-                return wasmProduct(name, true)
+                return wasmJsProduct(name)
             }
-            let checkKind = if (compileTask.isMacro) { CheckTimestamp } else { CheckExists }
+            let checkKind = if (compileTask.isMacro) { CheckContents } else { CheckExists }
             ArtifactGroup(artifact(name, checkKind), cjo())
         case Exe => 
             let name = makeTargetExeName(compileTask.filename, compileTask.target)
             if (isWasmJsTarget(compileTask.target)) {
-                return wasmProduct(name, false)
+                return wasmJsProduct(name)
             }
             ArtifactGroup(artifact(name, CheckExists), cjo())
         case Chir => 
             let name = "${swapOrgName(compileTask.fullName)}.chir"
-            ArtifactGroup(artifact(name, CheckTimestamp), cjo())
+            ArtifactGroup(artifact(name, CheckContents), cjo())
         case Obj => 
             let name = getOutput(compileTask).getOrThrow()
-            ArtifactGroup(artifact(name, CheckTimestamp), cjo())
+            ArtifactGroup(artifact(name, CheckContents), cjo())
         case CompilerPlugin | Unknown(_) => ArtifactGroup(Artifact("", CheckExists), cjo())
     }
 }
@@ -566,7 +599,7 @@ private func registerMonitorTask(engine: IncrementalEngine, compileTask: Compile
                 let msg = "[Monitor] derived from cached result for ${cjoPath}\n"
                 createAndWriteFile(outLogFile, msg)
             }
-            return Artifact(cjoPath, CheckTimestamp)
+            return Artifact(cjoPath, CheckContents)
         }
 
         let (result, source) = channel.remove()
@@ -586,7 +619,7 @@ private func registerMonitorTask(engine: IncrementalEngine, compileTask: Compile
                 }
                 throw Exception()
         }
-        Artifact(cjoPath, CheckTimestamp)
+        Artifact(cjoPath, CheckContents)
     }
 
     let task = engine.taskContext.createTask(
@@ -693,14 +726,12 @@ extend CompilerOptions <: SerializableIncData<CompilerOptions> {
 
 private enum ArtifactCheckKind <: ToString & Serializable<ArtifactCheckKind> {
     | CheckExists
-    | CheckTimestamp
     | CheckContents
     | CheckOptionalTree
 
     public func toString(): String {
         match (this) {
             case CheckExists => "check-exists"
-            case CheckTimestamp => "check-timestamp"
             case CheckContents => "check-contents"
             case CheckOptionalTree => "check-optional-tree"
         }
@@ -713,7 +744,6 @@ private enum ArtifactCheckKind <: ToString & Serializable<ArtifactCheckKind> {
     static func fromString(value: String): ArtifactCheckKind {
         match (value) {
             case "check-exists" => CheckExists
-            case "check-timestamp" => CheckTimestamp
             case "check-contents" => CheckContents
             case "check-optional-tree" => CheckOptionalTree
             case _ => throw Exception("Unknown kind of aftifact checking: `${value}`")
@@ -729,15 +759,20 @@ private enum ArtifactCheckKind <: ToString & Serializable<ArtifactCheckKind> {
     }
 }
 
-func hashWasmFile(path: Path): ?Hash {
+func hashArtifactFile(path: Path): ?Hash {
     try {
         let file = FileInfo(canonicalize(path))
         if (!file.isRegular()) {
             return None
         }
         var hasher = DefaultHasher()
-        for (byte in File.readFrom(file.path)) {
-            hasher.write(byte)
+        try (input = File(file.path, OpenMode.Read)) {
+            let buffer = Array<Byte>(65536, repeat: 0)
+            while (true) {
+                let count = input.read(buffer)
+                if (count == 0) { break }
+                for (byte in buffer[..count]) { hasher.write(byte) }
+            }
         }
         hasher.finish()
     } catch (_: Exception) {
@@ -793,7 +828,7 @@ func hashWasmArtifactTree(path: Path, ignoreUnreadable!: Bool = false): ?Hash {
             let hash = if (item.isDirectory() && !item.isSymbolicLink()) {
                 hashWasmArtifactTree(item.path, ignoreUnreadable: ignoreUnreadable)
             } else {
-                hashWasmFile(item.path)
+                hashArtifactFile(item.path)
             }
             if (hash.isNone() && !ignoreUnreadable) {
                 return None
@@ -807,10 +842,12 @@ func hashWasmArtifactTree(path: Path, ignoreUnreadable!: Bool = false): ?Hash {
 }
 
 func hashWasmJsTestProduct(module: String): ?Hash {
-    let wasm = hashWasmFile(Path(module)) ?? return None
-    let adapter = hashWasmFile(Path(wasmJsAdapterPath(module))) ?? return None
+    let wasm = hashArtifactFile(Path(module)) ?? return None
+    let adapter = hashArtifactFile(Path(wasmJsAdapterPath(module))) ?? return None
     let providers = Artifact(module.removeSuffix(".wasm") + ".providers", CheckOptionalTree).incHash() ?? return None
-    "${wasm}:${adapter}:${providers}".hashCode()
+    let exports = hashArtifactFile(Path(module + ".wasm-js-exports")) ?? return None
+    let declarations = hashArtifactFile(Path(module.removeSuffix(".wasm") + ".d.mts")) ?? return None
+    "${wasm}:${adapter}:${providers}:${exports}:${declarations}".hashCode()
 }
 
 @Derive[ToString]
@@ -844,16 +881,7 @@ extend Artifact <: SerializableIncData<Artifact> {
         match (checkKind) {
             case CheckExists =>
                 if (!exists(path)) { return None } else { return 0 }
-            case CheckTimestamp =>
-                if (!exists(path)) {
-                    return None
-                }
-                try {
-                    FileInfo(canonicalize(path)).lastModificationTime.hashCode()
-                } catch (_: Exception) {
-                    return None
-                }
-            case CheckContents => hashWasmFile(Path(path))
+            case CheckContents => hashArtifactFile(Path(path))
             case CheckOptionalTree =>
                 try {
                     if (exists(path)) { hashWasmArtifactTree(Path(path)) } else { Some(0) }
@@ -873,12 +901,14 @@ private struct ArtifactGroup <: Serializable<ArtifactGroup> {
     ) { }
 
     public func serialize(): DataModel {
-        [primary, cjo].concat(additional).serialize()
+        DataModelStruct().add(field("artifactsV2", [primary, cjo].concat(additional)))
     }
 
     public static func deserialize(dm: DataModel): ArtifactGroup {
-        let dmseq = dm as DataModelSeq ?? throw DataModelException("this data is not DataModelSeq")
-        let arr = Array<Artifact>.deserialize(dmseq)
+        // Legacy arrays omit required companions. Reject only this cache entry.
+        let group = dm as DataModelStruct ?? throw DataModelException("obsolete artifact group")
+        let arr = Array<Artifact>.deserialize(group.get("artifactsV2"))
+        if (arr.size < 2) { throw DataModelException("incomplete artifact group") }
         ArtifactGroup(arr[0], arr[1], additional: arr[2..])
     }
 }
@@ -1299,7 +1329,8 @@ private class IncrementalEngine {
 
 // Returns an array of compiler calls, which are required to compile a package
 func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
-    productTasks: HashMap<String, HashMap<String, TaskId>>): ArrayList<CompileTask> {
+    productTasks: HashMap<String, HashMap<String, TaskId>>,
+    guestTargets!: HashSet<String> = HashSet()): ArrayList<CompileTask> {
     // Common to all tasks, but needs to be embedded in CompileTask struct
     let isDebug = buildConfig.isDebug
     let isCov = buildConfig.isCov
@@ -1326,17 +1357,15 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
 
     // Specific to the `--target` platform
     // `isNativeForCross == true` - package needs to be compiled with `host` target to be used by or is a `macro package` 
-    func createForTarget(isNativeForCross!: Bool = false): ArrayList<CompileTask> {
-        // A workspace may contain both application modules and plugin authors.
+    func createForTarget(isNativeForCross!: Bool = false, guestTarget!: ?String = None): ArrayList<CompileTask> {
         let host = isNativeForCross || r.pluginTarget == Some("native")
-        let guest = !host && r.pluginTarget == Some("wasm")
-        let targetDir = if (host) { buildConfig.globalConfig.nativeDir } else { buildConfig.globalConfig.targetDir }
-        let isCrossCompile = !host && (buildConfig.isCrossCompile || guest)
-        let target = if (guest && !isWasmWasiTarget(crossCompileTarget) && crossCompileTarget != WASM_WASIP2_TARGET) {
-            r.pluginWasiTarget
-        } else if (isCrossCompile) {
-            crossCompileTarget
-        } else { targetConfigName }
+        let isCrossCompile = !host && (buildConfig.isCrossCompile || guestTarget.isSome())
+        let target = if (isCrossCompile) { guestTarget ?? crossCompileTarget } else { targetConfigName }
+        let targetDir = if (host) {
+            buildConfig.globalConfig.nativeDir
+        } else if (guestTarget.isSome() && (!buildConfig.isCrossCompile || target != crossCompileTarget)) {
+            profileDirectory(Path(buildConfig.globalConfig.originDir).join(target), isDebug, mockSupported)
+        } else { buildConfig.globalConfig.targetDir }
         let isWasm = isWasmTarget(target)
         let targetProducts = productTasks.get(target) ?? HashMap<String, TaskId>()
         productTasks.add(target, targetProducts)
@@ -1550,7 +1579,14 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
         result.add(all: createForTarget(isNativeForCross: true))
     }
     if (r.targetPlatform) {
-        result.add(all: createForTarget(isNativeForCross: false))
+        if (!isMacro && r.pluginTarget == Some("wasm")) {
+            result.add(all: createForTarget(guestTarget: pluginGuestTarget(r)))
+        } else {
+            result.add(all: createForTarget())
+        }
+    }
+    for (target in guestTargets where !(productTasks.get(target)?.contains(fullName) ?? false)) {
+        result.add(all: createForTarget(guestTarget: target))
     }
     return result
 }
@@ -1612,6 +1648,7 @@ private class Rebuilder {
     private let inDegree = HashMap<TaskId, Int64>()
     private let deferredMonitors = HashSet<TaskId>()
     private let monitorFutures = ArrayList<Future<Unit>>()
+    private var cancelled = false
     private var remainingTasks: Int64 = 0
     private var workerCount: Int64 = 0
 
@@ -1625,7 +1662,8 @@ private class Rebuilder {
         private let taskGraph!: DAG<TaskId, Unit>,
         private let cache!: IncrementalCache,
         private let cutoff!: Bool,
-        private let incremental!: Bool
+        private let incremental!: Bool,
+        private let spawnMonitor!: (() -> Unit) -> Future<Unit> = { body => spawn { => body() } }
     ) {
         this.jobs = jobs
         this.verbose = verbose
@@ -1644,8 +1682,6 @@ private class Rebuilder {
     func rebuild(): TaskResult {
         let tasks = dirtyGraph.toposort
         if (tasks.isEmpty()) {
-            logger.start()
-            let _ = logger.unsafeWait()
             if (let Some(server) <- jobserver) {
                 finishJobserver(server)
             }
@@ -1697,29 +1733,50 @@ private class Rebuilder {
             }
         }
 
-        logger.start()
-
         let workers = ArrayList<Future<Unit>>(workerCount)
-        for (_ in 0..workerCount) {
-            workers.add(spawn { =>
-                workerLoop()
-            })
-        }
-
         return try {
-            for (w in workers) {
-                w.get()
+            try {
+                logger.start()
+                for (_ in 0..workerCount) {
+                    workers.add(spawn { => workerLoop() })
+                }
+            } catch (e: Exception) {
+                cancelBuild(e)
             }
-            let monitors = synchronized(stateMutex) { monitorFutures.toArray() }
-            for (m in monitors) {
-                m.get()
+            for (worker in workers) { worker.get() }
+            // Only producers add monitors. Once joined, the list is final.
+            for (monitor in monitorFutures) { monitor.get() }
+            if (cancelled) {
+                // No task can log after the joins. Account for every task that
+                // never reached completeTask, including unstarted monitors.
+                for (_ in 0..remainingTasks) { logger.release() }
+                remainingTasks = 0
+                let _ = logger.unsafeWait()
+                Fatal
+            } else {
+                collectResults(tasks)
             }
-            collectResults(tasks)
         } finally {
             if (let Some(server) <- jobserver) {
                 finishJobserver(server)
             }
         }
+    }
+
+    private func stopWorkers(): Unit {
+        for (_ in 0..workerCount) { readyQueue.add(None) }
+    }
+
+    private func cancelBuild(error: Exception): Unit {
+        synchronized(stateMutex) {
+            if (cancelled) { return }
+            cancelled = true
+            stopWorkers()
+            for (channel in monitorChannels.values()) {
+                channel.add((MonitorNotification.Failed, "cancellation"))
+            }
+        }
+        eprintln(tr("Error: build scheduler failed: ${error.message}", "错误：构建调度失败：${error.message}"))
     }
 
     private func workerLoop(): Unit {
@@ -1729,6 +1786,17 @@ private class Rebuilder {
     }
 
     private func runScheduledTask(id: TaskId): Unit {
+        try {
+            if (synchronized(stateMutex) { cancelled }) { return }
+            startTask(id)
+        } catch (e: Exception) {
+            // A spawn failure has no monitor future to join. Wake the pool
+            // here, before the main thread waits on any particular worker.
+            cancelBuild(e)
+        }
+    }
+
+    private func startTask(id: TaskId): Unit {
         let task = taskStorage[id]
         let deps = depsByTask[id]
         if (let Some(_) <- getVariable("CJPM_WAIT_DEPS_DIAG")) {
@@ -1743,9 +1811,7 @@ private class Rebuilder {
         }
         if (let Some(monitorId) <- monitorTasks.get(id)) {
             if (deferredMonitors.contains(monitorId)) {
-                let mf = spawn { =>
-                    runScheduledTask(monitorId)
-                }
+                let mf = spawnMonitor { => runScheduledTask(monitorId) }
                 synchronized(stateMutex) {
                     monitorFutures.add(mf)
                 }
@@ -1757,6 +1823,7 @@ private class Rebuilder {
 
     private func completeTask(id: TaskId, result: TaskResult): Unit {
         synchronized(stateMutex) {
+            if (cancelled) { return }
             results.add(id, result)
             for (child in dependents[id]) {
                 let next = inDegree[child] - 1
@@ -1765,12 +1832,9 @@ private class Rebuilder {
                     readyQueue.add(Some(child))
                 }
             }
+            logger.release()
             remainingTasks -= 1
-            if (remainingTasks == 0) {
-                for (_ in 0..workerCount) {
-                    readyQueue.add(None)
-                }
-            }
+            if (remainingTasks == 0) { stopWorkers() }
         }
     }
 
@@ -1827,7 +1891,6 @@ private class Rebuilder {
             if (!notified && let Some(channel) <- monitorChannels.get(id)) {
                 channel.add((MonitorNotification.Failed, "completion"))
             }
-            logger.release()
         }
     }
 
@@ -1952,6 +2015,29 @@ private class Rebuilder {
             case _ => false
         }
     }
+}
+
+// Exercise the private scheduler without running a compiler or a filesystem watcher.
+@When[test]
+func rebuildWithMonitors(cachePath: Path, spawnMonitor: (() -> Unit) -> Future<Unit>): TaskResult {
+    let engine = IncrementalEngine(cacheLocation: cachePath)
+    let context = engine.taskContext
+    for (name in ["a", "b"]) {
+        let producer = TaskId.Compile(name, targetConfigName, false, false, Static, "")
+        let monitor = TaskId.Monitor(name, targetConfigName, false, false, "")
+        let channel = MonitorChannel()
+        engine.monitorChannels[producer] = channel
+        engine.monitorTasks[producer] = monitor
+        context.createTask(id: producer, dependencies: [], comp: { => CompilerOptions(1) })
+        context.createTask(id: monitor, dependencies: [producer], comp: { =>
+            let _ = channel.remove()
+            CompilerOptions(2)
+        })
+    }
+    let graph = context.taskGraphBuilder.finish()
+    Rebuilder(jobs: 2, verbose: false, monitorChannels: engine.monitorChannels, monitorTasks: engine.monitorTasks,
+        taskStorage: context.taskStorage, dirtyGraph: graph, taskGraph: graph, cache: engine.cache,
+        cutoff: false, incremental: false, spawnMonitor: spawnMonitor).rebuild()
 }
 
 // CACHING

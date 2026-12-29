@@ -7,6 +7,8 @@
 package cjpm.implement
 
 import std.collection.*
+import std.collection.concurrent.LinkedBlockingQueue
+import std.sync.AtomicInt64
 import std.fs.Path
 import std.unittest.*
 import std.unittest.testmacro.*
@@ -143,4 +145,50 @@ func objOutputGateProbeRecognizesUpstreamDiagnostic(): Unit {
         "\"--experimental\" option is required to enable experimental features.\n"))
     @Assert(!objOutputGateReported("error: expected at least one source code file when compiling source code\n"))
     @Assert(!objOutputGateReported(""))
+}
+
+@Test
+func failedDeferredMonitorSpawnJoinsWorkers(): Unit {
+    let attempts = AtomicInt64(0)
+    let started = LinkedBlockingQueue<Bool>()
+    let secondWorker = LinkedBlockingQueue<Bool>()
+    let run = spawn { =>
+        rebuildWithMonitors(Path("unused-monitor-test-cache")) { body =>
+            if (attempts.fetchAdd(1) == 0) {
+                let monitor = spawn { => body() }
+                started.add(true)
+                let _ = secondWorker.remove()
+                monitor
+            } else {
+                let _ = started.remove()
+                secondWorker.add(true)
+                throw SpawnException("injected monitor failure")
+            }
+        }
+    }
+    @Assert(run.get(Duration.second * 10), Fatal)
+    @Assert(attempts.load(), 2)
+}
+
+@Test
+func wasmPluginUsesHostMacroAndGuestArchive(): Unit {
+    let generator = pipelinePackage("generator", Dynamic)
+    generator.isMacroPackage = true
+    let lib = pipelinePackage("lib", Static)
+    let plugin = pipelinePackage("guest", Exe)
+    plugin.pluginTarget = Some("wasm")
+    plugin.requires.add(all: ["generator", "lib"])
+    let config = BuildConfig()
+    config.globalConfig.originDir = "target"
+    let module = ModuleResolve(resolves: ArrayList([generator, lib, plugin]))
+    config.packageList = PackageList(module.resolves)
+    let (tasks, _) = createCompileTasksFromResolves(module, config)
+    @Assert(tasks.size, 4)
+    @Assert(tasks[0].target, targetConfigName)
+    @Assert(tasks[1].target, targetConfigName)
+    @Assert(tasks[2].target, WASM_WASI_TARGET)
+    @Assert(tasks[3].target, WASM_WASI_TARGET)
+    @Assert(tasks[3].requireTasks.contains(tasks[0].id))
+    @Assert(!tasks[3].requireTasks.contains(tasks[1].id))
+    @Assert(tasks[3].requireTasks.contains(tasks[2].id))
 }

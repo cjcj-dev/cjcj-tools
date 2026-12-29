@@ -356,26 +356,18 @@ func prepareResolvedPackages(buildConfig: BuildConfig, tomlInfo: TomlInfo, dm: D
     )
 }
 
+func profileDirectory(root: Path, isDebug: Bool, isMock: Bool): String {
+    let dir = if (isMock) { root.join(MOCK) } else { root }
+    dir.join(if (isDebug) { DEBUG } else { RELEASE }).toString()
+}
+
 func setFinalTargetDirectory(globalConfig: GlobalConfig, isCrossCompile: Bool, isDebug: Bool, isMock: Bool): (String,
     String) {
-    var targetDir = globalConfig.targetDir
-    var nativeDir = targetDir
-    if (isCrossCompile) {
-        targetDir = Path(targetDir).join(crossCompileTarget).toString()
-    }
-
-    if (isMock) {
-        targetDir = Path(targetDir).join(MOCK).toString()
-        nativeDir = Path(nativeDir).join(MOCK).toString()
-    }
-
-    if (isDebug) {
-        nativeDir = Path(nativeDir).join(DEBUG).toString()
-        targetDir = Path(targetDir).join(DEBUG).toString()
-    } else {
-        nativeDir = Path(nativeDir).join(RELEASE).toString()
-        targetDir = Path(targetDir).join(RELEASE).toString()
-    }
+    let root = Path(globalConfig.targetDir)
+    let nativeDir = profileDirectory(root, isDebug, isMock)
+    let targetDir = if (isCrossCompile) {
+        profileDirectory(root.join(crossCompileTarget), isDebug, isMock)
+    } else { nativeDir }
 
     // Set CANGJIE_PATH variable.
     if (nativeDir != targetDir) {
@@ -826,7 +818,7 @@ func wasmAssetCacheOptions(modulePath: String, assets: ArrayList<String>): Array
     let res = ArrayList<String>()
     for (asset in assets) {
         let path = Path(modulePath).join(asset)
-        let contentHash = hashWasmFile(path)?.toString() ?? "missing"
+        let contentHash = hashArtifactFile(path)?.toString() ?? "missing"
         res.add("cjpm-wasm-js-asset:${modulePath.size}:${modulePath}${asset.size}:${asset}:${contentHash}")
     }
     res
@@ -852,11 +844,11 @@ func appendImportPaths(compileTask: CompileTask, buildConfig: BuildConfig): Arra
         compileTask.featureMapping.addFeature(compileTask.sourceSetFeatures).collect()
     } else { compileTask.allEnabledFeatures }
 
-    let importPaths = if (!buildConfig.isCrossCompile || !isWasmCrossCompile()) {
-        buildConfig.globalConfig.cjPathList
-    } else if (compileTask.isCrossCompile) {
+    let importPaths = if (isWasmTarget(compileTask.target)) {
         wasmGuestImportPaths(compileTask.targetDir, buildConfig.globalConfig.nativeDir,
             buildConfig.resolveItemMap.values(), buildConfig.binDepMap, buildConfig.crossBinDepMap)
+    } else if (!buildConfig.isCrossCompile || !isWasmCrossCompile()) {
+        buildConfig.globalConfig.cjPathList
     } else {
         let paths = ArrayList<String>([compileTask.targetDir])
         paths.add(all: getPackageRequires(buildConfig.binDepMap))
@@ -894,7 +886,7 @@ func compilerInputCacheOptions(options: Collection<String>): ArrayList<String> {
     for (option in options) {
         for (prefix in COMPILER_INPUT_OPTIONS where option.startsWith(prefix)) {
             let path = Path(option[prefix.size..])
-            if (let Some(hash) <- if (directoryExists(path.toString())) { hashWasmArtifactTree(path) } else { hashWasmFile(path) }) {
+            if (let Some(hash) <- if (directoryExists(path.toString())) { hashWasmArtifactTree(path) } else { hashArtifactFile(path) }) {
                 res.add("${option}:${hash}")
             }
         }
