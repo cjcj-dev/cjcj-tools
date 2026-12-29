@@ -548,6 +548,7 @@ private func registerMonitorTask(engine: IncrementalEngine, compileTask: Compile
     let cjoPath = Path(compileTask.targetPath).join("${swapOrgName(compileTask.fullName)}.cjo").toString()
     let channel = MonitorChannel()
     engine.monitorChannels.add(upstreamId, channel)
+    engine.monitorTasks.add(upstreamId, monitorId)
     engine.publicationChannels.add("${cjoPath}.flag", channel)
     
     let (outLogFile, errLogFile) = getLogFile(compileTask.logPath, monitorId)
@@ -1181,6 +1182,7 @@ class EngineConfig {
 private class IncrementalEngine {
     // Both indexes belong to this build and are complete before any workers start.
     let monitorChannels = HashMap<TaskId, MonitorChannel>()
+    let monitorTasks = HashMap<TaskId, TaskId>()
     let publicationChannels = HashMap<String, MonitorChannel>()
     let dirtyTasks = HashSet<TaskId>()
     let rebuiltTasks = HashSet<TaskId>()
@@ -1263,6 +1265,7 @@ private class IncrementalEngine {
             jobs: config.jobs,
             verbose: config.verbose,
             monitorChannels: monitorChannels,
+            monitorTasks: monitorTasks,
             taskStorage: taskContext.taskStorage,
             dirtyGraph: dirtyGraph,
             taskGraph: graph,
@@ -1595,18 +1598,28 @@ extend Array<TaskResult> {
 }
 
 private class Rebuilder {
-    private let futureMap: HashMap<TaskId, Future<TaskResult>>
     private let logger: BoundedFileLogger
     private let verbose: Bool
     private let semaphore: ?Semaphore
     private let jobserver: ?Jobserver
-    private let barrier: Barrier
+    private let jobs: ?Int64
     private let rebuiltTasks: HashSet<TaskId> = HashSet<TaskId>()
+    private let stateMutex = Mutex()
+    private let readyQueue = LinkedBlockingQueue<?TaskId>()
+    private let results = HashMap<TaskId, TaskResult>()
+    private let depsByTask = HashMap<TaskId, Array<TaskId>>()
+    private let dependents = HashMap<TaskId, ArrayList<TaskId>>()
+    private let inDegree = HashMap<TaskId, Int64>()
+    private let deferredMonitors = HashSet<TaskId>()
+    private let monitorFutures = ArrayList<Future<Unit>>()
+    private var remainingTasks: Int64 = 0
+    private var workerCount: Int64 = 0
 
     Rebuilder(
         jobs!: ?Int64,
         verbose!: Bool,
         private let monitorChannels!: ReadOnlyMap<TaskId, MonitorChannel>,
+        private let monitorTasks!: ReadOnlyMap<TaskId, TaskId>,
         private let taskStorage!: ReadOnlyMap<TaskId, ErasedTask>,
         private let dirtyGraph!: DAG<TaskId, Unit>,
         private let taskGraph!: DAG<TaskId, Unit>,
@@ -1614,9 +1627,9 @@ private class Rebuilder {
         private let cutoff!: Bool,
         private let incremental!: Bool
     ) {
+        this.jobs = jobs
         this.verbose = verbose
         let tasksCount = dirtyGraph.toposort.size
-        this.futureMap = HashMap<TaskId, Future<TaskResult>>(tasksCount)
         this.logger = BoundedFileLogger(tasksCount)
         this.semaphore = match (jobs) {
             case None => None
@@ -1626,26 +1639,137 @@ private class Rebuilder {
             case None => None
             case Some(maxJobs) => createJobserver(maxJobs)
         }
-        this.barrier = Barrier(tasksCount + 1)
     }
 
     func rebuild(): TaskResult {
-        logger.start()
-
-        for (id in dirtyGraph.toposort) {
-            let task = taskStorage[id]
-            let future = spawn { =>
-                runTask(task, id)
+        let tasks = dirtyGraph.toposort
+        if (tasks.isEmpty()) {
+            logger.start()
+            let _ = logger.unsafeWait()
+            if (let Some(server) <- jobserver) {
+                finishJobserver(server)
             }
-            futureMap.add(id, future)
+            return Cached
         }
 
-        barrier.wait()
+        let dirtySet = HashSet<TaskId>(tasks)
+        for (id in tasks) {
+            if (let Some(monitorId) <- monitorTasks.get(id)) {
+                if (dirtySet.contains(monitorId)) {
+                    deferredMonitors.add(monitorId)
+                }
+            }
+        }
+
+        var nonDeferredCount: Int64 = 0
+        for (id in tasks) {
+            dependents.add(id, ArrayList<TaskId>())
+            if (!deferredMonitors.contains(id)) {
+                nonDeferredCount += 1
+            }
+        }
+
+        for (id in tasks) {
+            let deps = depsToWaitFor(id)
+            depsByTask.add(id, deps)
+            inDegree.add(id, deps.size)
+            for (dep in deps) {
+                dependents[dep].add(id)
+            }
+        }
+
+        remainingTasks = tasks.size
+        let maxWorkers = match (jobs) {
+            case Some(maxJobs) where maxJobs > 0 => maxJobs
+            case _ => 8
+        }
+        workerCount = if (nonDeferredCount <= 0) {
+            1
+        } else if (nonDeferredCount < maxWorkers) {
+            nonDeferredCount
+        } else {
+            maxWorkers
+        }
+
+        for (id in tasks) {
+            if (inDegree[id] == 0 && !deferredMonitors.contains(id)) {
+                readyQueue.add(Some(id))
+            }
+        }
+
+        logger.start()
+
+        let workers = ArrayList<Future<Unit>>(workerCount)
+        for (_ in 0..workerCount) {
+            workers.add(spawn { =>
+                workerLoop()
+            })
+        }
+
         return try {
-            collectResults()
+            for (w in workers) {
+                w.get()
+            }
+            let monitors = synchronized(stateMutex) { monitorFutures.toArray() }
+            for (m in monitors) {
+                m.get()
+            }
+            collectResults(tasks)
         } finally {
             if (let Some(server) <- jobserver) {
                 finishJobserver(server)
+            }
+        }
+    }
+
+    private func workerLoop(): Unit {
+        while (let Some(id) <- readyQueue.remove()) {
+            runScheduledTask(id)
+        }
+    }
+
+    private func runScheduledTask(id: TaskId): Unit {
+        let task = taskStorage[id]
+        let deps = depsByTask[id]
+        if (let Some(_) <- getVariable("CJPM_WAIT_DEPS_DIAG")) {
+            let parts = ArrayList<String>(deps.size)
+            for (dep in deps) {
+                parts.add("${dep}:HIT")
+            }
+            eprintln("[CJPM_WAIT_DEPS] id=${id} n=${deps.size} deps=[${String.join(parts.toArray(), delimiter: ",")}]")
+        }
+        let depsResult = synchronized(stateMutex) {
+            Array<TaskResult>(deps.size) { i => results[deps[i]] }
+        }
+        if (let Some(monitorId) <- monitorTasks.get(id)) {
+            if (deferredMonitors.contains(monitorId)) {
+                let mf = spawn { =>
+                    runScheduledTask(monitorId)
+                }
+                synchronized(stateMutex) {
+                    monitorFutures.add(mf)
+                }
+            }
+        }
+        let result = runTask(task, id, depsResult)
+        completeTask(id, result)
+    }
+
+    private func completeTask(id: TaskId, result: TaskResult): Unit {
+        synchronized(stateMutex) {
+            results.add(id, result)
+            for (child in dependents[id]) {
+                let next = inDegree[child] - 1
+                inDegree[child] = next
+                if (next == 0 && !deferredMonitors.contains(child)) {
+                    readyQueue.add(Some(child))
+                }
+            }
+            remainingTasks -= 1
+            if (remainingTasks == 0) {
+                for (_ in 0..workerCount) {
+                    readyQueue.add(None)
+                }
             }
         }
     }
@@ -1676,12 +1800,10 @@ private class Rebuilder {
         }
     }
 
-    private func runTask(task: ErasedTask, id: TaskId): TaskResult {
+    private func runTask(task: ErasedTask, id: TaskId, depsResult: Array<TaskResult>): TaskResult {
         var notified = false
         try {
-            barrier.wait()
             deleteLog(task.logFiles)
-            let depsResult = waitForDependencies(id)
 
             let result = withSemaphore(!id.isMonitor) { =>
                 logTaskStart(id)
@@ -1753,23 +1875,10 @@ private class Rebuilder {
         }
     }
 
-    private func waitForDependencies(id: TaskId): Array<TaskResult> {
-        let depsToWait = depsToWaitFor(id)
-        if (let Some(_) <- getVariable("CJPM_WAIT_DEPS_DIAG")) {
-            let parts = ArrayList<String>()
-            for (dep in depsToWait) {
-                let hit = if (futureMap.contains(dep)) { "HIT" } else { "MISS" }
-                parts.add("${dep}:${hit}")
-            }
-            eprintln("[CJPM_WAIT_DEPS] id=${id} n=${depsToWait.size} deps=[${String.join(parts.toArray(), delimiter: ",")}]")
-        }
-        depsToWait.map { it: TaskId => futureMap[it].get() }
-    }
-
-    private func collectResults(): TaskResult {
+    private func collectResults(tasks: Array<TaskId>): TaskResult {
         var result = Cached
-        for ((id, future) in futureMap) {
-            let taskResult = future.get()
+        for (id in tasks) {
+            let taskResult = results[id]
             match (taskResult) {
                 case Rebuild => rebuiltTasks.add(id)
                 case _ => ()
