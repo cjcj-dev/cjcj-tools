@@ -884,7 +884,19 @@ main(args: Array<String>): Int64 {
         while (!server.exiting) {
             let count = readInput(buffer)
             if (count == 0) { framer.EndOfInput(); return if (server.stopped) { 0 } else { 1 } }
-            for (text in framer.Feed(buffer[0..count])) {
+            framer.FeedChunk(buffer[0..count])
+            while (true) {
+                let nextText = try {
+                    framer.TryReadMessage()
+                } catch (exception: IllegalArgumentException) {
+                    getStdErr().writeln(exception.message)
+                    error(JsonNull(), -32700, exception.message)
+                    continue
+                }
+                let text = match (nextText) {
+                    case Some(value) => value
+                    case None => break
+                }
                 var parsed: Option<JsonValue> = None
                 try { parsed = Some(JsonValue.fromStr(text)) }
                 catch (exception: Exception) { error(JsonNull(), -32700, "Parse error"); continue }

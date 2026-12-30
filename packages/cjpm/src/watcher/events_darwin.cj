@@ -77,16 +77,15 @@ const DARWIN_EVENT_BATCH: Int64 = 64
 // CJC writes the CJO, removes any existing `.cjo.flag`, creates it and unlinks it
 // immediately. kqueue directory events carry no names and an existence check of
 // such a transient file would almost always miss it. Each flag is therefore
-// pre-created as an empty sentinel and its vnode is watched: CJC's removal of the
-// sentinel happens only after the CJO is complete and is attributable to exactly
-// one path. Parent directories are watched too (NOTE_WRITE etc.), which triggers
-// an existence re-check: a missing sentinel is also a publication. The watcher
+// pre-created as an empty sentinel without keeping a per-file descriptor open,
+// and only unique parent directories are watched via EVFILT_VNODE (O(directories)
+// fds, matching Linux). CJC's removal of the sentinel triggers a parent directory
+// event and an existence re-check: a missing sentinel is a publication. The watcher
 // removes stale flags before this class runs and removes sentinels in clean().
 @When[os == "macOS"]
 class CjoPublicationEvents {
     private var kq: Int32 = -1
     private let directories = HashMap<Int32, String>()
-    private let sentinels = HashMap<Int32, String>()
     private let byDirectory = HashMap<String, ArrayList<String>>()
     private let published = HashSet<String>()
     private var initialCheckDone = false
@@ -99,15 +98,14 @@ class CjoPublicationEvents {
                 let directory = Path(path).parent.toString()
                 if (!byDirectory.contains(directory)) {
                     byDirectory.add(directory, ArrayList<String>())
-                    let fd = openForEvents(directory)
-                    directories.add(fd, directory)
-                    register(fd, NOTE_WRITE | NOTE_RENAME | NOTE_EXTEND | NOTE_ATTRIB | NOTE_DELETE | NOTE_REVOKE)
                 }
                 (byDirectory.get(directory) ?? throw Exception("Unknown CJO directory")).add(path)
                 if (!exists(path)) { File.writeTo(path, Array<UInt8>()) }
-                let fd = openForEvents(path)
-                sentinels.add(fd, path)
-                register(fd, NOTE_DELETE | NOTE_RENAME | NOTE_REVOKE | NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB)
+            }
+            for (directory in byDirectory.keys()) {
+                let fd = openForEvents(directory)
+                directories.add(fd, directory)
+                register(fd, NOTE_WRITE | NOTE_RENAME | NOTE_EXTEND | NOTE_ATTRIB | NOTE_DELETE | NOTE_REVOKE)
             }
         } catch (error: Exception) { close(); throw error }
     }
@@ -170,9 +168,7 @@ class CjoPublicationEvents {
                         throw Exception("CJO notification queue error: ${event.data}")
                     }
                     let fd = Int32(event.ident)
-                    if (let Some(path) <- sentinels.get(fd)) {
-                        publish(path, result)
-                    } else if (let Some(directory) <- directories.get(fd)) {
+                    if (let Some(directory) <- directories.get(fd)) {
                         if ((event.fflags & (NOTE_DELETE | NOTE_RENAME | NOTE_REVOKE)) != 0) {
                             throw Exception("CJO notification queue lost its watched directory: " + directory)
                         }
@@ -187,8 +183,6 @@ class CjoPublicationEvents {
 
     func close(): Unit {
         // Closing a vnode fd removes its knotes; close the queue last.
-        for (fd in sentinels.keys().toArray()) { let _ = unsafe { close(fd) } }
-        sentinels.clear()
         for (fd in directories.keys().toArray()) { let _ = unsafe { close(fd) } }
         directories.clear()
         if (kq >= 0) {
