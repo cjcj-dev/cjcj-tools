@@ -29,24 +29,32 @@ func topoSort(topoData: DepModel): Bool {
             name: String, indegrees: HashMap<String, Int64>, outdegrees: HashMap<String, Int64>, edges: HashMap<String,
             ArrayList<String>> =>
             indegrees[name] = 0 // Setting default values for maps to prevent nil exceptions.
-            topoData.forEachDependency(
-                name,
-                {
-                    depName: String =>
-                    indegrees[name] += 1 // Record indegree.
-                    if (!outdegrees.contains(name)) {
-                        outdegrees[name] = 0
-                    }
-                    if (edges.contains(depName)) {
-                        edges[depName].add(name)
-                        outdegrees[depName] += 1
-                    } else {
-                        edges[depName] = ArrayList<String>([name])
-                        outdegrees[depName] = 1
-                    }
-                    return
+            let recordDependency = {
+                depName: String =>
+                indegrees[name] += 1 // Record indegree.
+                if (!outdegrees.contains(name)) {
+                    outdegrees[name] = 0
                 }
-            )
+                if (edges.contains(depName)) {
+                    edges[depName].add(name)
+                    outdegrees[depName] += 1
+                } else {
+                    edges[depName] = ArrayList<String>([name])
+                    outdegrees[depName] = 1
+                }
+                return
+            }
+            if (topoData.sourceCodePkgList.contains(name)) {
+                topoData.forEachDependency(name, recordDependency)
+            } else if (let Some(binInfo) <- topoData.binaryPkgList.get(name)) {
+                for (depName in binInfo.requires) {
+                    if (topoData.packageDepMap.contains(depName)) {
+                        recordDependency(depName)
+                    }
+                }
+            } else {
+                topoData.forEachDependency(name, recordDependency)
+            }
             return
         }
     )
@@ -349,6 +357,19 @@ func packageReruiresSort(pkgMap: HashMap<String, RequiresPackagesInfo>): BinDeps
     }
     binDeps.packageRequires = HashMap<String, RequiresPackagesInfo>(pkgMap)
     return binDeps
+}
+
+func printBinaryCyclicDependency(pkgMap: HashMap<String, RequiresPackagesInfo>, sorted: ArrayList<String>): Unit {
+    let sortedSet = HashSet<String>(sorted)
+    let cyclicPkgs = ArrayList<String>()
+    for (pkgName in pkgMap.keys()) {
+        if (!sortedSet.contains(pkgName)) {
+            cyclicPkgs.add(pkgName)
+        }
+    }
+    sort(cyclicPkgs, by: cmpStr, stable: true)
+    eprintln(tr("Error: cyclic dependency detected in binary dependencies: ${String.join(cyclicPkgs.toArray(), delimiter: ", ")}",
+        "错误：二进制依赖中检测到循环依赖：${String.join(cyclicPkgs.toArray(), delimiter: ", ")}"))
 }
 
 func getPackageRequireDependency(pkgMap: HashMap<String, RequiresPackagesInfo>): HashMap<String, Int64> {

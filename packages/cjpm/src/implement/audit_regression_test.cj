@@ -1,0 +1,409 @@
+// Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+// This source file is part of the Cangjie project, licensed under Apache-2.0
+// with Runtime Library Exception.
+//
+// See https://cangjie-lang.cn/pages/LICENSE for license information.
+
+package cjpm.implement
+
+import std.collection.*
+import std.fs.*
+import std.sync.*
+import std.time.*
+import std.unittest.*
+import std.unittest.testmacro.*
+import stdx.encoding.json.*
+import stdx.serialization.serialization.*
+import cjpm.config.*
+
+private func makeAuditScratchDir(prefix: String): Path {
+    let dir = Path("/tmp/${prefix}_${DateTime.now().toUnixTimeStamp().toNanoseconds()}")
+    Directory.create(dir, recursive: true)
+    dir
+}
+
+private func writeMockIndex(localRepo: Path, name: String, entries: Array<String>): Unit {
+    let firstLevel = name[..2]
+    let secondLevel = if (name.size > 3) { name[2..4] } else { name[2..3] }
+    let indexDir = localRepo.join("index").join("default").join(firstLevel).join(secondLevel)
+    Directory.create(indexDir, recursive: true)
+    File.writeTo(indexDir.join(name), String.join(entries, delimiter: "\n").toArray())
+}
+
+private func makeDepRecordFromIndex(depot: Depot, indexMap: HashMap<String, HashMap<String, ArtifactIndex>>,
+    name: String): DepRecord {
+    return DepRecord(name, "[0.0.1,)", OutputType.Unknown(""), depot, indexMap)
+}
+
+@Test
+func replacedModuleSetRollsBackOnResetStateAndBackjump(): Unit {
+    let scratch = makeAuditScratchDir("cjpm_dep_rec")
+    try {
+        // modA@2.0.0 requires replaced modX and unsatisfiable modB [9.0.0,); modA@1.0.0 has no deps.
+        writeMockIndex(scratch, "modA", [
+            "{\"organization\":\"\",\"name\":\"modA\",\"version\":\"2.0.0\",\"dependencies\":[{\"name\":\"modX\",\"require\":\"1.0.0\"},{\"name\":\"modB\",\"require\":\"[9.0.0,)\"}],\"test-dependencies\":[],\"yanked\":false,\"sha256sum\":\"\"}",
+            "{\"organization\":\"\",\"name\":\"modA\",\"version\":\"1.0.0\",\"dependencies\":[],\"test-dependencies\":[],\"yanked\":false,\"sha256sum\":\"\"}"
+        ])
+        writeMockIndex(scratch, "modB", [
+            "{\"organization\":\"\",\"name\":\"modB\",\"version\":\"1.0.0\",\"dependencies\":[],\"test-dependencies\":[],\"yanked\":false,\"sha256sum\":\"\"}"
+        ])
+        // Pre-populate cached source dir for winning modA-1.0.0 so downloadRepoDeps needs no network.
+        Directory.create(scratch.join("source").join("default").join("modA-1.0.0"), recursive: true)
+
+        let engine = DepAnalysisEngine()
+        engine.depot.localRepo = scratch.toString()
+        engine.replaceMap["modX"] = DepInfo(scratch.toString())
+        engine.replaceMap["directRep"] = DepInfo(scratch.toString())
+
+        let recA = makeDepRecordFromIndex(engine.depot, engine.indexMap, "modA")
+        let depRecords = HashMap<String, DepRecord>()
+        depRecords["modA"] = recA
+
+        // 1. Direct resetState + backjump rollback checks
+        let initialReplaced = HashSet<String>(["directRep"])
+        engine.currentState = DepAnalysisState(depRecords, replacedModuleSet: initialReplaced)
+        engine.historyStates.add(DepAnalysisState(engine.currentState))
+
+        engine.currentState.currentModule = "modA"
+        engine.currentState.fixedVersionMap["modA"] = "2.0.0"
+        engine.currentState.replacedModuleSet.add("modX")
+        engine.resetState("modA", "2.0.0")
+        @Assert(engine.currentState.replacedModuleSet.contains("directRep"))
+        @Assert(!engine.currentState.replacedModuleSet.contains("modX"))
+        @Assert(engine.currentState.depRecordMap["modA"].banned.contains("2.0.0"))
+
+        engine.currentState.currentModule = "modA"
+        engine.currentState.fixedVersionMap["modA"] = "1.0.0"
+        engine.currentState.replacedModuleSet.add("modY")
+        engine.historyStates.add(DepAnalysisState(engine.currentState))
+        @Assert(engine.backjump())
+        @Assert(engine.currentState.replacedModuleSet.contains("directRep"))
+        @Assert(!engine.currentState.replacedModuleSet.contains("modY"))
+        @Assert(engine.currentState.depRecordMap["modA"].banned.contains("1.0.0"))
+
+        // 2. End-to-end doStateProcessing: tries modA@2.0.0 (adds modX then fails on modB), rolls back, picks modA@1.0.0.
+        let engine2 = DepAnalysisEngine()
+        engine2.depot.localRepo = scratch.toString()
+        engine2.replaceMap["modX"] = DepInfo(scratch.toString())
+        engine2.replaceMap["directRep"] = DepInfo(scratch.toString())
+        let depRecords2 = HashMap<String, DepRecord>()
+        depRecords2["modA"] = makeDepRecordFromIndex(engine2.depot, engine2.indexMap, "modA")
+        engine2.currentState = DepAnalysisState(depRecords2, replacedModuleSet: HashSet<String>(["directRep"]))
+        engine2.historyStates.add(DepAnalysisState(engine2.currentState))
+
+        @Assert(engine2.doStateProcessing())
+        @Assert(engine2.currentState.fixedVersionMap["modA"], "1.0.0")
+        @Assert(engine2.replacedModuleSet.contains("directRep"))
+        @Assert(!engine2.replacedModuleSet.contains("modX"))
+    } finally {
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}
+
+@Test
+func binaryDependencyCyclesDetectedInSortAndTopoSort(): Unit {
+    // 2-node binary cycle A -> B -> A
+    let cyclicMap = HashMap<String, RequiresPackagesInfo>()
+    let infoA = RequiresPackagesInfo(false, "/tmp/bin", "/tmp/bin/A")
+    infoA.requires.add("B")
+    let infoB = RequiresPackagesInfo(false, "/tmp/bin", "/tmp/bin/B")
+    infoB.requires.add("A")
+    cyclicMap["A"] = infoA
+    cyclicMap["B"] = infoB
+
+    let sortedCyclic = packageReruiresSort(cyclicMap)
+    @Assert(sortedCyclic.packageRequiresSort.size, 0)
+    @Assert(sortedCyclic.packageRequiresSort.size != cyclicMap.size)
+    @Assert(!sortedCyclic.isEmpty())
+
+    // Self-edge binary cycle C -> C
+    let selfMap = HashMap<String, RequiresPackagesInfo>()
+    let infoC = RequiresPackagesInfo(false, "/tmp/bin", "/tmp/bin/C")
+    infoC.requires.add("C")
+    selfMap["C"] = infoC
+    let sortedSelf = packageReruiresSort(selfMap)
+    @Assert(sortedSelf.packageRequiresSort.size, 0)
+    @Assert(sortedSelf.packageRequiresSort.size != selfMap.size)
+
+    // topoSort rejects binary cycle alongside independent source package S
+    let dm1 = DepModel(GlobalConfig())
+    let srcS = ResolveItem()
+    srcS.fullName = "S"
+    dm1.packageDepMap["S"] = srcS
+    dm1.sourceCodePkgList.add("S")
+    dm1.binaryPkgList["A"] = infoA
+    dm1.binaryPkgList["B"] = infoB
+    @Assert(!topoSort(dm1))
+
+    // topoSort rejects joint source-binary cycle S -> BinPkg -> S
+    let dm2 = DepModel(GlobalConfig())
+    let srcS2 = ResolveItem()
+    srcS2.fullName = "S"
+    srcS2.requires.add("BinPkg")
+    dm2.packageDepMap["S"] = srcS2
+    dm2.sourceCodePkgList.add("S")
+    let binInfo = RequiresPackagesInfo(false, "/tmp/bin", "/tmp/bin/BinPkg")
+    binInfo.requires.add("S")
+    dm2.binaryPkgList["BinPkg"] = binInfo
+    @Assert(!topoSort(dm2))
+
+    // topoSort accepts acyclic S -> Bin1 -> Bin2 and keeps only S in readyPkgs
+    let dm3 = DepModel(GlobalConfig())
+    let srcS3 = ResolveItem()
+    srcS3.fullName = "S"
+    srcS3.requires.add("Bin1")
+    dm3.packageDepMap["S"] = srcS3
+    dm3.sourceCodePkgList.add("S")
+    let bin1 = RequiresPackagesInfo(false, "/tmp/bin", "/tmp/bin/Bin1")
+    bin1.requires.add("Bin2")
+    let bin2 = RequiresPackagesInfo(false, "/tmp/bin", "/tmp/bin/Bin2")
+    dm3.binaryPkgList["Bin1"] = bin1
+    dm3.binaryPkgList["Bin2"] = bin2
+    @Assert(topoSort(dm3))
+    @Assert(dm3.readyPkgs.size, 1)
+    @Assert(dm3.readyPkgs[0], "S")
+}
+
+@Test
+func scanSemaphoreReleasedOnWorkerExceptionAndJoinsAllTasks(): Unit {
+    let dm = DepModel(GlobalConfig())
+    let sem = Semaphore(1)
+    let tasks = ArrayList<Future<(Bool, Bool)>>()
+    let secondRan = AtomicBool(false)
+
+    for (i in 0..2) {
+        sem.acquire()
+        let idx = i
+        tasks.add(spawn { =>
+            try {
+                if (idx == 0) {
+                    throw Exception("simulated scan failure")
+                }
+                secondRan.store(true)
+                return (true, false)
+            } finally {
+                sem.release()
+            }
+        })
+    }
+
+    let (ok, mockUsed) = dm.waitForPackageScanTasks(tasks)
+    @Assert(!ok)
+    @Assert(!mockUsed)
+    @Assert(secondRan.load())
+
+    // scanCjoInfo returns None cleanly when file does not exist instead of throwing
+    @Assert(dm.scanCjoInfo("/tmp/nonexistent_cjpm_audit_file_12345.cjo", false).isNone())
+}
+
+@Test
+func duplicateBinaryProvidersMergeInDeclaredOrderNotCompletionOrder(): Unit {
+    let dm = DepModel(GlobalConfig())
+    let pkgMap = HashMap<String, RequiresPackagesInfo>()
+    let tasks = ArrayList<Future<?(String, RequiresPackagesInfo, ?(String, String))>>()
+
+    // First declared provider finishes slower, second finishes immediately.
+    tasks.add(spawn { =>
+        sleep(Duration.millisecond * 40)
+        let first = RequiresPackagesInfo(false, "/first", "/first/dup")
+        first.libName = "dup"
+        return Some(("dup", first, None<(String, String)>))
+    })
+    tasks.add(spawn { =>
+        let second = RequiresPackagesInfo(false, "/second", "/second/dup")
+        second.libName = "dup"
+        return Some(("dup", second, Some(("dup", "dup"))))
+    })
+
+    @Assert(dm.mergeCjoScanTasks(tasks, pkgMap))
+    @Assert(pkgMap.contains("dup"))
+    @Assert(pkgMap["dup"].libPath, "/first/dup")
+    @Assert(!dm.superPkgSubMap.contains("dup"))
+}
+
+@Test
+func externalDependencyCacheFingerprintsPrebuiltBinariesAndFfiLibs(): Unit {
+    let scratch = makeAuditScratchDir("cjpm_ext_fp")
+    try {
+        let binDir = scratch.join("bindep")
+        let ffiDir = scratch.join("ffi")
+        Directory.create(binDir, recursive: true)
+        Directory.create(ffiDir, recursive: true)
+
+        let cjoFile = binDir.join("prebuilt.cjo")
+        let archiveFile = binDir.join("libprebuilt.a")
+        let ffiFile = ffiDir.join("libnative_helper.a")
+        File.writeTo(cjoFile, "cjo-v1".toArray())
+        File.writeTo(archiveFile, "arch-v1".toArray())
+        File.writeTo(ffiFile, "ffil-v1".toArray())
+
+        let config = BuildConfig()
+        let binInfo = RequiresPackagesInfo(false, scratch.toString(), binDir.toString())
+        binInfo.libName = "prebuilt"
+        let binDeps = BinDeps()
+        binDeps.packageRequires["prebuilt"] = binInfo
+        binDeps.packageRequiresSort.add("prebuilt")
+        config.binDepMap["app"] = binDeps
+        config.requiresMap["app"] = HashSet<String>(["prebuilt"])
+        config.globalConfig.cLibLinkMap["app"] = ArrayList<String>(["-L", ffiDir.toString(), "-lnative_helper"])
+
+        let staticTask = CompileTask(
+            id: TaskId.Compile("app", targetConfigName, false, false, Static, ""),
+            targetDir: scratch.toString(),
+            targetPath: scratch.toString(),
+            packagePath: scratch.toString(),
+            product: true,
+            rootPkgName: "app",
+            fullName: "app",
+            filename: "app",
+            outputType: Static,
+            target: targetConfigName
+        )
+        let exeTask = CompileTask(
+            id: TaskId.Compile("app", targetConfigName, false, false, Exe, ""),
+            targetDir: scratch.toString(),
+            targetPath: scratch.toString(),
+            packagePath: scratch.toString(),
+            product: true,
+            rootPkgName: "app",
+            fullName: "app",
+            filename: "app",
+            outputType: Exe,
+            target: targetConfigName
+        )
+
+        let staticBefore = externalDependencyCacheOptions(staticTask, config)
+        let exeBefore = externalDependencyCacheOptions(exeTask, config)
+
+        // Mutate prebuilt archive with same length: exe fingerprint changes, static stays unchanged.
+        File.writeTo(archiveFile, "arch-v2".toArray())
+        let staticAfterArch = externalDependencyCacheOptions(staticTask, config)
+        let exeAfterArch = externalDependencyCacheOptions(exeTask, config)
+        @Assert(staticBefore == staticAfterArch)
+        @Assert(exeBefore != exeAfterArch)
+
+        // Mutate FFI archive with same length: exe fingerprint changes.
+        File.writeTo(ffiFile, "ffil-v2".toArray())
+        let exeAfterFfi = externalDependencyCacheOptions(exeTask, config)
+        @Assert(exeAfterArch != exeAfterFfi)
+
+        // Mutate CJO with same length: both static and exe fingerprints change.
+        File.writeTo(cjoFile, "cjo-v2".toArray())
+        let staticAfterCjo = externalDependencyCacheOptions(staticTask, config)
+        let exeAfterCjo = externalDependencyCacheOptions(exeTask, config)
+        @Assert(staticAfterArch != staticAfterCjo)
+        @Assert(exeAfterFfi != exeAfterCjo)
+    } finally {
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}
+
+@Test
+func printSuperPkgWarnIsSafeUnderParallelWorkers(): Unit {
+    let futures = ArrayList<Future<Unit>>()
+    let prefix = "audit_race_pkg_${DateTime.now().toUnixTimeStamp().toNanoseconds()}"
+    for (w in 0..8) {
+        futures.add(spawn { =>
+            for (k in 0..16) {
+                printSuperPkgWarn("${prefix}.sub${k}")
+            }
+        })
+    }
+    for (f in futures) {
+        f.get()
+    }
+    for (k in 0..16) {
+        @Assert(FIXED_SUBPACKAGE.contains("${prefix}.sub${k}"))
+    }
+}
+
+@Test
+func parallelProfilingPreservesAllSourceSetMappings(): Unit {
+    let scratch = makeAuditScratchDir("cjpm_prof_map")
+    try {
+        let count = 8
+        let futures = ArrayList<Future<String>>()
+        for (i in 0..count) {
+            let idx = i
+            futures.add(spawn { =>
+                let task = CompileTask(
+                    id: TaskId.Compile("mpmod", targetConfigName, false, false, Static, "./ss${idx}/product"),
+                    targetDir: scratch.toString(),
+                    targetPath: scratch.toString(),
+                    packagePath: scratch.toString(),
+                    product: true,
+                    isMultiplatform: true,
+                    sourceSetDir: "./ss${idx}/product",
+                    sourceSetFeatures: HashSet<Feature>(),
+                    rootPkgName: "mpmod",
+                    fullName: "mpmod",
+                    filename: "mpmod",
+                    outputType: Static,
+                    target: targetConfigName
+                )
+                return prepareSourceSetPerformPath(scratch.toString(), task)
+            })
+        }
+        for (f in futures) {
+            let _ = f.get()
+        }
+
+        let mappingFile = scratch.join("mpmod").join("mapping.json")
+        @Assert(fileExists(mappingFile))
+        let data = DataModel.fromJson(JsonValue.fromStr(String.fromUtf8(File.readFrom(mappingFile))))
+        let seq = match (data) {
+            case s: DataModelSeq => s
+            case _ => throw Exception("expected DataModelSeq")
+        }
+        @Assert(seq.getItems().size, count)
+    } finally {
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}
+
+@Test
+func scanCjoCacheInvalidatesOnSameSecondReplacementAndTestModeToggle(): Unit {
+    let scratch = makeAuditScratchDir("cjpm_cjo_cache")
+    try {
+        let pkgDir = scratch.join("demo")
+        Directory.create(pkgDir, recursive: true)
+        let cjoFile = pkgDir.join("demo.cjo")
+        let cjoPath = cjoFile.toString()
+        File.writeTo(cjoFile, "cjo-bytes-v1".toArray())
+
+        let fileInfo = FileInfo(cjoPath)
+        let ts = fileInfo.lastModificationTime.toUnixTimeStamp().toSeconds()
+        let contentHash = hashArtifactFile(cjoFile).getOrThrow()
+        let buildArgs = ["--scan-dependency", cjoPath]
+        let buildOpts = buildArgs.iterator().map { it => "${it.size}:${it}" } |> collectString(delimiter: "")
+        let validFingerprint = "${fileInfo.size}:${contentHash}:${buildOpts}"
+
+        let dm = DepModel(GlobalConfig())
+
+        // 1. Legacy cache entry (matching timestamp, empty fingerprint) must not be reused.
+        let legacy = RequiresPackages()
+        legacy.packageName = "demo"
+        legacy.timeStamp = ts
+        dm.binDepCacheMap.add(cjoPath, legacy)
+        @Assert(dm.scanCjoInfo(cjoPath, false).isNone())
+
+        // 2. Entry with matching content + build arguments hits cache for isTest=false.
+        let cached = RequiresPackages()
+        cached.packageName = "demo"
+        cached.timeStamp = ts
+        cached.sourceFingerprint = validFingerprint
+        dm.binDepCacheMap.add(cjoPath, cached)
+        let hit = dm.scanCjoInfo(cjoPath, false)
+        @Assert(hit.isSome())
+        @Assert(hit.getOrThrow().packageName, "demo")
+
+        // 3. Toggling isTest=true misses cache (does not reuse non-test entry).
+        @Assert(dm.scanCjoInfo(cjoPath, true).isNone())
+
+        // 4. Replacing bytes in-place (same size, same modification second) misses cache.
+        File.writeTo(cjoFile, "cjo-bytes-v2".toArray())
+        @Assert(dm.scanCjoInfo(cjoPath, false).isNone())
+    } finally {
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}

@@ -76,7 +76,7 @@ public class BinDeps <: Serializable<BinDeps> {
     }
 
     public func isEmpty(): Bool {
-        return this.packageRequiresSort.isEmpty()
+        return this.packageRequiresSort.isEmpty() && this.packageRequires.isEmpty()
     }
 }
 

@@ -8,6 +8,7 @@ package cjpm.implement
 
 import std.collection.*
 import std.collection.concurrent.*
+import std.sort.*
 import std.sync.*
 import std.fs.*
 import stdx.encoding.json.*
@@ -594,9 +595,14 @@ class DepModel {
             }
         }
 
+        let binDeps = packageReruiresSort(pkgMap)
+        if (binDeps.packageRequiresSort.size != pkgMap.size) {
+            printBinaryCyclicDependency(pkgMap, binDeps.packageRequiresSort)
+            return false
+        }
+
         this.binaryPkgList.add(all: pkgMap)
 
-        let binDeps = packageReruiresSort(pkgMap)
         if (!binDeps.isEmpty()) {
             deps[tomlInfo.pkg.name] = binDeps
         }
@@ -645,27 +651,32 @@ class DepModel {
             return true
         }
 
-        let packageTasks = ArrayList<Future<Bool>>()
+        let packageTasks = ArrayList<Future<?(String, RequiresPackagesInfo, ?(String, String))>>()
         let scanDepSem = Semaphore(size)
+        let libNames = ArrayList<String>(pkgOption.keys())
+        sort(libNames, by: cmpStr, stable: true)
 
-        for ((libName, cjoPath) in pkgOption) {
+        for (libName in libNames) {
+            let cjoPath = pkgOption[libName]
             scanDepSem.acquire()
-            packageTasks.add(
-                spawn {
-                    =>
-                    let flag: Bool = this.collectCjoInfo(cjoPath, pkgMap, false, libName, tomlPath)
-                    scanDepSem.release()
-                    return flag
-                })
-        }
-
-        var taskFlag: Bool = true
-        for (task in packageTasks) {
-            if (!task.get()) {
-                taskFlag = false
+            try {
+                packageTasks.add(
+                    spawn {
+                        =>
+                        try {
+                            return this.collectCjoInfo(cjoPath, false, libName, tomlPath)
+                        } finally {
+                            scanDepSem.release()
+                        }
+                    })
+            } catch (e: Exception) {
+                scanDepSem.release()
+                let _ = mergeCjoScanTasks(packageTasks, pkgMap)
+                throw e
             }
         }
-        return taskFlag
+
+        return mergeCjoScanTasks(packageTasks, pkgMap)
     }
 
     // process 'bin-dependencies.path-option' field in cjpm.toml.
@@ -675,49 +686,91 @@ class DepModel {
             return true
         }
 
-        let packageTasks = ArrayList<Future<Bool>>()
+        let packageTasks = ArrayList<Future<?(String, RequiresPackagesInfo, ?(String, String))>>()
         let scanDepSem = Semaphore(size)
 
-        let cjoPathSet = ArrayList<String>() // Get the path of all '.cjo' files.
+        let cjoPathSet = ArrayList<String>() // Get the path of all '.cjo' files in declared path order.
         for (path in pathOption) {
+            let dirCjos = ArrayList<String>()
             for (fileInfo in getFileList(path)) {
                 let absPath: String = fileInfo.path.toString()
                 if (absPath.endsWith(".cjo") && !absPath.endsWith("_chir.cjo")) {
-                    cjoPathSet.add(absPath)
+                    dirCjos.add(absPath)
                 }
             }
+            sort(dirCjos, by: cmpStr, stable: true)
+            cjoPathSet.add(all: dirCjos)
         }
 
         for (cjoPath in cjoPathSet) {
             scanDepSem.acquire()
-            packageTasks.add(
-                spawn {
-                    =>
-                    let flag: Bool = this.collectCjoInfo(cjoPath, pkgMap, true, "", "")
-                    scanDepSem.release()
-                    return flag
-                })
+            try {
+                packageTasks.add(
+                    spawn {
+                        =>
+                        try {
+                            return this.collectCjoInfo(cjoPath, true, "", "")
+                        } finally {
+                            scanDepSem.release()
+                        }
+                    })
+            } catch (e: Exception) {
+                scanDepSem.release()
+                let _ = mergeCjoScanTasks(packageTasks, pkgMap)
+                throw e
+            }
         }
 
+        return mergeCjoScanTasks(packageTasks, pkgMap)
+    }
+
+    func mergeCjoScanTasks(
+        packageTasks: ArrayList<Future<?(String, RequiresPackagesInfo, ?(String, String))>>,
+        pkgMap: HashMap<String, RequiresPackagesInfo>
+    ): Bool {
         var taskFlag: Bool = true
         for (task in packageTasks) {
-            if (!task.get()) {
+            let scanned = try {
+                task.get()
+            } catch (e: Exception) {
+                eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
                 taskFlag = false
+                continue
+            } catch (e: Error) {
+                eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
+                taskFlag = false
+                continue
+            }
+            match (scanned) {
+                case Some((packageName, pkgInfo, superSub)) =>
+                    if (pkgMap.contains(packageName)) {
+                        eprintln(tr("Warning: the package '${packageName}' is imported multiple times, " +
+                            "the path '${pkgMap[packageName].libPath}' is chosen",
+                            "警告：包 '${packageName}' 被多次导入，已选择路径 '${pkgMap[packageName].libPath}'"))
+                    } else {
+                        pkgMap[packageName] = pkgInfo
+                        if (let Some((subPkg, superPkg)) <- superSub) {
+                            this.superPkgSubMap.add(subPkg, superPkg)
+                        }
+                    }
+                case None =>
+                    taskFlag = false
             }
         }
         return taskFlag
     }
 
-    func collectCjoInfo(cjoPath: String, pkgMap: HashMap<String, RequiresPackagesInfo>,
-        isPathOption: Bool, libName: String, tomlPath: String): Bool {
+    func collectCjoInfo(cjoPath: String, isPathOption: Bool, libName: String,
+        tomlPath: String): ?(String, RequiresPackagesInfo, ?(String, String)) {
 
         let cjoInfo = match (scanCjoInfo(cjoPath, this.globalConfig.isTest)) {
             case Some(data) => data
-            case _ => return false
+            case _ => return None
         }
 
         let (cangjiePath, libPath) = makePackagePath(cjoPath)
         let pkgInfo = RequiresPackagesInfo(cjoInfo.isMacroPackage, cangjiePath, libPath)
+        var superSub: ?(String, String) = None
         if (isPathOption) {
             if (cjoInfo.isMacroPackage) {
                 pkgInfo.libName = "-macro_${cjoInfo.packageName}"
@@ -726,16 +779,14 @@ class DepModel {
             }
             if (!isPackageExist(pkgInfo.libName, pkgInfo.libPath, false, "", pkgInfo.isMacroPackage) &&
                 isSuperPackageExist(pkgInfo.libName, pkgInfo.libPath, this.isCrossBin)) {
-                synchronized(this.packageMtx) {
-                    this.superPkgSubMap.add(pkgInfo.libName, pkgInfo.libName.split(".")[0])
-                }
+                superSub = Some((pkgInfo.libName, pkgInfo.libName.split(".")[0]))
             }
             pkgInfo.isDyLib = isDyLibExist(pkgInfo.libName, pkgInfo.libPath, this.isCrossBin)
         } else {
             pkgInfo.libName = libName
             if (!isPackageExist(pkgInfo.libName, libPath, true, "'bin-dependencies' field at ${tomlPath}",
                 pkgInfo.isMacroPackage)) {
-                return false
+                return None
             }
             pkgInfo.isDyLib = isDyLibExist(pkgInfo.libName, libPath, this.isCrossBin)
         }
@@ -743,31 +794,39 @@ class DepModel {
             pkgInfo.requires.add(k.packageName)
         }
         pkgInfo.stdRequires = cjoInfo.stdDependencies
-        synchronized(this.packageMtx) {
-            if (pkgMap.contains(cjoInfo.packageName)) {
-                eprintln(tr("Warning: the package '${cjoInfo.packageName}' is imported multiple times, " +
-                    "the path '${pkgMap[cjoInfo.packageName].libPath}' is chosen",
-                    "警告：包 '${cjoInfo.packageName}' 被多次导入，已选择路径 '${pkgMap[cjoInfo.packageName].libPath}'"))
-            } else {
-                pkgMap[cjoInfo.packageName] = pkgInfo
-            }
-        }
-        return true
+        return Some((cjoInfo.packageName, pkgInfo, superSub))
     }
 
     // Get package information by the '.cjo' file.
     func scanCjoInfo(cjoPath: String, isTest: Bool): ?RequiresPackages {
-        let timeStamp = FileInfo(cjoPath).lastModificationTime.toUnixTimeStamp().toSeconds()
-        if (let Some(cached) <- this.binDepCacheMap.get(cjoPath)) {
-            if (timeStamp == cached.timeStamp) {
-                return cached
-            }
+        let fileInfo = try {
+            FileInfo(cjoPath)
+        } catch (e: Exception) {
+            eprintln(tr("Error: failed to obtain package import information of '${cjoPath}': ${e.message}",
+                "错误：获取 '${cjoPath}' 的包导入信息失败：${e.message}"))
+            return None
         }
-
+        let timeStamp = fileInfo.lastModificationTime.toUnixTimeStamp().toSeconds()
+        let contentHash = match (hashArtifactFile(Path(cjoPath))) {
+            case Some(h) => h
+            case None =>
+                eprintln(tr("Error: failed to obtain package import information of '${cjoPath}'",
+                    "错误：获取 '${cjoPath}' 的包导入信息失败"))
+                return None
+        }
         let arguments = ArrayList<String>(["--scan-dependency", cjoPath])
 
         if (isTest) {
             arguments.add("--test")
+        }
+
+        let options = arguments.iterator()
+            .map { it => "${it.size}:${it}" } |> collectString(delimiter: "")
+        let fingerprint = "${fileInfo.size}:${contentHash}:${options}"
+        if (let Some(cached) <- this.binDepCacheMap.get(cjoPath)) {
+            if (!cached.sourceFingerprint.isEmpty() && fingerprint == cached.sourceFingerprint) {
+                return cached
+            }
         }
 
         var (scanFlag, outInfo, errInfo) = execWithOutput(COMPILE_TOOL, arguments)
@@ -798,6 +857,7 @@ class DepModel {
         }
 
         p.timeStamp = timeStamp
+        p.sourceFingerprint = fingerprint
 
         this.binDepCacheMap.add(cjoPath, p)
 
@@ -1208,33 +1268,56 @@ class DepModel {
                 continue
             }
             scanDepSem.acquire()
-            packageTasks.add(
-                spawn {
-                    =>
-                    let pkgInfo: ResolveItem = ResolveItem(tomlInfo)
-                    pkgInfo.packagePath = pkg.sources
-                    pkgInfo.hasProdFiles = pkg.hasProdFiles
-                    pkgInfo.hasTestFiles = pkg.hasTestFiles
-                    pkgInfo.features = features
-                    pkgInfo.featureDeducer = deducer
-                    let (flag, mockUsed) = runPackageTask(pkgInfo, pkg.timeStamp, directDeps)
-                    scanDepSem.release()
-                    return (flag, mockUsed)
-                })
+            try {
+                packageTasks.add(
+                    spawn {
+                        =>
+                        try {
+                            let pkgInfo: ResolveItem = ResolveItem(tomlInfo)
+                            pkgInfo.packagePath = pkg.sources
+                            pkgInfo.hasProdFiles = pkg.hasProdFiles
+                            pkgInfo.hasTestFiles = pkg.hasTestFiles
+                            pkgInfo.features = features
+                            pkgInfo.featureDeducer = deducer
+                            return runPackageTask(pkgInfo, pkg.timeStamp, directDeps)
+                        } finally {
+                            scanDepSem.release()
+                        }
+                    })
+            } catch (e: Exception) {
+                scanDepSem.release()
+                let _ = waitForPackageScanTasks(packageTasks)
+                throw e
+            }
         }
 
+        return waitForPackageScanTasks(packageTasks)
+    }
+
+    func waitForPackageScanTasks(packageTasks: ArrayList<Future<(Bool, Bool)>>): BuildCheckResult {
         var checkSuccessful = true
         var mockUsed = false
         for (task in packageTasks) {
-            let (packageCheckSuccessful, mockUsedInPackage) = task.get()
-            if (!packageCheckSuccessful) {
+            try {
+                let (packageCheckSuccessful, mockUsedInPackage) = task.get()
+                if (!packageCheckSuccessful) {
+                    checkSuccessful = false
+                }
+                if (mockUsedInPackage) {
+                    mockUsed = true
+                }
+            } catch (e: Exception) {
+                synchronized(this.errPrintMtx) {
+                    eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
+                }
+                checkSuccessful = false
+            } catch (e: Error) {
+                synchronized(this.errPrintMtx) {
+                    eprintln(tr("Error: ${e.message}", "错误：${e.message}"))
+                }
                 checkSuccessful = false
             }
-            if (mockUsedInPackage) {
-                mockUsed = true
-            }
         }
-
         return (checkSuccessful, mockUsed)
     }
 

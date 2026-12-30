@@ -122,6 +122,9 @@ public class DepAnalysisEngine {
         let conflictDepMap = HashMap<String, ArrayList<DepInfo>>()
         let conflictSet = HashSet<String>()
 
+        this.replacedModuleSet.clear()
+        let initialReplaced = HashSet<String>()
+
         // collect dep-record for repo-dep
         let depRecordMap: HashMap<String, DepRecord> = HashMap<String, DepRecord>()
         for ((name, repoDep) in this.repoDepList) {
@@ -132,7 +135,7 @@ public class DepAnalysisEngine {
 
             // replaced by replace modules
             if (this.replaceMap.contains(name)) {
-                this.replacedModuleSet.add(name)
+                initialReplaced.add(name)
                 continue
             }
 
@@ -188,7 +191,7 @@ public class DepAnalysisEngine {
         }
 
         // initialize state
-        this.currentState = DepAnalysisState(depRecordMap)
+        this.currentState = DepAnalysisState(depRecordMap, replacedModuleSet: initialReplaced)
         this.historyStates.add(DepAnalysisState(this.currentState))
         try {
             return doStateProcessing()
@@ -242,7 +245,7 @@ public class DepAnalysisEngine {
 
                 // replaced by replaced modules
                 if (this.replaceMap.contains(name)) {
-                    this.replacedModuleSet.add(name)
+                    this.currentState.replacedModuleSet.add(name)
                     continue
                 }
 
@@ -267,6 +270,8 @@ public class DepAnalysisEngine {
         }
 
         // analysis succeed
+        this.replacedModuleSet.clear()
+        this.replacedModuleSet.add(all: this.currentState.replacedModuleSet)
         return this.downloadRepoDeps()
     }
 
@@ -865,16 +870,18 @@ public class DepAnalysisState {
     public let fixedVersionMap: HashMap<String, String> = HashMap<String, String>()
     public let depRecordMap: HashMap<String, DepRecord>
     public let unfixedQueue: ArrayQueue<String> = ArrayQueue<String>()
+    public let replacedModuleSet: HashSet<String> = HashSet<String>()
 
     public init() {
         this.depRecordMap = HashMap<String, DepRecord>()
     }
 
-    public init(depRecordMap: HashMap<String, DepRecord>) {
+    public init(depRecordMap: HashMap<String, DepRecord>, replacedModuleSet!: HashSet<String> = HashSet<String>()) {
         this.depRecordMap = depRecordMap
         for (name in this.depRecordMap.keys()) {
             unfixedQueue.add(name)
         }
+        this.replacedModuleSet.add(all: replacedModuleSet)
     }
 
     public init(other: DepAnalysisState) {
@@ -887,6 +894,7 @@ public class DepAnalysisState {
         for (name in other.unfixedQueue) {
             this.unfixedQueue.add(name)
         }
+        this.replacedModuleSet.add(all: other.replacedModuleSet)
     }
 }
 

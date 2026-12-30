@@ -163,12 +163,13 @@ public class DAG<K, V> where K <: Hashable & Equatable<K> {
     public func traverseReverse(from: K, entryCondition: (K) -> Bool, onEntry: (K) -> Unit): Unit {
         let stack = ArrayDeque<K>()
         let visited = HashSet<K>()
+        visited.add(from)
         stack.addFirst(from)
-        while (let Some(from) <- stack.removeFirst()) {
-            visited.add(from)
-            onEntry(from)
-            for (item in graph[from].indeg) {
+        while (let Some(cur) <- stack.removeFirst()) {
+            onEntry(cur)
+            for (item in graph[cur].indeg) {
                 if (!visited.contains(item) && entryCondition(item)) {
+                    visited.add(item)
                     stack.addLast(item)
                 }
             }
@@ -183,7 +184,10 @@ extend <K, V> DAG<K, V> {
     public func incomingClosure(ids: Array<K>): DAG<K, V> {
         let asked = HashSet<K>()
         for (id in ids) {
-            traverseReverse(id) { it => asked.add(it) }
+            if (asked.contains(id)) {
+                continue
+            }
+            traverseReverse(id, { it => !asked.contains(it) }) { it => asked.add(it) }
         }
         this.filterGraph { it: K, _ => asked.contains(it) }
     }

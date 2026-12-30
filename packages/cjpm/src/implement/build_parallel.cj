@@ -551,6 +551,7 @@ private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileT
             res.add(all: linkInputCacheOptions(compileTask.linkOption, buildConfig.globalConfig.rootPath,
                 compileTask.modulePath))
         }
+        res.add(all: externalDependencyCacheOptions(compileTask, buildConfig))
         if (isWasmTarget(compileTask.target)) {
             res.add(all: wasmSdkInputs)
             res.add(compileTask.modulePath)
@@ -2493,7 +2494,9 @@ private class FeatureMapping <: Serializable<FeatureMapping> {
     }
 }
 
-private func prepareSourceSetPerformPath(profilerPath: String, compileTask: CompileTask): String {
+private let PROF_MAPPING_MUTEX = Mutex()
+
+func prepareSourceSetPerformPath(profilerPath: String, compileTask: CompileTask): String {
     assertion { => compileTask.sourceSetDir.endsWith("product") }
 
     var sourceSetPath: String = compileTask.sourceSetDir
@@ -2507,13 +2510,15 @@ private func prepareSourceSetPerformPath(profilerPath: String, compileTask: Comp
         .join(compileTask.rootPkgName)
         .join(sourceSetPath.trimStart(".${Path.Separator}"))
 
-    if (!exists(path)) {
-        createDirectory(path.toString())
-        writeDataToMapping(compileTask, profilerPath, 
-            Path(".")
-                .join(compileTask.rootPkgName)
-                .join(sourceSetPath.trimStart(".${Path.Separator}"))
-                .toString())
+    synchronized(PROF_MAPPING_MUTEX) {
+        if (!exists(path)) {
+            createDirectory(path.toString())
+            writeDataToMapping(compileTask, profilerPath, 
+                Path(".")
+                    .join(compileTask.rootPkgName)
+                    .join(sourceSetPath.trimStart(".${Path.Separator}"))
+                    .toString())
+        }
     }
     return path.toString()
 }

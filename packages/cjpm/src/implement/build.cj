@@ -9,6 +9,7 @@ package cjpm.implement
 import std.collection.*
 import std.time.*
 import std.sort.*
+import std.sync.*
 import std.convert.*
 import std.env.*
 import std.fs.*
@@ -20,6 +21,7 @@ import cjpm.config.*
 import cjpm.util.*
 
 public let FIXED_SUBPACKAGE = HashSet<String>()
+private let FIXED_SUBPACKAGE_MUTEX = Mutex()
 let MAX_CJC_JOBS: Int64 = 999999999
 
 // Command build implement.
@@ -585,8 +587,6 @@ func appendCompilerOptions(compileTask: CompileTask): ArrayList<String> {
     return res
 }
 
-const MAX_LINK_INPUT_CONTENT_HASH_BYTES: Int64 = 32 * 1024 * 1024
-
 // These compiler options can consume a separate string that itself looks like a flag.
 private let CJC_STRING_OPTIONS = HashSet<String>([
     "--diagnostic-format", "--backend", "--cfg", "--trimpath", "--mock", "-o", "--output", "--output-dir", "--output-javagen-dir", "--objc-interop-output-dir",
@@ -723,17 +723,166 @@ func fingerprintLinkInputFile(path: Path): String {
         if (!file.isRegular()) {
             return "missing"
         }
-        if (file.size <= MAX_LINK_INPUT_CONTENT_HASH_BYTES) {
-            var hasher = DefaultHasher()
-            for (byte in File.readFrom(file.path)) {
-                hasher.write(byte)
-            }
-            return "${file.size}:${hasher.finish()}"
+        if (let Some(hash) <- hashArtifactFile(file.path)) {
+            return "${file.size}:${hash}"
         }
-        return "${file.size}:mtime:${file.lastModificationTime.toUnixTimeStamp().toNanoseconds()}"
+        return "missing"
     } catch (_: Exception) {
         return "missing"
     }
+}
+
+private func resolvePrebuiltBinLibFiles(info: RequiresPackagesInfo, compileTask: CompileTask): ArrayList<Path> {
+    let files = ArrayList<Path>()
+    let processedLibName = swapOrgName(info.libName)
+    let dir = Path(info.libPath)
+    let isLto = compileTask.combineFlags.isLto
+    let iosCombineBitcodeOnly = isIosLtoCombineLinkTask(compileTask)
+    let ltoFile = dir.join(makeLtoName(processedLibName))
+    if (fileExists(ltoFile) && (iosCombineBitcodeOnly || isLto)) {
+        files.add(ltoFile)
+        return files
+    }
+    if (iosCombineBitcodeOnly) {
+        return files
+    }
+    let candidates = [
+        dir.join(makeCangjieStaticlibName(processedLibName)),
+        dir.join("lib${processedLibName}.so"),
+        dir.join("lib${processedLibName}.dll"),
+        dir.join("lib${processedLibName}.dylib")
+    ]
+    var found = false
+    for (candidate in candidates) {
+        if (fileExists(candidate)) {
+            files.add(candidate)
+            found = true
+        }
+    }
+    if (!found && fileExists(ltoFile)) {
+        files.add(ltoFile)
+    }
+    return files
+}
+
+private func resolveCLibFiles(dir: String, libName: String): ArrayList<Path> {
+    let files = ArrayList<Path>()
+    let base = Path(dir)
+    if (libName.startsWith(":")) {
+        let explicit = base.join(libName.removePrefix(":"))
+        if (fileExists(explicit)) {
+            files.add(explicit)
+        }
+        return files
+    }
+    let candidates = [
+        base.join("lib${libName}.a"),
+        base.join("lib${libName}.so"),
+        base.join("lib${libName}.dylib"),
+        base.join("lib${libName}.dll"),
+        base.join("${libName}.lib"),
+        base.join("${libName}.a"),
+        base.join("${libName}.so"),
+        base.join("${libName}.dylib"),
+        base.join("${libName}.dll")
+    ]
+    for (candidate in candidates) {
+        if (fileExists(candidate)) {
+            files.add(candidate)
+        }
+    }
+    return files
+}
+
+func externalDependencyCacheOptions(compileTask: CompileTask, buildConfig: BuildConfig): ArrayList<String> {
+    let out = ArrayList<String>()
+    let linkStrategy = resolveCompileTaskLinkStrategy(compileTask)
+    let linksDeps = compileTask.outputType != Obj && match (linkStrategy) {
+        case NoLink => false
+        case _ => true
+    }
+
+    let depNames = getDepSet(compileTask, buildConfig)
+    if (match (linkStrategy) { case ModuleCombineLink => true case _ => false }) {
+        for (forcedLib in compileTask.subPkgSet) {
+            depNames.add(all: getDepSet(forcedLib, buildConfig))
+        }
+    }
+
+    let binDepMap = selectBinDepMap(compileTask, buildConfig)
+    let resolvedBins = HashMap<String, RequiresPackagesInfo>()
+    for ((_, eachModuleDepMap) in binDepMap) {
+        for (depName in eachModuleDepMap.packageRequiresSort) {
+            if (depNames.contains(depName) && !resolvedBins.contains(depName)) {
+                resolvedBins[depName] = eachModuleDepMap.packageRequires[depName]
+            }
+        }
+    }
+    let binNames = ArrayList<String>(resolvedBins.keys())
+    sort(binNames, by: cmpStr, stable: true)
+    for (depName in binNames) {
+        let info = resolvedBins[depName]
+        let cjoPath = Path(info.libPath).join("${swapOrgName(depName)}.cjo")
+        if (fileExists(cjoPath)) {
+            out.add("cjpm-bindep-cjo:${depName.size}:${depName}:${fingerprintLinkInputFile(cjoPath)}")
+        }
+        if (info.isMacroPackage || linksDeps) {
+            for (libFile in resolvePrebuiltBinLibFiles(info, compileTask)) {
+                let libStr = libFile.toString()
+                out.add("cjpm-bindep-lib:${libStr.size}:${libStr}:${fingerprintLinkInputFile(libFile)}")
+            }
+        }
+    }
+
+    if (linksDeps && !isIosModuleLtoCombineRootCompileTask(compileTask)) {
+        let cLibNameList = ArrayList<String>([compileTask.rootPkgName])
+        for (depName in buildConfig.packageList.all) {
+            if (depNames.contains(depName)) {
+                cLibNameList.add(getRootPkgName(depName))
+            }
+        }
+        let cLibArgs = getCLibLinkStr(getCLibLinkMap(compileTask, buildConfig), cLibNameList)
+        let searchDirs = ArrayList<String>()
+        let seenFiles = HashSet<String>()
+        let cLibEntries = ArrayList<String>()
+        var currentDir: ?String = None
+        var i: Int64 = 0
+        while (i < cLibArgs.size) {
+            let token = cLibArgs[i]
+            if (token == "-L" && i + 1 < cLibArgs.size) {
+                let dir = cLibArgs[i + 1]
+                currentDir = Some(dir)
+                if (!searchDirs.contains(dir)) {
+                    searchDirs.add(dir)
+                }
+                i += 2
+                continue
+            }
+            if (token.startsWith("-l") && token.size > 2) {
+                let libName = token.removePrefix("-l")
+                let dirsToCheck = ArrayList<String>()
+                if (let Some(dir) <- currentDir) {
+                    dirsToCheck.add(dir)
+                }
+                for (dir in searchDirs where !dirsToCheck.contains(dir)) {
+                    dirsToCheck.add(dir)
+                }
+                for (dir in dirsToCheck) {
+                    for (libFile in resolveCLibFiles(dir, libName)) {
+                        let libStr = libFile.toString()
+                        if (seenFiles.add(libStr)) {
+                            cLibEntries.add("cjpm-ffi-lib:${libStr.size}:${libStr}:${fingerprintLinkInputFile(libFile)}")
+                        }
+                    }
+                }
+            }
+            i += 1
+        }
+        sort(cLibEntries, by: cmpStr, stable: true)
+        out.add(all: cLibEntries)
+    }
+
+    return out
 }
 
 func collectLinkInputCacheOptions(tokens: ArrayList<String>, rootPath: String, modulePath: String,
@@ -1343,8 +1492,10 @@ public func getDepSet(fullName: String, requiresMap: HashMap<String, HashSet<Str
 }
 
 public func printSuperPkgWarn(subPkgName: String): Unit {
-    if (!FIXED_SUBPACKAGE.contains(subPkgName)) {
+    let shouldWarn = synchronized(FIXED_SUBPACKAGE_MUTEX) {
         FIXED_SUBPACKAGE.add(subPkgName)
+    }
+    if (shouldWarn) {
         eprintln(tr("Warning: binary package '${subPkgName}' may be combined by " +
             "'lib${subPkgName.split(".")[0]}${DYLIB_POSTFIX}', cjpm will use combined package instead",
             "警告：二进制包 '${subPkgName}' 可能已合并到 'lib${subPkgName.split(".")[0]}${DYLIB_POSTFIX}'，cjpm 将改用合并后的包"))
