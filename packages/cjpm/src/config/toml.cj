@@ -221,7 +221,18 @@ public class TomlInfo <: Serializable<TomlInfo> {
         this.pkg.overrideCompileOption = replaceEnvVars(this.pkg.overrideCompileOption)
         this.pkg.linkOption = replaceEnvVars(this.pkg.linkOption.replace(#"${ORIGIN}"#, "$ORIGIN"))
         this.pkg.nativeCompileOption = replaceEnvVars(this.pkg.nativeCompileOption)
-        this.pkg.nativeLinkOption = replaceEnvVars(this.pkg.nativeLinkOption)
+        this.pkg.nativeLinkOption = replaceEnvVars(this.pkg.nativeLinkOption.replace(#"${ORIGIN}"#, "$ORIGIN"))
+        if (this.pkg.hasTargetOptions) {
+            this.pkg.baseCompileOption = replaceEnvVars(this.pkg.baseCompileOption)
+            this.pkg.baseLinkOption = replaceEnvVars(this.pkg.baseLinkOption.replace(#"${ORIGIN}"#, "$ORIGIN"))
+            for (name in this.pkg.targetCompileOptions.keys().toArray()) {
+                this.pkg.targetCompileOptions[name] = replaceEnvVars(this.pkg.targetCompileOptions[name])
+            }
+            for (name in this.pkg.targetLinkOptions.keys().toArray()) {
+                this.pkg.targetLinkOptions[name] = replaceEnvVars(
+                    this.pkg.targetLinkOptions[name].replace(#"${ORIGIN}"#, "$ORIGIN"))
+            }
+        }
         this.pkg.targetDir = replaceEnvVars(this.pkg.targetDir)
         this.pkg.scriptDir = replaceEnvVars(this.pkg.scriptDir)
         this.workspace.compileOption = replaceEnvVars(this.workspace.compileOption)
@@ -549,6 +560,12 @@ public func verifyModuleConfigPre(cfg: TomlInfo, path: String, rootPath: String,
     if (cfg.isPkgConfig) {
         cfg.pkg.compileOption = fixCompileOption(cfg.pkg.compileOption, configFilePath)
         cfg.pkg.overrideCompileOption = fixCompileOption(cfg.pkg.overrideCompileOption, configFilePath)
+        if (cfg.pkg.hasTargetOptions) {
+            cfg.pkg.baseCompileOption = fixCompileOption(cfg.pkg.baseCompileOption, configFilePath)
+            for (name in cfg.pkg.targetCompileOptions.keys().toArray()) {
+                cfg.pkg.targetCompileOptions[name] = fixCompileOption(cfg.pkg.targetCompileOptions[name], configFilePath)
+            }
+        }
         for ((pkg, pkgCfg) in cfg.pkg.packageConfiguration) {
             pkgCfg.compileOption = fixCompileOption(pkgCfg.compileOption, configFilePath)
         }

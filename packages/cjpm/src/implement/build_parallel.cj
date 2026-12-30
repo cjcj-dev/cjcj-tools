@@ -320,15 +320,15 @@ private func pluginDependencyTargets(module: ModuleResolve, config: BuildConfig)
     targets
 }
 
-// Propagate host requirements transitively from native plugin roots and macros during cross-compilation.
+// Propagate host requirements transitively from all host consumers so shared or
+// Wasm-plugin subpackages depended on by macros or host packages get a host producer.
 private func pluginHostDependencies(module: ModuleResolve, config: BuildConfig): HashSet<String> {
     let required = HashSet<String>()
-    if (!config.isCrossCompile) { return required }
     for (i in (module.resolves.size - 1)..=0 : -1) {
         let item = module.resolves[i]
-        let needsHost = item.pluginTarget == Some("native") || config.packageList.isMacro(item.fullName) ||
-            required.contains(item.fullName)
-        if (!needsHost) { continue }
+        let isHostConsumer = item.pluginTarget == Some("native") || config.packageList.isMacro(item.fullName) ||
+            (!config.isCrossCompile && item.pluginTarget != Some("wasm"))
+        if (!isHostConsumer && !required.contains(item.fullName)) { continue }
         required.add(item.fullName)
         let dependencies = item.requires.iterator() |> concat(item.superPkgCfg?.subPkgSet ?? HashSet<String>())
         for (name in dependencies) {
@@ -358,7 +358,7 @@ func createCompileTasksFromResolves(
         let (compileTasksData, typeInfoOnlyDeps) = acc
         let compileTasks = createPackageCompileTasks(r, buildConfig, productTasks,
             guestTargets: guestTargets.get(r.fullName) ?? HashSet<String>(),
-            needsHost: hostDeps.contains(r.fullName),
+            needsHost: hostDeps.contains(r.fullName) && (buildConfig.isCrossCompile || r.pluginTarget == Some("wasm")),
             selectedProducers: selectedProducers)
         for (compileTask in compileTasks) {
             for (depTaskId in compileTask.requireTasks
@@ -1642,7 +1642,10 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
                 wasmThreads: buildConfig.wasmThreads,
                 compilerFlags: if (isNativeForCross || isMacro || (host && buildConfig.isCrossCompile)) {
                     ArrayList<String>()
-                } else { compilerFlagsForTarget(buildConfig.compilerFlags, target) },
+                } else {
+                    let isSecondaryGuest = guestTarget.isSome() && (!buildConfig.isCrossCompile || target != crossCompileTarget)
+                    compilerFlagsForTarget(buildConfig.compilerFlags, target, secondaryGuest: isSecondaryGuest)
+                },
                 isPluginOutput: pluginOutput,
                 modulePath: r.modulePath,
                 packageVersion: r.version

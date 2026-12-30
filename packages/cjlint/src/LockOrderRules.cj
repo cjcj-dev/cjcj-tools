@@ -58,7 +58,7 @@ class LockOrderCheck {
                 return VisitAction.SKIP_CHILDREN
             }
             if (let Some(body) <- (nested as FuncBody)) {
-                functionBody(engine, body)
+                functionBody(engine, body, isNested: true)
                 return VisitAction.SKIP_CHILDREN
             }
             if (let Some(syncExpr) <- (nested as SynchronizedExpr)) {
@@ -88,7 +88,7 @@ class LockOrderCheck {
                         lambda(engine, nested); return VisitAction.SKIP_CHILDREN
                     }
                     if (let Some(nestedBody) <- (node as FuncBody)) {
-                        functionBody(engine, nestedBody); return VisitAction.SKIP_CHILDREN
+                        functionBody(engine, nestedBody, isNested: true); return VisitAction.SKIP_CHILDREN
                     }
                     if (let Some(syncExpr) <- (node as SynchronizedExpr)) {
                         synchronizedBlock(engine, syncExpr, name); return VisitAction.SKIP_CHILDREN
@@ -98,16 +98,19 @@ class LockOrderCheck {
             }
         }
     }
-    func functionBody(engine: RuleEngine, body: FuncBody): Unit {
+    func functionBody(engine: RuleEngine, body: FuncBody, isNested!: Bool = false): Unit {
         if (let Some(function) <- body.funcDecl) {
             var outer = function.identifier.Val()
             var packageName = function.fullPackageName
             if (let Some(parent) <- body.parentClassLike) { outer = parent.identifier.Val(); packageName = parent.fullPackageName }
             else if (let Some(parent) <- body.parentStruct) { outer = parent.identifier.Val(); packageName = parent.fullPackageName }
             else if (let Some(parent) <- body.parentEnum) { outer = parent.identifier.Val(); packageName = parent.fullPackageName }
-            if (outer.isEmpty() || packageName.isEmpty()) { return }
-            let name = function.objectId.toString()
+            if (!isNested && (outer.isEmpty() || packageName.isEmpty())) { return }
+            let name = if (isNested) { "local_" + function.objectId.toString() } else { function.objectId.toString() }
             Walker(body, visitPre: { node: Node =>
+                if (let Some(nestedBody) <- (node as FuncBody) && !refEq(nestedBody, body)) {
+                    functionBody(engine, nestedBody, isNested: true); return VisitAction.SKIP_CHILDREN
+                }
                 if (let Some(expression) <- (node as LambdaExpr)) { lambda(engine, expression); return VisitAction.SKIP_CHILDREN }
                 if (let Some(syncExpr) <- (node as SynchronizedExpr)) {
                     synchronizedBlock(engine, syncExpr, name); return VisitAction.SKIP_CHILDREN
@@ -123,6 +126,16 @@ class LockOrderCheck {
             return VisitAction.WALK_CHILDREN
         }).Walk()
     }
+    private func isLaterSequence(a: LockSequence, b: LockSequence): Bool {
+        if (a.node.begin.line != b.node.begin.line) { return a.node.begin.line > b.node.begin.line }
+        return a.node.begin.column > b.node.begin.column
+    }
+    private func emitCycle(emitted: HashSet<String>, earlier: LockSequence, later: LockSequence): Unit {
+        let key = "${later.engine.path}:${later.node.begin.line}:${later.node.begin.column}:${earlier.engine.path}:${earlier.node.begin.line}"
+        if (emitted.contains(key)) { return }
+        emitted.add(key)
+        later.engine.emit(later.node, "P_01_dead_lock", [earlier.node.begin.line.toString(), earlier.engine.path])
+    }
     func finish(): Unit {
         let emitted = HashSet<String>()
         for (i in 0..sequences.size) {
@@ -137,9 +150,54 @@ class LockOrderCheck {
                 if (!inverted) { continue }
                 let later = if (first.node.begin.line > second.node.begin.line) { first } else { second }
                 let earlier = if (first.node.begin.line > second.node.begin.line) { second } else { first }
-                let key = "${later.engine.path}:${later.node.begin.line}:${later.node.begin.column}:${earlier.engine.path}:${earlier.node.begin.line}"
-                if (emitted.contains(key)) { continue }; emitted.add(key)
-                later.engine.emit(later.node, "P_01_dead_lock", [earlier.node.begin.line.toString(), earlier.engine.path])
+                emitCycle(emitted, earlier, later)
+            }
+        }
+        // Detect 3+ lock transitive cycles (e.g. A->B, B->C, C->A) across distinct functions.
+        let adj = HashMap<String, ArrayList<(String, LockSequence)>>()
+        for (seq in sequences) {
+            for ((u, v) in seq.edges) {
+                if (!adj.contains(u)) { adj[u] = ArrayList<(String, LockSequence)>() }
+                adj[u].add((v, seq))
+            }
+        }
+        for (startSeq in sequences) {
+            for ((startLock, nextLock) in startSeq.edges) {
+                let queue = ArrayList<(String, ArrayList<LockSequence>)>()
+                let initialPath = ArrayList<LockSequence>([startSeq])
+                queue.add((nextLock, initialPath))
+                let visitedLocks = HashSet<String>([nextLock])
+                var head: Int64 = 0
+                while (head < queue.size) {
+                    let (curr, path) = queue[head]
+                    head++
+                    if (let Some(outgoing) <- adj.get(curr)) {
+                        for ((dest, stepSeq) in outgoing) {
+                            var dupFunc = false
+                            for (seen in path) {
+                                if (seen.function == stepSeq.function) { dupFunc = true; break }
+                            }
+                            if (dupFunc) { continue }
+                            if (dest == startLock) {
+                                if (path.size >= 2) {
+                                    var earlier = stepSeq
+                                    var later = stepSeq
+                                    for (member in path) {
+                                        if (isLaterSequence(member, later)) { later = member }
+                                        if (isLaterSequence(earlier, member)) { earlier = member }
+                                    }
+                                    emitCycle(emitted, earlier, later)
+                                }
+                                continue
+                            }
+                            if (visitedLocks.add(dest)) {
+                                let nextPath = path.clone()
+                                nextPath.add(stepSeq)
+                                queue.add((dest, nextPath))
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -186,7 +186,6 @@ class AnalysisWorker {
     }
 
     private func process(): Unit {
-        if (let Some(hook) <- testBeforeProcess) { hook() }
         let (ticket, job, invalidate, closed) = synchronized(mutex) {
             if (stopping) { return }
             let next = pending
@@ -197,6 +196,7 @@ class AnalysisWorker {
             let old = current
             if (invalidate) { ClearMacroExpansionCache() }
             try {
+                if (let Some(hook) <- testBeforeProcess) { hook() }
                 next.analyze(old, closed, libraries, { => cancelled(ticket) })
             } catch (e: Exception) {
                 next.retire(old)
@@ -245,13 +245,15 @@ class AnalysisWorker {
 
     private func respond(ticket: Int64): Unit {
         while (true) {
-            let (version, id, method, params) = synchronized(mutex) {
+            let (version, id, method, params, failed) = synchronized(mutex) {
                 if (stopping || pending.isSome() || deferred.isEmpty()) { return }
                 let next = deferred.remove(at: 0)
-                if (next[0] == ticket) { activeRequest = Some(next[1]) }
-                next
+                let analysisFailed = next[0] == ticket && (completed != ticket || invalidated)
+                if (next[0] == ticket && !analysisFailed) { activeRequest = Some(next[1]) }
+                (next[0], next[1], next[2], next[3], analysisFailed)
             }
             if (version != ticket) { replyError(id, -32801, "Document changed"); continue }
+            if (failed) { replyError(id, -32603, "Analysis failed for current document generation"); continue }
             try {
                 let result = if (let Some(hook) <- testQueryOverride) {
                     hook(method, params)

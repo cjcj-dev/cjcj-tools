@@ -998,7 +998,18 @@ class DepModel {
             }
 
             if (!v.compileOption.isEmpty()) {
-                this.packageDepMap[fullName].compileOption += " ${v.compileOption}"
+                let item = this.packageDepMap[fullName]
+                item.compileOption = combineOptionString(item.compileOption, v.compileOption)
+                if (!crossCompileTarget.isEmpty() || !item.nativeCompileOption.isEmpty()) {
+                    item.nativeCompileOption = combineOptionString(item.nativeCompileOption, v.compileOption)
+                }
+                if (item.hasTargetOptions) {
+                    item.baseCompileOption = combineOptionString(item.baseCompileOption, v.compileOption)
+                    for (name in item.targetCompileOptions.keys().toArray()) {
+                        item.targetCompileOptions[name] = combineOptionString(
+                            item.targetCompileOptions[name], v.compileOption)
+                    }
+                }
             }
         }
 

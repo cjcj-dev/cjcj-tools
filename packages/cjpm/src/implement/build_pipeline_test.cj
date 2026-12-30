@@ -8,7 +8,7 @@ package cjpm.implement
 
 import std.collection.*
 import std.collection.concurrent.LinkedBlockingQueue
-import std.env.getVariable
+import std.env.*
 import std.fs.*
 import std.sync.*
 import std.unittest.*
@@ -482,4 +482,149 @@ func gitRefResolutionSeparatesBranchFromAnnotatedTagAndPeelsCommit(): Unit {
     } finally {
         remove(root, recursive: true)
     }
+}
+
+@Test
+func targetOptionsExpandEnvVarsOriginFixOptionsAndPackageConfiguration(): Unit {
+    let envKey = "CJPM_W3_TEST_FLAG"
+    setVariable(envKey, "w3val")
+    try {
+        let toml = TomlInfo()
+        toml.isPkgConfig = true
+        toml.pkg.name = "demo"
+        toml.pkg.cjcVersion = "1.1.0"
+        toml.pkg.version = "0.1.0"
+        toml.pkg.outputType = Static
+        toml.pkg.compileOption = #"--cfg base=${CJPM_W3_TEST_FLAG}"#
+        toml.pkg.linkOption = #"-rpath=${ORIGIN}/lib -L${CJPM_W3_TEST_FLAG}"#
+        let wasiCfg = TargetConfig()
+        wasiCfg.commonTargetInfo.compileOption = #"--cfg guest=${CJPM_W3_TEST_FLAG}"#
+        wasiCfg.commonTargetInfo.linkOption = #"-rpath=${ORIGIN}/wasi"#
+        toml.targetConfigMap[WASM_WASI_TARGET] = wasiCfg
+        let pkgCfg = PackageConfiguration()
+        pkgCfg.compileOption = "--cfg pkgcfg=1"
+        toml.pkg.packageConfiguration["demo"] = pkgCfg
+
+        toml.collectTargetOptions(false)
+        toml.replaceJsonEnvVars()
+        @Assert(toml.pkg.baseCompileOption, "--cfg base=w3val")
+        @Assert(toml.pkg.baseLinkOption, #"-rpath=$ORIGIN/lib -Lw3val"#)
+        @Assert(toml.pkg.targetCompileOptions[WASM_WASI_TARGET], "--cfg base=w3val --cfg guest=w3val")
+        @Assert(toml.pkg.targetLinkOptions[WASM_WASI_TARGET], #"-rpath=$ORIGIN/lib -Lw3val -rpath=$ORIGIN/wasi"#)
+
+        let dm = DepModel(GlobalConfig())
+        let item = ResolveItem(toml)
+        item.fullName = "demo"
+        item.nativeCompileOption = "--cfg host=1"
+        dm.packageDepMap["demo"] = item
+        @Assert(dm.processPackageConfiguration(toml.pkg))
+        @Assert(item.baseCompileOption.contains("--cfg pkgcfg=1"))
+        @Assert(item.targetCompileOptions[WASM_WASI_TARGET].contains("--cfg pkgcfg=1"))
+        @Assert(item.nativeCompileOption.contains("--cfg pkgcfg=1"))
+    } finally {
+        removeVariable(envKey)
+    }
+}
+
+@Test
+func nativeBuildMacroDependingOnWasmPluginSubpackageGetsHostProducer(): Unit {
+    let util = pipelinePackage("plug.util", Static)
+    util.rootPkgName = "plug"
+    util.pluginTarget = Some("wasm")
+    let mac = pipelinePackage("plug.macros", Dynamic)
+    mac.rootPkgName = "plug"
+    mac.isMacroPackage = true
+    mac.requires.add("plug.util")
+    let root = pipelinePackage("plug", Exe)
+    root.pluginTarget = Some("wasm")
+    root.requires.add(all: ["plug.macros", "plug.util"])
+
+    let config = BuildConfig()
+    config.isCrossCompile = false
+    config.isCompilePipelineParallel = false
+    config.globalConfig.originDir = "target"
+    config.globalConfig.nativeDir = "target/release"
+    config.globalConfig.targetDir = "target/release"
+    let module = ModuleResolve(resolves: ArrayList([util, mac, root]))
+    config.packageList = PackageList(module.resolves)
+    let (tasks, _) = createCompileTasksFromResolves(module, config)
+
+    let utilHost = tasks.iterator().filter { t => t.fullName == "plug.util" && t.target == targetConfigName } |> collectArray
+    let utilWasm = tasks.iterator().filter { t => t.fullName == "plug.util" && t.target == WASM_WASI_TARGET } |> collectArray
+    let macTasks = tasks.iterator().filter { t => t.fullName == "plug.macros" } |> collectArray
+    let rootTasks = tasks.iterator().filter { t => t.fullName == "plug" } |> collectArray
+    @Assert(utilHost.size, 1)
+    @Assert(utilWasm.size, 1)
+    @Assert(macTasks.size, 1)
+    @Assert(rootTasks.size, 1)
+    @Assert(macTasks[0].requireTasks.contains(utilHost[0].id))
+    @Assert(!macTasks[0].requireTasks.contains(utilWasm[0].id))
+    @Assert(rootTasks[0].requireTasks.contains(macTasks[0].id))
+    @Assert(rootTasks[0].requireTasks.contains(utilWasm[0].id))
+}
+
+@Test
+func secondaryGuestStripsPrimaryFlagsSeparatedPairsAndComponentThreads(): Unit {
+    // 1. Separated pairs and primary-target-only flags are stripped cleanly without leaking values.
+    let rawFlags = ArrayList<String>([
+        "--wasm-async",
+        "--wasm-wit", "/tmp/iface.wit",
+        "--wasm-world", "my-world",
+        "--wasm-adapter", "/tmp/adapter.wasm",
+        "--target-features", "+avx2",
+        "--target-features=+sse4.2",
+        "--freestanding",
+        "--runtime-abi", "legacy-c",
+        "--runtime-abi=cangjie",
+        "--pgo-use", "/tmp/prof.data",
+        "--pgo-use=/tmp/prof2.data",
+        "--pgo-gen=/tmp/out",
+        "--wasm-wide-arithmetic"
+    ])
+    let guestFiltered = compilerFlagsForTarget(rawFlags, WASM_WASI_TARGET, secondaryGuest: true)
+    @Assert(guestFiltered.size, 1)
+    @Assert(guestFiltered[0], "--wasm-wide-arithmetic")
+
+    // 2. --wasm-threads is emitted on WASI P1, but suppressed on component targets (P2/P3).
+    let p1Task = CompileTask(
+        id: TaskId.Compile("p1", WASM_WASI_TARGET, false, false, Exe, ""),
+        targetPath: "target",
+        fullName: "p1",
+        filename: "p1",
+        outputType: Exe,
+        target: WASM_WASI_TARGET,
+        isCrossCompile: true,
+        wasmThreads: true
+    )
+    let p2Task = p1Task.copy(
+        id: TaskId.Compile("p2", WASM_WASIP2_TARGET, false, false, Exe, ""),
+        fullName: "p2",
+        filename: "p2",
+        target: WASM_WASIP2_TARGET
+    )
+    let p3Task = p1Task.copy(
+        id: TaskId.Compile("p3", WASM_WASIP3_TARGET, false, false, Exe, ""),
+        fullName: "p3",
+        filename: "p3",
+        target: WASM_WASIP3_TARGET
+    )
+    @Assert(appendCommandOptions(p1Task).contains("--wasm-threads"))
+    @Assert(!appendCommandOptions(p2Task).contains("--wasm-threads"))
+    @Assert(!appendCommandOptions(p3Task).contains("--wasm-threads"))
+
+    // 3. Static library on component target strips separated --wasm-wit pair too.
+    let staticComp = CompileTask(
+        id: TaskId.Compile("lib", WASM_WASIP2_TARGET, false, false, Static, ""),
+        targetPath: "target",
+        fullName: "lib",
+        filename: "lib",
+        outputType: Static,
+        target: WASM_WASIP2_TARGET,
+        isCrossCompile: true,
+        compilerFlags: ArrayList<String>(["--wasm-wit", "/tmp/a.wit", "--wasm-wide-arithmetic"])
+    )
+    let staticOpts = appendCommandOptions(staticComp)
+    @Assert(!staticOpts.contains("--wasm-wit"))
+    @Assert(!staticOpts.contains("/tmp/a.wit"))
+    @Assert(staticOpts.contains("--wasm-wide-arithmetic"))
 }

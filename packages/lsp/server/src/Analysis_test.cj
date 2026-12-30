@@ -61,6 +61,32 @@ func workerRecoversFromErrorInProcessAndRespond(): Unit {
     let secondCount = synchronized(repliesMtx) { replies.size }
     @Assert(secondCount, 2)
     @Assert(synchronized(repliesMtx) { replies[1][0] }, -32603)
+
+    // 3. Wave-3 #1: after a failed generation, a subsequent deferred request must receive
+    // -32603 "Analysis failed for current document generation" without invoking query().
+    let queryCalled = AtomicBool(false)
+    let failThird = AtomicBool(true)
+    worker.testBeforeProcess = { =>
+        if (failThird.swap(false)) {
+            let _ = triggerTestError(0)
+        }
+    }
+    worker.testQueryOverride = { _, _ =>
+        queryCalled.store(true)
+        JsonNull()
+    }
+    worker.submit(emptySnap, false, "")
+    // Wait until the failed generation finishes processing (sleep past 8ms coalesce window).
+    sleep(Duration.millisecond * 80)
+    worker.request(JsonInt(3), "textDocument/rename", JsonObject(), docs)
+    waited = 0
+    while (synchronized(repliesMtx) { replies.size < 3 } && waited < 500) {
+        sleep(Duration.millisecond * 10); waited++
+    }
+    @Assert(synchronized(repliesMtx) { replies.size }, 3)
+    @Assert(synchronized(repliesMtx) { replies[2][0] }, -32603)
+    @Assert(synchronized(repliesMtx) { replies[2][1].contains("Analysis failed") })
+    @Assert(!queryCalled.load())
     worker.join()
 }
 
@@ -234,11 +260,90 @@ func mixedTargetCompilationDatabaseSelectsConsistentTargetAndRejectsSameTargetAm
 }
 
 @Test
+func retargetedImportDirAndModuleDirSymlinksTriggerMacroReloadWarning(): Unit {
+    let root = Directory.createTemp(testTempRoot())
+    try {
+        let dirA = root.join("dirA")
+        let dirB = root.join("dirB")
+        let modA = dirA.join("mod")
+        let modB = dirB.join("mod")
+        Directory.create(modA, recursive: true)
+        Directory.create(modB, recursive: true)
+        File.writeTo(modA.join("lib-macro_m.so"), "mod-impl-A".toArray())
+        File.writeTo(modB.join("lib-macro_m.so"), "mod-impl-B".toArray())
+
+        // 1. Symlinked --import-path directory retargeted from dirA -> dirB.
+        let importLink = root.join("imports")
+        SymbolicLink.create(importLink, to: dirA)
+        let logicalMacro = importLink.join("mod").join("lib-macro_m.so").toString()
+        let handle = RuntimeHandle(logicalMacro)
+        handle.opened = true
+        handle.retain = true
+        ClearOpenedLibHandles()
+        SetOpenedLibHandles(handle)
+        try {
+            let libs = AnalysisLibraries()
+            let src = DocumentSnapshot(root.join("main.cj").toString(), 1, "package p\n")
+            let args = ["cjc", "--import-path=" + importLink.toString()]
+            let (_, w1) = AnalysisInputs("", "", libs).context([src], args, false)
+            @Assert(w1.isEmpty())
+
+            remove(importLink)
+            SymbolicLink.create(importLink, to: dirB)
+            let (_, w2) = AnalysisInputs("", "", libs).context([src], args, false)
+            @Assert(!w2.isEmpty())
+            @Assert(w2[0].contains("restart"))
+
+            // Restore import dir symlink -> warning clears.
+            remove(importLink)
+            SymbolicLink.create(importLink, to: dirA)
+            let (_, w3) = AnalysisInputs("", "", libs).context([src], args, false)
+            @Assert(w3.isEmpty())
+        } finally {
+            ClearOpenedLibHandles()
+        }
+
+        // 2. Symlinked nested module directory inside a regular --import-path dir.
+        let fixedImport = root.join("fixed_imports")
+        Directory.create(fixedImport, recursive: true)
+        let modLink = fixedImport.join("mod")
+        SymbolicLink.create(modLink, to: modA)
+        let nestedLogical = modLink.join("lib-macro_m.so").toString()
+        let handle2 = RuntimeHandle(nestedLogical)
+        handle2.opened = true
+        handle2.retain = true
+        ClearOpenedLibHandles()
+        SetOpenedLibHandles(handle2)
+        try {
+            let libs = AnalysisLibraries()
+            let src = DocumentSnapshot(root.join("main.cj").toString(), 1, "package p\n")
+            let args = ["cjc", "--import-path=" + fixedImport.toString()]
+            let (_, w1) = AnalysisInputs("", "", libs).context([src], args, false)
+            @Assert(w1.isEmpty())
+
+            remove(modLink)
+            SymbolicLink.create(modLink, to: modB)
+            let (_, w2) = AnalysisInputs("", "", libs).context([src], args, false)
+            @Assert(!w2.isEmpty())
+            @Assert(w2[0].contains("restart"))
+        } finally {
+            ClearOpenedLibHandles()
+        }
+    } finally {
+        remove(root, recursive: true)
+    }
+}
+
+@Test
 func staleIdentifierQualificationDetectsTokenAndReceiverChanges(): Unit {
     @Assert(qualifiedTokenAt("func f() { foo() }", ProtocolPosition(0, 12)), "foo")
     @Assert(qualifiedTokenAt("func f() { bar() }", ProtocolPosition(0, 12)), "bar")
     @Assert(qualifiedTokenAt("func f() { a.item }", ProtocolPosition(0, 14)), "a.item")
     @Assert(qualifiedTokenAt("func f() { b.item }", ProtocolPosition(0, 14)), "b.item")
+    @Assert(qualifiedTokenAt("func f() { foo().bar }", ProtocolPosition(0, 18)), "foo().bar")
+    @Assert(qualifiedTokenAt("func f() { baz().bar }", ProtocolPosition(0, 18)), "baz().bar")
+    @Assert(qualifiedTokenAt("func f() { a.foo(1).bar }", ProtocolPosition(0, 21)), "a.foo(1).bar")
+    @Assert(qualifiedTokenAt("func f() { a.baz(1).bar }", ProtocolPosition(0, 21)), "a.baz(1).bar")
     @Assert(qualifiedTokenAt("public func use(): Int64 { answer() }", ProtocolPosition(0, 29)), "answer")
     @Assert(qualifiedTokenAt("public func use(): Bool { answer() }", ProtocolPosition(0, 29)), "answer")
 }

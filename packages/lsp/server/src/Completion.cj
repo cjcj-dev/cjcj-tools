@@ -48,7 +48,25 @@ func qualifiedTokenAt(text: String, point: ProtocolPosition): String {
             sep = "::"; ws -= 2
         } else { break }
         while (ws > 0 && (bytes[ws - 1] == 32 || bytes[ws - 1] == 9)) { ws-- }
+        var callSuffix = ""
+        if (ws > 0 && bytes[ws - 1] == 41) {
+            let closeEnd = ws
+            var depth: Int64 = 1
+            ws--
+            while (ws > 0 && depth > 0) {
+                ws--
+                if (bytes[ws] == 41) { depth++ }
+                else if (bytes[ws] == 40) { depth-- }
+            }
+            if (depth != 0) {
+                parts.add(sep, at: 0)
+                break
+            }
+            callSuffix = text[ws..closeEnd]
+            while (ws > 0 && (bytes[ws - 1] == 32 || bytes[ws - 1] == 9)) { ws-- }
+        }
         if (ws == 0 || !isIdentByte(bytes[ws - 1])) {
+            if (!callSuffix.isEmpty()) { parts.add(callSuffix, at: 0) }
             parts.add(sep, at: 0)
             break
         }
@@ -56,7 +74,7 @@ func qualifiedTokenAt(text: String, point: ProtocolPosition): String {
         var qStart = ws
         while (qStart > 0 && isIdentByte(bytes[qStart - 1])) { qStart-- }
         parts.add(sep, at: 0)
-        parts.add(text[qStart..qEnd], at: 0)
+        parts.add(text[qStart..qEnd] + callSuffix, at: 0)
         cursor = qStart
     }
     let out = StringBuilder()

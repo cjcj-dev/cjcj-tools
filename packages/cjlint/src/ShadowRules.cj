@@ -76,8 +76,13 @@ class ShadowCheck {
         }
         if (let Some(body) <- (node as FuncBody)) {
             savedStatic[node] = staticContext
-            if (let Some(function) <- body.funcDecl) { staticContext = function.TestAttr(Attribute.STATIC) }
+            if (let Some(function) <- body.funcDecl) { staticContext = staticContext || function.TestAttr(Attribute.STATIC) }
             if (let Some(block) <- body.body) { functionBlocks.add(block) }
+        } else if (let Some(variable) <- (node as VarDecl)) {
+            if (variable.TestAttr(Attribute.STATIC)) {
+                savedStatic[node] = staticContext
+                staticContext = true
+            }
         }
         let isStatic = staticContext
         let typeBody = isTypeMemberContainer(node)

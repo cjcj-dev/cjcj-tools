@@ -153,15 +153,16 @@ class AnalysisInputs {
     }
 
     private func artifacts(directory: String, nested: Bool): (String, Array<String>) {
+        let logicalDir = Path(directory).normalize().toString()
         let canonicalDir = canonicalArtifactPath(directory)
-        let key = canonicalDir + "\u{0}" + nested.toString()
+        let key = logicalDir + "\u{0}" + canonicalDir + "\u{0}" + nested.toString()
         if (let Some(saved) <- directories.get(key)) { return saved }
         let inputs = ArrayList<String>()
         let warnings = ArrayList<String>()
         let seenWarnings = HashSet<String>()
         if (exists(canonicalDir) && FileInfo(canonicalDir).isDirectory()) {
             for (entry in Directory.readFrom(canonicalDir)) {
-                let entryPath = Path(canonicalDir).join(entry.name).toString()
+                let entryPath = Path(logicalDir).join(entry.name).toString()
                 if (!exists(entryPath)) { continue }
                 let path = canonicalArtifactPath(entryPath)
                 let info = if (entry.isSymbolicLink()) { FileInfo(path) } else { entry }
@@ -174,7 +175,7 @@ class AnalysisInputs {
                         }
                     }
                 } else if (nested && info.isDirectory()) {
-                    let (nestedInput, nestedWarnings) = artifacts(path, false)
+                    let (nestedInput, nestedWarnings) = artifacts(entryPath, false)
                     inputs.add(entry.name + "/\u{0}" + nestedInput)
                     for (warning in nestedWarnings where seenWarnings.add(warning)) { warnings.add(warning) }
                 }

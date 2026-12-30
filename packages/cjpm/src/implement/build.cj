@@ -883,21 +883,49 @@ func appendImportPaths(compileTask: CompileTask, buildConfig: BuildConfig): Arra
 let COMPILER_INPUT_OPTIONS: Array<String> = ["--wasm-wit=", "--wasm-adapter=", "--pgo-use="]
 
 func isWasmComponentOption(flag: String): Bool {
-    flag.startsWith("--wasm-wit=") || flag.startsWith("--wasm-world=") || flag.startsWith("--wasm-adapter=")
+    flag == "--wasm-wit" || flag == "--wasm-world" || flag == "--wasm-adapter" ||
+        flag.startsWith("--wasm-wit=") || flag.startsWith("--wasm-world=") || flag.startsWith("--wasm-adapter=")
 }
 
-func compilerFlagsForTarget(flags: Collection<String>, target: String): ArrayList<String> {
+private func isSeparatedValueOption(flag: String, names: Array<String>): Bool {
+    for (name in names) {
+        if (flag == name) { return true }
+    }
+    false
+}
+
+func compilerFlagsForTarget(flags: Collection<String>, target: String, secondaryGuest!: Bool = false): ArrayList<String> {
     let isWasm = isWasmTarget(target)
     let isComponent = isWasmComponentTarget(target)
     let isWasip3 = isWasmWasip3Target(target)
+    let items = flags.iterator() |> collectArray
     let filtered = ArrayList<String>()
-    for (flag in flags) {
-        if (flag == "--wasm-async" && !isWasip3) { continue }
+    var i: Int64 = 0
+    while (i < items.size) {
+        let flag = items[i]
+        if (flag == "--wasm-async" && !isWasip3) { i += 1; continue }
         if ((flag == "--wasm-jspi" || flag == "--wasm-stack-switching" ||
-            flag == "--wasm-wide-arithmetic" || flag == "--wasm-fp16") && !isWasm) { continue }
-        if (isWasmComponentOption(flag) && !isComponent) { continue }
-        if ((flag == "--pgo-gen" || flag.startsWith("--pgo-gen=")) && isWasm) { continue }
+            flag == "--wasm-wide-arithmetic" || flag == "--wasm-fp16") && !isWasm) { i += 1; continue }
+        if (isWasmComponentOption(flag) && !isComponent) {
+            i += if (isSeparatedValueOption(flag, ["--wasm-wit", "--wasm-world", "--wasm-adapter"]) && i + 1 < items.size) { 2 } else { 1 }
+            continue
+        }
+        if ((flag == "--pgo-gen" || flag.startsWith("--pgo-gen=")) && isWasm) {
+            i += if (flag == "--pgo-gen" && i + 1 < items.size && !items[i + 1].startsWith("-")) { 2 } else { 1 }
+            continue
+        }
+        if (secondaryGuest) {
+            if (flag == "--freestanding" || flag.startsWith("--runtime-abi=") ||
+                flag.startsWith("--target-features=") || flag.startsWith("--pgo-use=")) {
+                i += 1; continue
+            }
+            if (isSeparatedValueOption(flag, ["--runtime-abi", "--target-features", "--pgo-use"])) {
+                i += if (i + 1 < items.size) { 2 } else { 1 }
+                continue
+            }
+        }
         filtered.add(flag)
+        i += 1
     }
     filtered
 }
@@ -924,14 +952,21 @@ func appendCommandOptions(compileTask: CompileTask): ArrayList<String> {
     if (compileTask.isCrossCompile) {
         res.add("--target=${compileTask.target}")
     }
-    if (compileTask.wasmThreads && isWasmTarget(compileTask.target)) {
+    if (compileTask.wasmThreads && isWasmTarget(compileTask.target) && !isWasmComponentTarget(compileTask.target)) {
         res.add("--wasm-threads")
     }
-    for (flag in compilerFlagsForTarget(compileTask.compilerFlags, compileTask.target)) {
+    let effectiveFlags = compilerFlagsForTarget(compileTask.compilerFlags, compileTask.target)
+    var flagIdx: Int64 = 0
+    while (flagIdx < effectiveFlags.size) {
+        let flag = effectiveFlags[flagIdx]
         // Only an executable or dynamic library is wrapped in a component.
-        if (!isWasmComponentOption(flag) || compileTask.outputType == Exe || compileTask.outputType == Dynamic) {
-            res.add(flag)
+        if (isWasmComponentOption(flag) && compileTask.outputType != Exe && compileTask.outputType != Dynamic) {
+            flagIdx += if (isSeparatedValueOption(flag, ["--wasm-wit", "--wasm-world", "--wasm-adapter"]) &&
+                flagIdx + 1 < effectiveFlags.size) { 2 } else { 1 }
+            continue
         }
+        res.add(flag)
+        flagIdx += 1
     }
     if (compileTask.isDebug) {
         res.add("-g")
