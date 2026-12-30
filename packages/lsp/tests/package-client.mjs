@@ -189,9 +189,10 @@ if (enabled('freshness')) {
   fs.writeFileSync(file, source);
   fs.writeFileSync(other, 'package peer\nfunc run(): Unit {}\n');
   const db = path.join(root, 'compile_commands.json');
+  const nonCanonicalLib = path.join('..', 'lib');
   fs.writeFileSync(db, JSON.stringify([file, other].map(f => ({
     file: f, directory: path.dirname(f), arguments: ['cjc', '-p', path.dirname(f), '--output-type=staticlib',
-      ...(f === file ? ['--import-path', lib] : [])]
+      ...(f === file ? ['--import-path', nonCanonicalLib] : [])]
   }))));
   const log = await session('freshness', root, db, async (edit, query, send, take) => {
     assert.match(JSON.stringify(await edit(file, source, 1)), /newer/);

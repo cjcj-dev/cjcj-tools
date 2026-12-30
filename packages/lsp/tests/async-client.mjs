@@ -62,9 +62,14 @@ child.stdout.on('data', chunk => {
     bytes = bytes.subarray(end);
     if (msg.method === 'textDocument/publishDiagnostics') diagnostics.push(msg.params);
     else {
-      assert(!msg.error, JSON.stringify(msg));
-      replies.get(msg.id)(msg.result);
+      const entry = replies.get(msg.id);
       replies.delete(msg.id);
+      if (entry.raw) {
+        entry.resolve(msg);
+      } else {
+        assert(!msg.error, JSON.stringify(msg));
+        entry.resolve(msg.result);
+      }
     }
   }
 });
@@ -81,7 +86,10 @@ async function within(promise, ms) {
   } finally { clearTimeout(timer); }
 }
 function request(method, params = {}) {
-  return new Promise(resolve => { replies.set(++serial, resolve); send(method, params, serial); });
+  return new Promise(resolve => { replies.set(++serial, {resolve, raw: false}); send(method, params, serial); });
+}
+function requestRaw(method, params = {}) {
+  return new Promise(resolve => { replies.set(++serial, {resolve, raw: true}); send(method, params, serial); });
 }
 function change(type) {
   send('textDocument/didChange', {textDocument: {uri, version: ++version}, contentChanges: [{text: source(type, version)}]});
@@ -160,14 +168,24 @@ try {
       assert.deepEqual(diagnostics.map(d => d.version), [1, version]);
       await check('Bool', performance.now());
       // Shutdown must be acknowledged even with a running macro and a newer
-      // pending generation. Let the native call finish only after the reply.
+      // pending generation, and any deferred request must get -32800 RequestCancelled.
       fs.unlinkSync(marker);
       fs.writeFileSync(gate, '');
       change('Int64');
       await until(() => fs.existsSync(marker));
+      const deferredRename = requestRaw('textDocument/prepareRename', {
+        textDocument: {uri},
+        position: {line: 2, character: source('Int64', 1).split('\n')[2].indexOf('answer') + 2}
+      });
       change('Bool');
+      const shutdownReply = await within(request('shutdown'), 1000);
+      assert.equal(shutdownReply, null);
+      const cancelReply = await within(deferredRename, 1000);
+      assert.equal(cancelReply.error?.code, -32800, JSON.stringify(cancelReply));
     }
-    assert.equal(await within(request('shutdown'), 1000), null);
+    if (bench) {
+      assert.equal(await within(request('shutdown'), 1000), null);
+    }
     send('exit');
     child.stdin.end();
     fs.rmSync(gate, {force: true});

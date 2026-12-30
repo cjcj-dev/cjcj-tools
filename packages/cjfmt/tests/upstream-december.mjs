@@ -84,4 +84,22 @@ write('tree/early.cj', raw);
 fs.mkdirSync(file('tree/'+'d/'.repeat(129)), {recursive:true});
 run(1, '-d', 'tree');
 assert.equal(read('tree/early.cj'), raw);
-console.log('Upstream formatter checks passed', checks);
+
+// Large-file linear rendering check (regression from quadratic suffix copying).
+const largeLines = [];
+for (let i = 0; i < 1500; i++) {
+    largeLines.push(`func f${i}(a: Int64, b: Int64): Int64 {`);
+    largeLines.push(`    let x = a + b + ${i}`);
+    largeLines.push(`    return x`);
+    largeLines.push(`}`);
+}
+write('large.cj', largeLines.join('\n') + '\n');
+const t0 = performance.now();
+run(0, '-f', 'large.cj');
+const elapsedMs = performance.now() - t0;
+const formattedLarge = read('large.cj');
+assert(formattedLarge.includes('func f1499(a: Int64, b: Int64): Int64 {'));
+assert(elapsedMs < 10000, `Expected linear formatting on 6000-line file, took ${elapsedMs.toFixed(1)} ms`);
+run(0, '-f', 'large.cj');
+assert.equal(read('large.cj'), formattedLarge);
+console.log('Upstream formatter checks passed', checks, `large6000=${elapsedMs.toFixed(1)}ms`);

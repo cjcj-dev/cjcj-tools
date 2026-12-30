@@ -160,6 +160,26 @@ class Renderer {
         }
         return (total, 0)
     }
+    func hasInlineBreak(doc: Doc): Bool {
+        if (doc.kind == 10) { return hasInlineBreak(doc.children[1]) }
+        if (doc.kind == 4 || doc.kind == 5 || doc.kind == 7) { return true }
+        if (doc.kind == 0) { return doc.value.contains("\n") }
+        for (child in doc.children) {
+            if (hasInlineBreak(child)) { return true }
+        }
+        return false
+    }
+    func suffixTail(children: Array<Doc>, start: Int64, suffix: Array<Doc>): Array<Doc> {
+        let tail = ArrayList<Doc>()
+        var open = true
+        for (j in start..children.size) {
+            let sibling = children[j]
+            tail.add(sibling)
+            if (hasInlineBreak(sibling)) { open = false; break }
+        }
+        if (open) { tail.add(all: suffix) }
+        return tail.toArray()
+    }
     func renderFill(doc: Doc, indent: Int64, suffix: Array<Doc>): Unit {
         let collector = FillCollector(width, indent)
         collector.collect(doc, indent, 0)
@@ -229,10 +249,12 @@ class Renderer {
             case 0 => append(doc.value)
             case 1 =>
                 for (i in 0..doc.children.size) {
-                    let tail = ArrayList<Doc>()
-                    for (j in i + 1..doc.children.size) { tail.add(doc.children[j]) }
-                    tail.add(all: suffix)
-                    render(doc.children[i], indent, flat, suffix: tail.toArray())
+                    let child = doc.children[i]
+                    if (child.kind == 0 || child.kind == 4 || child.kind == 5) {
+                        render(child, indent, flat)
+                    } else {
+                        render(child, indent, flat, suffix: suffixTail(doc.children, i + 1, suffix))
+                    }
                 }
             case 2 => render(doc.children[0], indent + doc.amount, flat, suffix: suffix)
             case 3 =>
@@ -264,10 +286,15 @@ class Renderer {
                     current + flatSize(concat(rest), width) + inlineWidth(suffix) > width)
                 for (i in 1..doc.children.size) {
                     if (expand) { breakLine(indent + doc.amount) }
-                    let tail = ArrayList<Doc>()
-                    if (!expand) { for (j in i + 1..doc.children.size) { tail.add(doc.children[j]) } }
-                    tail.add(all: suffix)
-                    render(doc.children[i], indent + if (expand) { doc.amount } else { 0 }, flat, suffix: tail.toArray())
+                    let child = doc.children[i]
+                    let tail = if (child.kind == 0 || child.kind == 4 || child.kind == 5) {
+                        Array<Doc>()
+                    } else if (expand) {
+                        suffix
+                    } else {
+                        suffixTail(doc.children, i + 1, suffix)
+                    }
+                    render(child, indent + if (expand) { doc.amount } else { 0 }, flat, suffix: tail)
                 }
             case 9 => render(doc.children[0], lineIndent, flat, suffix: suffix)
             case _ => ()

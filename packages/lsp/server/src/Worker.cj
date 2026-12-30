@@ -182,21 +182,29 @@ class AnalysisWorker {
             try {
                 let result = current.query(method, params, None)
                 synchronized(mutex) {
-                    if (stopping) { return }
+                    if (stopping) { error(id, -32800, "Request cancelled"); return }
                     if (ticket != generation) { error(id, -32801, "Document changed") }
                     else { response(id, result) }
                 }
-            } catch (e: Exception) { error(id, -32602, e.message) }
+            } catch (e: Exception) {
+                let cancelled = synchronized(mutex) { stopping }
+                if (cancelled) { error(id, -32800, "Request cancelled"); return }
+                error(id, -32602, e.message)
+            }
         }
     }
 
     func stop(): Unit {
-        synchronized(mutex) {
+        let cancelled = synchronized(mutex) {
             stopping = true
             pending = None
+            let ids = ArrayList<JsonValue>()
+            for ((_, id, _, _) in deferred) { ids.add(id) }
             deferred.clear()
             ready.notify()
+            ids
         }
+        for (id in cancelled) { error(id, -32800, "Request cancelled") }
     }
 
     func join(): Unit {

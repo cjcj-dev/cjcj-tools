@@ -192,3 +192,73 @@ func wasmPluginUsesHostMacroAndGuestArchive(): Unit {
     @Assert(!tasks[3].requireTasks.contains(tasks[1].id))
     @Assert(tasks[3].requireTasks.contains(tasks[2].id))
 }
+
+@Test
+func nativePluginDoesNotOverrideGuestTarget(): Unit {
+    let shared = pipelinePackage("shared", Dynamic)
+    shared.pluginTarget = Some("native")
+    let guest = pipelinePackage("guest", Exe)
+    guest.pluginTarget = Some("wasm")
+    guest.requires.add("shared")
+    let config = BuildConfig()
+    config.globalConfig.originDir = "target"
+    config.globalConfig.nativeDir = "target/release"
+    config.globalConfig.targetDir = "target/release"
+    let module = ModuleResolve(resolves: ArrayList([shared, guest]))
+    config.packageList = PackageList(module.resolves)
+    let (tasks, _) = createCompileTasksFromResolves(module, config)
+    let seen = HashSet<TaskId>()
+    for (task in tasks) {
+        @Assert(seen.add(task.id))
+    }
+    let sharedHost = tasks.iterator().filter { t => t.fullName == "shared" && t.target == targetConfigName } |> collectArray
+    let sharedGuest = tasks.iterator().filter { t => t.fullName == "shared" && t.target == WASM_WASI_TARGET } |> collectArray
+    let guestTasks = tasks.iterator().filter { t => t.fullName == "guest" } |> collectArray
+    @Assert(sharedHost.size >= 1)
+    @Assert(sharedHost.iterator().all { t => !t.isCrossCompile })
+    @Assert(sharedGuest.size, 1)
+    @Assert(sharedGuest[0].isCrossCompile)
+    @Assert(sharedGuest[0].targetPath != config.globalConfig.originDir)
+    @Assert(guestTasks.size, 1)
+    @Assert(guestTasks[0].target, WASM_WASI_TARGET)
+    @Assert(guestTasks[0].requireTasks.contains(sharedGuest[0].id))
+    for (hostTask in sharedHost) {
+        @Assert(!guestTasks[0].requireTasks.contains(hostTask.id))
+    }
+}
+
+@Test
+func nativePluginWithNativeAndTargetPlatformEmitsNoDuplicateTaskId(): Unit {
+    let plugin = pipelinePackage("native_plugin", Dynamic)
+    plugin.pluginTarget = Some("native")
+    plugin.nativePlatform = true
+    plugin.targetPlatform = true
+    let config = BuildConfig()
+    config.isCrossCompile = true
+    config.isCompilePipelineParallel = false
+    config.globalConfig.originDir = "target"
+    config.globalConfig.nativeDir = "target/release"
+    config.globalConfig.targetDir = "target/aarch64-linux-ohos/release"
+    config.packageList = PackageList([plugin])
+    let products = HashMap<String, HashMap<String, TaskId>>()
+    let tasks = createPackageCompileTasks(plugin, config, products)
+    let seen = HashSet<TaskId>()
+    for (task in tasks) {
+        @Assert(seen.add(task.id))
+    }
+    @Assert(tasks.size, 1)
+    @Assert(tasks[0].target, targetConfigName)
+    @Assert(!tasks[0].isCrossCompile)
+
+    // Also verify with pipeline parallelism enabled: Compile + Link, still zero duplicate TaskIds.
+    config.isCompilePipelineParallel = true
+    let splitProducts = HashMap<String, HashMap<String, TaskId>>()
+    let splitTasks = createPackageCompileTasks(plugin, config, splitProducts)
+    let splitSeen = HashSet<TaskId>()
+    for (task in splitTasks) {
+        @Assert(splitSeen.add(task.id))
+        @Assert(task.target, targetConfigName)
+        @Assert(!task.isCrossCompile)
+    }
+    @Assert(splitTasks.size, 2)
+}

@@ -1358,7 +1358,7 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
     // Specific to the `--target` platform
     // `isNativeForCross == true` - package needs to be compiled with `host` target to be used by or is a `macro package` 
     func createForTarget(isNativeForCross!: Bool = false, guestTarget!: ?String = None): ArrayList<CompileTask> {
-        let host = isNativeForCross || r.pluginTarget == Some("native")
+        let host = guestTarget.isNone() && (isNativeForCross || r.pluginTarget == Some("native"))
         let isCrossCompile = !host && (buildConfig.isCrossCompile || guestTarget.isSome())
         let target = if (isCrossCompile) { guestTarget ?? crossCompileTarget } else { targetConfigName }
         let targetDir = if (host) {
@@ -1432,7 +1432,8 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
 
             let taskId = TaskId.Compile(fullName, target, isDebug, mockSupported, outputType, sourceSetDir)
 
-            let pluginOutput = r.isPluginRoot() && product && !requiredForTests
+            let pluginOutput = r.isPluginRoot() && product && !requiredForTests &&
+                !(r.pluginTarget == Some("native") && guestTarget.isSome())
             let filename = if (pluginOutput) {
                 fullName
             } else if (outputType == Exe && buildConfig.packageList.exe.size <= 1 && !COMMON_INFO.inWorkspace) {
@@ -1581,7 +1582,7 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
     if (r.targetPlatform) {
         if (!isMacro && r.pluginTarget == Some("wasm")) {
             result.add(all: createForTarget(guestTarget: pluginGuestTarget(r)))
-        } else {
+        } else if (!(r.nativePlatform && r.pluginTarget == Some("native"))) {
             result.add(all: createForTarget())
         }
     }

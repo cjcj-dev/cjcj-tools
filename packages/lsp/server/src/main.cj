@@ -485,6 +485,10 @@ class SemanticSnapshot {
         return object([("range", rangeJson(ProtocolPosition(0, 0), ProtocolPosition(0, 0))), ("severity", JsonInt(1)),
             ("source", JsonString("cangjie")), ("message", JsonString(message))])
     }
+    func projectWarning(message: String): JsonValue {
+        return object([("range", rangeJson(ProtocolPosition(0, 0), ProtocolPosition(0, 0))), ("severity", JsonInt(2)),
+            ("source", JsonString("cangjie")), ("message", JsonString(message))])
+    }
     func projectLocations(key: String, declarationsOnly!: Bool = false, includeDeclaration!: Bool = false): Array<SemanticLocation> {
         let result = ArrayList<SemanticLocation>(); let seen = HashSet<String>()
         for (unit in packages.values()) {
@@ -590,7 +594,8 @@ class SemanticSnapshot {
                 }) }
                 let arguments = currentGraph.map { graph => graph.commands[key].semanticArguments() } ?? Array<String>()
                 let leaf = currentGraph.isNone() && inWorkspace(paths[0]) && !workspaceHasChild(key, opened)
-                let context = inputs.context(peers, arguments, leaf)
+                let (context, macroWarnings) = inputs.context(peers, arguments, leaf)
+                for (warning in macroWarnings) { getStdErr().writeln("LSP_MACRO_RETAINED " + warning) }
                 let hashes = peers.map { peer => peer.text.hashCode() }
                 if (cancelled()) { return }
                 let unit = analyzePackage(key, peers, arguments, leaf, context, hashes, previous.packages.get(key), cancelled)
@@ -615,7 +620,7 @@ class SemanticSnapshot {
                     if (let Some(good) <- fallback) {
                         recovery[peer.uri] = SemanticDocument(good.sources[i], good.document)
                     }
-                    if (sources.contains(peer.uri)) { publishAnalysis(view) }
+                    if (sources.contains(peer.uri)) { publishAnalysis(view, extraWarnings: macroWarnings) }
                 }
             } catch (exception: Exception) {
                 if (currentGraph.isSome()) { failedPackages.add(paths[0]) }
@@ -651,7 +656,7 @@ class SemanticSnapshot {
         unit
     }
 
-    private func publishAnalysis(semantic: SemanticDocument): Unit {
+    private func publishAnalysis(semantic: SemanticDocument, extraWarnings!: Array<String> = []): Unit {
         let snapshot = semantic.snapshot
         let items = ArrayList<JsonValue>()
         var hasError = false
@@ -709,6 +714,9 @@ class SemanticSnapshot {
                 ("severity", JsonInt(1)), ("source", JsonString("cangjie")),
                 ("message", JsonString(tr("Frontend analysis failed; see compiler diagnostics for this snapshot",
                     "前端分析失败；请查看此快照的编译器诊断信息"))) ]))
+        }
+        for (warning in extraWarnings) {
+            items.add(projectWarning(warning))
         }
         publish(snapshot.uri, snapshot.version, items.toArray())
     }
