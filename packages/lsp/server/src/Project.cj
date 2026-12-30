@@ -42,30 +42,44 @@ class ProjectCommand {
     let directory: String
     let arguments: Array<String>
     let moduleName: String
+    let target: String
+    let isMacro: Bool
     let files = HashSet<String>()
     var hasSubpackages = false
     private var validated: Option<Array<String>> = None
     init(directory: String, arguments: Array<String>) {
         this.directory = directory; this.arguments = arguments
-        this.moduleName = readModuleName(arguments)
+        let (mod, tgt, mac) = readCommandMetadata(arguments)
+        this.moduleName = mod
+        this.target = tgt
+        this.isMacro = mac
     }
     func absolute(value: String): String {
         return if (Path(value).isAbsolute()) { value } else { Path(directory).join(value).toString() }
     }
-    private static func readModuleName(arguments: Array<String>): String {
+    private static func readCommandMetadata(arguments: Array<String>): (String, String, Bool) {
         let parsed = ArgList()
+        var mod = ""
+        var tgt = ""
+        var mac = false
         if (!CreateOptionTable().ParseArgs(removeLangOptions(arguments)[0], parsed)) {
             for (i in 0..arguments.size) {
                 if (arguments[i] == "--") { break }
-                if (arguments[i] == "--module-name" && i + 1 < arguments.size) { return arguments[i + 1] }
-                if (arguments[i].startsWith("--module-name=")) { return arguments[i][14..] }
+                if (arguments[i] == "--module-name" && i + 1 < arguments.size) { mod = arguments[i + 1] }
+                else if (arguments[i].startsWith("--module-name=")) { mod = arguments[i][14..] }
+                else if (arguments[i] == "--target" && i + 1 < arguments.size) { tgt = arguments[i + 1] }
+                else if (arguments[i].startsWith("--target=")) { tgt = arguments[i][9..] }
+                else if (arguments[i] == "--compile-macro") { mac = true }
             }
+            if (!mod.isEmpty() || !tgt.isEmpty() || mac) { return (mod, tgt, mac) }
             throw IllegalArgumentException("Invalid project module arguments")
         }
-        for (option in parsed.optionArgs where option.info.GetID() == ID.MODULE_NAME) {
-            return option.value
+        for (option in parsed.optionArgs) {
+            if (option.info.GetID() == ID.MODULE_NAME) { mod = option.value }
+            else if (option.info.GetID() == ID.TARGET) { tgt = option.value }
+            else if (option.info.GetID() == ID.COMPILE_MACRO) { mac = true }
         }
-        return ""
+        return (mod, tgt, mac)
     }
     func semanticArguments(): Array<String> {
         // ProjectGraph validates once after finalizing files and subpackages.
@@ -151,6 +165,8 @@ class ProjectGraph {
         if (!Path(database).isAbsolute()) { throw IllegalArgumentException("compilationDatabase must be an absolute path") }
         let rows = JsonValue.fromStr(contents).asArray().getItems()
         if (rows.isEmpty()) { throw IllegalArgumentException("Empty compilation database") }
+        let allCommands = HashMap<String, ProjectCommand>()
+        let fileCandidates = HashMap<String, HashMap<String, (String, ProjectCommand)>>()
         for (row in rows) {
             let rawDirectory = string(row, "directory")
             let directory = documentPath(rawDirectory)
@@ -168,10 +184,50 @@ class ProjectGraph {
                 throw IllegalArgumentException("Missing compilation database source: " + file)
             }
             let key = directory + "\u{0}" + field(row, "arguments").toString()
-            if (!commands.contains(key)) { commands[key] = ProjectCommand(directory, arguments.toArray()) }
-            let command = commands[key]
-            if (files.contains(file)) { throw IllegalArgumentException("Ambiguous compilation database entry: " + file) }
-            command.files.add(file); files[file] = command
+            if (!allCommands.contains(key)) { allCommands[key] = ProjectCommand(directory, arguments.toArray()) }
+            let command = allCommands[key]
+            if (!fileCandidates.contains(file)) { fileCandidates[file] = HashMap<String, (String, ProjectCommand)>() }
+            let byTarget = fileCandidates[file]
+            if (byTarget.contains(command.target)) {
+                throw IllegalArgumentException("Ambiguous compilation database entry: " + file)
+            }
+            byTarget[command.target] = (key, command)
+        }
+        // Mixed-target workspaces (e.g. native app + Wasm plugin or cross-target + host macro)
+        // emit distinct rows per target for shared dependencies. Select a consistent target per file.
+        let targetCounts = HashMap<String, Int64>()
+        for ((_, byTarget) in fileCandidates where byTarget.size == 1) {
+            for ((target, (_, command)) in byTarget where !command.isMacro) {
+                targetCounts[target] = (targetCounts.get(target) ?? 0) + 1
+            }
+        }
+        var primaryTarget = ""
+        var bestCount: Int64 = -1
+        let countedTargets = targetCounts.keys().toArray()
+        sort(countedTargets)
+        for (target in countedTargets) {
+            let count = targetCounts[target]
+            if (count > bestCount || (count == bestCount && target.isEmpty())) {
+                bestCount = count
+                primaryTarget = target
+            }
+        }
+        for ((file, byTarget) in fileCandidates) {
+            let chosen = if (byTarget.size == 1) {
+                byTarget.values().iterator().next().getOrThrow()
+            } else if (let Some(entry) <- byTarget.get(primaryTarget)) {
+                entry
+            } else if (let Some(entry) <- byTarget.get("")) {
+                entry
+            } else {
+                let targets = byTarget.keys().toArray()
+                sort(targets)
+                byTarget[targets[0]]
+            }
+            let (key, command) = chosen
+            if (!commands.contains(key)) { commands[key] = command }
+            command.files.add(file)
+            files[file] = command
         }
         // The selected source rows, including editor-only rows, determine which
         // packages still have immediate source subpackages after a file event.

@@ -31,9 +31,15 @@ class LockSequence {
     let engine: RuleEngine
     let node: SynchronizedExpr
     let function: String
-    let locks = ArrayList<String>()
+    let edges = ArrayList<(String, String)>()
+    let edgeSet = HashSet<String>()
     init(engine: RuleEngine, node: SynchronizedExpr, function: String) {
         this.engine = engine; this.node = node; this.function = function
+    }
+    func recordEdge(held: String, acquired: String): Unit {
+        if (held == acquired) { return }
+        let key = held + "\u{0}" + acquired
+        if (edgeSet.add(key)) { edges.add((held, acquired)) }
     }
 }
 
@@ -45,21 +51,45 @@ class LockOrderCheck {
                 existing.node.begin == node.begin && existing.node.end == node.end) { return }
         }
         let sequence = LockSequence(engine, node, function)
+        let held = ArrayList<Option<String>>()
         Walker(node, visitPre: { nested: Node =>
+            if (let Some(expression) <- (nested as LambdaExpr)) {
+                lambda(engine, expression)
+                return VisitAction.SKIP_CHILDREN
+            }
+            if (let Some(body) <- (nested as FuncBody)) {
+                functionBody(engine, body)
+                return VisitAction.SKIP_CHILDREN
+            }
             if (let Some(syncExpr) <- (nested as SynchronizedExpr)) {
-                if (let Some(mutex) <- syncExpr.mutex) {
-                    if (let Some(identity) <- lockOrderIdentity(mutex)) { sequence.locks.add(identity) }
+                let identity = if (let Some(mutex) <- syncExpr.mutex) { lockOrderIdentity(mutex) } else { None<String> }
+                if (let Some(acquired) <- identity) {
+                    for (entry in held) {
+                        if (let Some(outer) <- entry) { sequence.recordEdge(outer, acquired) }
+                    }
                 }
+                held.add(identity)
             }
             return VisitAction.WALK_CHILDREN
+        }, visitPost: { nested: Node =>
+            if (nested is SynchronizedExpr && !held.isEmpty()) {
+                held.remove(at: held.size - 1)
+            }
+            return VisitAction.KEEP_DECISION
         }).Walk()
-        if (sequence.locks.size > 1) { sequences.add(sequence) }
+        if (!sequence.edges.isEmpty()) { sequences.add(sequence) }
     }
     func lambda(engine: RuleEngine, expression: LambdaExpr): Unit {
         if (let Some(body) <- expression.funcBody) {
             if (let Some(block) <- body.body) {
                 let name = "lambda_" + expression.objectId.toString()
                 Walker(block, visitPre: { node: Node =>
+                    if (let Some(nested) <- (node as LambdaExpr)) {
+                        lambda(engine, nested); return VisitAction.SKIP_CHILDREN
+                    }
+                    if (let Some(nestedBody) <- (node as FuncBody)) {
+                        functionBody(engine, nestedBody); return VisitAction.SKIP_CHILDREN
+                    }
                     if (let Some(syncExpr) <- (node as SynchronizedExpr)) {
                         synchronizedBlock(engine, syncExpr, name); return VisitAction.SKIP_CHILDREN
                     }
@@ -100,10 +130,11 @@ class LockOrderCheck {
             for (j in i + 1..sequences.size) {
                 let second = sequences[j]
                 if (first.function == second.function) { continue }
-                let left = ArrayList<String>(); let right = ArrayList<String>()
-                for (a in first.locks) { for (b in second.locks) { if (a == b) { left.add(a) } } }
-                for (b in second.locks) { for (a in first.locks) { if (a == b) { right.add(b) } } }
-                if (left.size < 2 || left == right) { continue }
+                var inverted = false
+                for ((a, b) in first.edges) {
+                    if (second.edgeSet.contains(b + "\u{0}" + a)) { inverted = true; break }
+                }
+                if (!inverted) { continue }
                 let later = if (first.node.begin.line > second.node.begin.line) { first } else { second }
                 let earlier = if (first.node.begin.line > second.node.begin.line) { second } else { first }
                 let key = "${later.engine.path}:${later.node.begin.line}:${later.node.begin.column}:${earlier.engine.path}:${earlier.node.begin.line}"

@@ -29,7 +29,11 @@ class AnalysisWorker {
     private var selectedDatabase = ""
     private var selected: Array<String> = []
     private let deferred = ArrayList<(Int64, JsonValue, String, JsonValue)>()
+    private var activeRequest: Option<JsonValue> = None
     private var task: Option<Future<Unit>> = None
+    var replyError: (JsonValue, Int64, String) -> Unit = { id, code, msg => error(id, code, msg) }
+    var testBeforeProcess: Option<() -> Unit> = None
+    var testQueryOverride: Option<(String, JsonValue) -> JsonValue> = None
 
     init() {
         synchronized(mutex) { ready = mutex.condition() }
@@ -107,6 +111,35 @@ class AnalysisWorker {
         synchronized(mutex) { return stopping || ticket != generation }
     }
 
+    private func failStrandedDeferred(message: String): Unit {
+        let (isStopping, stranded) = synchronized(mutex) {
+            let ids = ArrayList<JsonValue>()
+            if (let Some(active) <- activeRequest) {
+                ids.add(active)
+                activeRequest = None
+            }
+            if (stopping || pending.isNone()) {
+                for ((_, id, _, _) in deferred) { ids.add(id) }
+                deferred.clear()
+            } else {
+                var i: Int64 = 0
+                while (i < deferred.size) {
+                    let (version, id, _, _) = deferred[i]
+                    if (version != generation) {
+                        ids.add(id)
+                        deferred.remove(at: i)
+                    } else {
+                        i++
+                    }
+                }
+            }
+            (stopping, ids)
+        }
+        let code: Int64 = if (isStopping) { -32800 } else { -32603 }
+        let reason = if (isStopping) { "Request cancelled" } else { message }
+        for (id in stranded) { replyError(id, code, reason) }
+    }
+
     private func run(): Unit {
         try {
             while (true) {
@@ -118,12 +151,42 @@ class AnalysisWorker {
                 // Give a batch of keystrokes one fixed window. New edits
                 // replace the slot without restarting the timer.
                 if (coalesce) { sleep(Duration.millisecond * 8) }
-                process()
+                try {
+                    process()
+                } catch (e: Exception) {
+                    getStdErr().writeln("LSP_WORKER_ERROR " + e.message)
+                    failStrandedDeferred(e.message)
+                } catch (e: Error) {
+                    getStdErr().writeln("LSP_WORKER_ERROR " + e.message)
+                    failStrandedDeferred(e.message)
+                }
             }
-        } finally { current.retire(empty) }
+        } finally {
+            let old = synchronized(readers) {
+                let previous = current
+                current = empty
+                previous
+            }
+            old.retire(empty)
+            let (isStopping, stranded) = synchronized(mutex) {
+                task = None
+                let ids = ArrayList<JsonValue>()
+                if (let Some(active) <- activeRequest) {
+                    ids.add(active)
+                    activeRequest = None
+                }
+                for ((_, id, _, _) in deferred) { ids.add(id) }
+                deferred.clear()
+                (stopping, ids)
+            }
+            let code: Int64 = if (isStopping) { -32800 } else { -32603 }
+            let reason = if (isStopping) { "Request cancelled" } else { "Analysis worker terminated unexpectedly" }
+            for (id in stranded) { replyError(id, code, reason) }
+        }
     }
 
     private func process(): Unit {
+        if (let Some(hook) <- testBeforeProcess) { hook() }
         let (ticket, job, invalidate, closed) = synchronized(mutex) {
             if (stopping) { return }
             let next = pending
@@ -133,7 +196,15 @@ class AnalysisWorker {
         if (let Some(next) <- job) {
             let old = current
             if (invalidate) { ClearMacroExpansionCache() }
-            next.analyze(old, closed, libraries, { => cancelled(ticket) })
+            try {
+                next.analyze(old, closed, libraries, { => cancelled(ticket) })
+            } catch (e: Exception) {
+                next.retire(old)
+                throw e
+            } catch (e: Error) {
+                next.retire(old)
+                throw e
+            }
             let committed = synchronized(readers) { commit(ticket, next) }
             if (!committed) { next.retire(old); return }
             if (next.opened.isEmpty()) { ClearMacroExpansionCache() }
@@ -176,20 +247,54 @@ class AnalysisWorker {
         while (true) {
             let (version, id, method, params) = synchronized(mutex) {
                 if (stopping || pending.isSome() || deferred.isEmpty()) { return }
-                deferred.remove(at: 0)
+                let next = deferred.remove(at: 0)
+                if (next[0] == ticket) { activeRequest = Some(next[1]) }
+                next
             }
-            if (version != ticket) { error(id, -32801, "Document changed"); continue }
+            if (version != ticket) { replyError(id, -32801, "Document changed"); continue }
             try {
-                let result = current.query(method, params, None)
-                synchronized(mutex) {
-                    if (stopping) { error(id, -32800, "Request cancelled"); return }
-                    if (ticket != generation) { error(id, -32801, "Document changed") }
-                    else { response(id, result) }
+                let result = if (let Some(hook) <- testQueryOverride) {
+                    hook(method, params)
+                } else {
+                    current.query(method, params, None, cancelled: { => cancelled(ticket) })
+                }
+                let (replyId, isStopping, changed) = synchronized(mutex) {
+                    let pendingId = activeRequest
+                    activeRequest = None
+                    (pendingId, stopping, ticket != generation)
+                }
+                if (let Some(targetId) <- replyId) {
+                    if (isStopping) { replyError(targetId, -32800, "Request cancelled"); return }
+                    if (changed) { replyError(targetId, -32801, "Document changed") }
+                    else { response(targetId, result) }
+                } else {
+                    return
                 }
             } catch (e: Exception) {
-                let cancelled = synchronized(mutex) { stopping }
-                if (cancelled) { error(id, -32800, "Request cancelled"); return }
-                error(id, -32602, e.message)
+                let (replyId, isStopping, changed) = synchronized(mutex) {
+                    let pendingId = activeRequest
+                    activeRequest = None
+                    (pendingId, stopping, ticket != generation)
+                }
+                if (let Some(targetId) <- replyId) {
+                    if (isStopping) { replyError(targetId, -32800, "Request cancelled"); return }
+                    if (changed) { replyError(targetId, -32801, "Document changed") }
+                    else { replyError(targetId, -32602, e.message) }
+                } else {
+                    return
+                }
+            } catch (e: Error) {
+                let (replyId, isStopping) = synchronized(mutex) {
+                    let pendingId = activeRequest
+                    activeRequest = None
+                    (pendingId, stopping)
+                }
+                if (let Some(targetId) <- replyId) {
+                    if (isStopping) { replyError(targetId, -32800, "Request cancelled"); return }
+                    replyError(targetId, -32603, e.message)
+                } else {
+                    return
+                }
             }
         }
     }
@@ -199,16 +304,21 @@ class AnalysisWorker {
             stopping = true
             pending = None
             let ids = ArrayList<JsonValue>()
+            if (let Some(active) <- activeRequest) {
+                ids.add(active)
+                activeRequest = None
+            }
             for ((_, id, _, _) in deferred) { ids.add(id) }
             deferred.clear()
             ready.notify()
             ids
         }
-        for (id in cancelled) { error(id, -32800, "Request cancelled") }
+        for (id in cancelled) { replyError(id, -32800, "Request cancelled") }
     }
 
     func join(): Unit {
         stop()
-        if (let Some(worker) <- task) { worker.get() }
+        let worker = synchronized(mutex) { task }
+        if (let Some(handle) <- worker) { handle.get() }
     }
 }

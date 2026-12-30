@@ -50,34 +50,71 @@ func retainedReloadWarning(path: String): String {
 // The analysis worker is the sole user of the frontend and its library handles.
 class AnalysisLibraries {
     private let macros = HashMap<String, String>()
+    private let logicalMacros = HashMap<String, (String, String)>()
     private let retainedLoaded = HashMap<String, String>()
+    private let retainedLogical = HashMap<String, (String, String)>()
 
     func refreshMacro(path: String, fingerprint: String): Option<String> {
+        let logical = Path(path).normalize().toString()
         let canonical = canonicalArtifactPath(path)
+        let display = if (logical != canonical) { logical } else { canonical }
+        if (let Some((loadedCanonical, loadedFp)) <- retainedLogical.get(logical)) {
+            logicalMacros[logical] = (canonical, fingerprint)
+            macros[canonical] = fingerprint
+            if (loadedFp == fingerprint && loadedCanonical == canonical) {
+                retainedLogical.remove(logical)
+                retainedLoaded.remove(loadedCanonical)
+                return None
+            }
+            return Some(retainedReloadWarning(display))
+        }
         if (let Some(loaded) <- retainedLoaded.get(canonical)) {
+            logicalMacros[logical] = (canonical, fingerprint)
             macros[canonical] = fingerprint
             if (loaded == fingerprint) {
                 retainedLoaded.remove(canonical)
+                retainedLogical.remove(logical)
                 return None
             }
-            return Some(retainedReloadWarning(canonical))
+            return Some(retainedReloadWarning(display))
         }
         var warning: Option<String> = None
-        if (let Some(old) <- macros.get(canonical) && old != fingerprint) {
+        var changed = false
+        var prevCanonical = canonical
+        var prevFingerprint = fingerprint
+        if (let Some((oldCanonical, oldFp)) <- logicalMacros.get(logical)) {
+            if (oldCanonical != canonical || oldFp != fingerprint) {
+                changed = true
+                prevCanonical = oldCanonical
+                prevFingerprint = oldFp
+            }
+        } else if (let Some(oldFp) <- macros.get(canonical) && oldFp != fingerprint) {
+            changed = true
+            prevCanonical = canonical
+            prevFingerprint = oldFp
+        }
+        if (changed) {
             // OpenMacroLibrary otherwise returns the previous implementation by path.
-            for (handle in GetOpenedLibHandles() where handle.opened && canonicalArtifactPath(handle.path) == canonical) {
+            for (handle in GetOpenedLibHandles() where handle.opened) {
+                let handleLogical = Path(handle.path).normalize().toString()
+                let handleCanonical = canonicalArtifactPath(handle.path)
+                if (handleLogical != logical && handleCanonical != canonical && handleCanonical != prevCanonical) {
+                    continue
+                }
                 if (handle.retain) {
                     // Libraries mapped into an isolated link namespace stay mapped
                     // until process exit. Keep editing alive and warn instead of wedging.
-                    retainedLoaded[canonical] = old
-                    warning = Some(retainedReloadWarning(canonical))
+                    retainedLogical[logical] = (prevCanonical, prevFingerprint)
+                    retainedLoaded[prevCanonical] = prevFingerprint
+                    warning = Some(retainedReloadWarning(display))
                     continue
                 }
                 if (CloseSymbolTable(handle) != 0 || handle.opened) {
-                    throw IllegalStateException("Cannot reload macro library " + canonical)
+                    throw IllegalStateException("Cannot reload macro library " + display)
                 }
             }
         }
+        logicalMacros[logical] = (canonical, fingerprint)
         macros[canonical] = fingerprint
         return warning
     }
@@ -130,15 +167,15 @@ class AnalysisInputs {
                 let info = if (entry.isSymbolicLink()) { FileInfo(path) } else { entry }
                 if (info.isRegular() && (entry.name.endsWith(".cjo") || entry.name.startsWith("lib-macro_"))) {
                     let fingerprint = stamp(path)
-                    inputs.add(fingerprint)
+                    inputs.add(entry.name + "\u{0}" + fingerprint)
                     if (entry.name.startsWith("lib-macro_")) {
-                        if (let Some(warning) <- libraries.refreshMacro(path, fingerprint)) {
+                        if (let Some(warning) <- libraries.refreshMacro(entryPath, fingerprint)) {
                             if (seenWarnings.add(warning)) { warnings.add(warning) }
                         }
                     }
                 } else if (nested && info.isDirectory()) {
                     let (nestedInput, nestedWarnings) = artifacts(path, false)
-                    inputs.add(nestedInput)
+                    inputs.add(entry.name + "/\u{0}" + nestedInput)
                     for (warning in nestedWarnings where seenWarnings.add(warning)) { warnings.add(warning) }
                 }
             }

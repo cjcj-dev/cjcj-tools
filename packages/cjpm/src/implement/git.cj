@@ -9,7 +9,6 @@ package cjpm.implement
 import std.collection.*
 import std.env.getVariable
 import std.fs.*
-import std.regex.*
 import cjpm.util.tr
 import cjpm.config.*
 
@@ -53,9 +52,14 @@ public class GitCli {
         return env
     }
 
-    func getRemoteRef(url: String, ref: String): ?String {
+    func getRemoteRef(url: String, ref: String, peel!: Bool = false): ?String {
         useDefaultSSH = getVariable("GIT_SSH_COMMAND").isNone()
-        let result = execWithOutput("git", ArrayList<String>(["ls-remote", "--", url, ref]),
+        let args = ArrayList<String>(["ls-remote", "--", url, ref])
+        let peeledRef = "${ref}^{}"
+        if (peel) {
+            args.add(peeledRef)
+        }
+        let result = execWithOutput("git", args,
             timeout: Duration.second * 30, envBuilder: gitEnvironment())
         let (success, outInfo, _) = result
         if (!success) {
@@ -65,17 +69,31 @@ public class GitCli {
             return None
         }
 
-        // A bit weird regex used here because Cangjie regex engine currently handles match group indexes incorrectly
-        let gitRefsParser = Regex("^([0-9a-f]+)\\s+(?:refs\\/(?:heads|tags)\\/)?([^\\s]+)$", MultiLine)
-        let matchDataArray = gitRefsParser.findAll(outInfo, group: true)
-
-        for (next in matchDataArray) {
-            if (next.matchString(2) == ref) {
-                return next.matchString(1)
+        var direct: ?String = None
+        var peeled: ?String = None
+        for (rawLine in outInfo.split("\n")) {
+            let line = rawLine.trimAscii()
+            if (line.isEmpty()) { continue }
+            var parts = line.split("\t")
+            if (parts.size < 2) {
+                let words = ArrayList<String>()
+                for (word in line.split(" ")) {
+                    let trimmed = word.trimAscii()
+                    if (!trimmed.isEmpty()) { words.add(trimmed) }
+                }
+                if (words.size < 2) { continue }
+                parts = [words[0], words[1]]
+            }
+            let oid = parts[0].trimAscii()
+            let name = parts[1].trimAscii()
+            if (peel && name == peeledRef) {
+                peeled = Some(oid)
+            } else if (name == ref) {
+                direct = Some(oid)
             }
         }
 
-        return None
+        return peeled ?? direct
     }
 
     public func clone(url: String, targetDir: String, hash: String): Bool {
@@ -118,17 +136,25 @@ public class GitCli {
     }
 
     func getCommitHashFromName(url: String, branch: ?String, tag: ?String): ?String {
-        let target = branch ?? tag ?? "HEAD"
-        if (branch.isSome() || tag.isSome()) {
-            if (!isValidRef(target, if (branch.isSome()) { "heads" } else { "tags" })) {
+        let (display, fullRef, peel) = if (let Some(b) <- branch) {
+            if (!isValidRef(b, "heads")) {
                 eprintln(tr("Error: invalid Git branch or tag name", "错误：无效的 Git 分支名或标签名"))
                 return None
             }
+            (b, "refs/heads/${b}", false)
+        } else if (let Some(t) <- tag) {
+            if (!isValidRef(t, "tags")) {
+                eprintln(tr("Error: invalid Git branch or tag name", "错误：无效的 Git 分支名或标签名"))
+                return None
+            }
+            (t, "refs/tags/${t}", true)
+        } else {
+            ("HEAD", "HEAD", false)
         }
-        let hash = getRemoteRef(url, target)
+        let hash = getRemoteRef(url, fullRef, peel: peel)
         if (hash.isNone()) {
-            eprintln(tr("Error: reference '${target}' not found in git repository with url: ${url}",
-                "错误：在 git 仓库 ${url} 中找不到引用 '${target}'"))
+            eprintln(tr("Error: reference '${display}' not found in git repository with url: ${url}",
+                "错误：在 git 仓库 ${url} 中找不到引用 '${display}'"))
         }
         return hash
     }

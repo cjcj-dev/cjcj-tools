@@ -51,6 +51,7 @@ func pluginSdkFlags(): ArrayList<String> {
 }
 
 func configurePluginTarget(toml: TomlInfo, config: BuildConfig): Bool {
+    config.globalConfig.pluginTarget = config.pluginTarget
     if (toml.pkg.outputType != CompilerPlugin) {
         if (config.pluginTarget.isSome() && !toml.isWorkSpaceConfig) {
             eprintln(tr("Error: '--plugin-target' requires output-type = 'compiler-plugin'",

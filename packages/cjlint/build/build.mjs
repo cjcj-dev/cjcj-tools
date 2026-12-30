@@ -55,9 +55,12 @@ if(action==='build') {
   const macroExports=process.platform==='linux'?['CJ_AST_*','CJ_CheckAddSpace','CJ_GetMacroPosition',
     'CJ_CheckParentContext','CJ_SetItemInfo','CJ_GetChildMessages'].map(s=>'--export-dynamic-symbol='+s)
     :process.platform==='darwin'?['-export_dynamic','-rpath','@executable_path/../lib']:[];
+  const shims=path.dirname(configObject);
+  const support=path.join(shims,'libcjselfhost_support.a');
+  const linkInputs=[...macroExports,configObject,llvmShim,...(fs.existsSync(support)?[support]:[]),...frontendLlvmLibraries(llvmLibrary),...frontendCxxLibraries()];
   const manifest=fs.readFileSync(path.join(source,'cjpm.toml.in'),'utf8')
     .replace('@TARGET@',hostTriple)
-    .replace('@OPTIONS@',()=>nativePackageOptions(project,[...macroExports,configObject,llvmShim,...frontendLlvmLibraries(llvmLibrary),...frontendCxxLibraries()],'-O2'))
+    .replace('@OPTIONS@',()=>nativePackageOptions(project,linkInputs,'-O2'))
     .replace('@FRONTEND@',JSON.stringify(directories.map(p=>path.join(artifacts,p+'@cjcj'))));
   fs.writeFileSync(path.join(project,'cjpm.toml'),manifest);
   const cjpmSdk=path.resolve(v['cjpm-sdk']??sdk);

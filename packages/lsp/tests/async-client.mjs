@@ -157,6 +157,24 @@ try {
       const broken = source('Int64', ++version).replace('@Identity', '@Identity("unfinished');
       send('textDocument/didChange', {textDocument: {uri, version}, contentChanges: [{text: broken}]});
       await within(check('Int64', performance.now()), 1000);
+      // Completion at document start (offset 0) on an empty buffer must not throw IndexOutOfBounds.
+      send('textDocument/didChange', {textDocument: {uri, version: ++version}, contentChanges: [{text: ''}]});
+      const startComp = await within(request('textDocument/completion', {
+        textDocument: {uri}, position: {line: 0, character: 0}
+      }), 1000);
+      assert(Array.isArray(startComp.items));
+      // Pending edit replacing the identifier at identical coordinates must not
+      // return stale hover/definition for the old symbol.
+      const renamedIdent = source('Int64', ++version).replace('answer()', 'otherF()');
+      send('textDocument/didChange', {textDocument: {uri, version}, contentChanges: [{text: renamedIdent}]});
+      assert.equal(await within(query('hover', 'Int64'), 1000), null);
+      assert.equal(await within(query('definition', 'Int64'), 1000), null);
+      // Pending edit introducing a different dot receiver must return empty incomplete completion.
+      const dotEdit = source('Int64', ++version).replace('answer()', 'otherObj.');
+      send('textDocument/didChange', {textDocument: {uri, version}, contentChanges: [{text: dotEdit}]});
+      const dotPos = {line: 2, character: dotEdit.split('\n')[2].indexOf('otherObj.') + 'otherObj.'.length};
+      assert.deepEqual(await within(request('textDocument/completion', {textDocument: {uri}, position: dotPos}), 1000),
+        {isIncomplete: true, items: []});
       for (let i = 0; i < 32; i++) change('Bool');
       const start = performance.now();
       await within(check('Int64', start), 1000);

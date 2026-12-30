@@ -15,6 +15,77 @@ func samePrefix(text: String, saved: String, point: ProtocolPosition): Bool {
     return end == ProtocolOffset(saved, next) && text[0..end] == saved[0..end]
 }
 
+private func isIdentByte(b: UInt8): Bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b >= 128
+}
+
+// Extract the identifier and any immediately preceding member/module qualifier
+// chain at a cursor position so stale-snapshot queries reject changed symbols.
+func qualifiedTokenAt(text: String, point: ProtocolPosition): String {
+    let bytes = text.toArray()
+    let offset = ProtocolOffset(text, point)
+    if (bytes.isEmpty()) { return "" }
+    var probe = offset
+    if (probe >= bytes.size || !isIdentByte(bytes[probe])) {
+        if (probe > 0 && isIdentByte(bytes[probe - 1])) { probe-- }
+        else { return "" }
+    }
+    var start = probe
+    while (start > 0 && isIdentByte(bytes[start - 1])) { start-- }
+    var end = probe + 1
+    while (end < bytes.size && isIdentByte(bytes[end])) { end++ }
+    let parts = ArrayList<String>([text[start..end]])
+    var cursor = start
+    while (cursor > 0) {
+        var ws = cursor
+        while (ws > 0 && (bytes[ws - 1] == 32 || bytes[ws - 1] == 9)) { ws-- }
+        if (ws == 0) { break }
+        var sep = ""
+        if (bytes[ws - 1] == 46) {
+            if (ws >= 2 && bytes[ws - 2] == 63) { sep = "?."; ws -= 2 }
+            else { sep = "."; ws -= 1 }
+        } else if (ws >= 2 && bytes[ws - 1] == 58 && bytes[ws - 2] == 58) {
+            sep = "::"; ws -= 2
+        } else { break }
+        while (ws > 0 && (bytes[ws - 1] == 32 || bytes[ws - 1] == 9)) { ws-- }
+        if (ws == 0 || !isIdentByte(bytes[ws - 1])) {
+            parts.add(sep, at: 0)
+            break
+        }
+        let qEnd = ws
+        var qStart = ws
+        while (qStart > 0 && isIdentByte(bytes[qStart - 1])) { qStart-- }
+        parts.add(sep, at: 0)
+        parts.add(text[qStart..qEnd], at: 0)
+        cursor = qStart
+    }
+    let out = StringBuilder()
+    for (part in parts) { out.append(part) }
+    return out.toString()
+}
+
+private func dotReceiverExpression(prefix: String): String {
+    let bytes = prefix.toArray()
+    var i = bytes.size
+    while (i > 0) {
+        let b = bytes[i - 1]
+        if (b == 10 || b == 13 || b == 59 || b == 123 || b == 125 || b == 44 || b == 61) { break }
+        i--
+    }
+    return prefix[i..].trimAscii()
+}
+
+private func braceDepthBefore(text: String, endOffset: Int64): Int64 {
+    let bytes = text.toArray()
+    let limit = if (endOffset < bytes.size) { endOffset } else { bytes.size }
+    var depth: Int64 = 0
+    for (i in 0..limit) {
+        if (bytes[i] == 123) { depth++ }
+        else if (bytes[i] == 125) { depth-- }
+    }
+    return depth
+}
+
 class CompletionRequest {
     let original: DocumentSnapshot
     let span: CompletionSpan
@@ -46,7 +117,7 @@ class CompletionRequest {
         if (let Some(items) <- syntaxItems()) { return finish(items) }
         let before = original.text[0..span.first]
         let lines = before.split("\n")
-        let line = lines[lines.size - 1].trimAsciiStart()
+        let line = if (lines.isEmpty()) { "" } else { lines[lines.size - 1].trimAsciiStart() }
         if (line.startsWith("import ")) {
             let path = line[7..]
             let organization = path.endsWith("::")
@@ -59,6 +130,16 @@ class CompletionRequest {
         let doc = prior ?? document
         if (!stale) { doc.CheckCompletion(span.first, span.last) }
         let at = ProtocolOffset(doc.snapshot.text, point)
+        if (stale) {
+            if (before.endsWith(".")) {
+                if (at > doc.snapshot.text.size || !doc.snapshot.text[0..at].endsWith(".") ||
+                    dotReceiverExpression(before) != dotReceiverExpression(doc.snapshot.text[0..at])) {
+                    return finish([])
+                }
+            } else if (braceDepthBefore(original.text, span.first) != braceDepthBefore(doc.snapshot.text, at)) {
+                return finish([])
+            }
+        }
         let seen = HashSet<String>()
         let items = ArrayList<JsonValue>()
         let add = { name: String, detail: String =>
@@ -67,10 +148,16 @@ class CompletionRequest {
             }
         }
         // Prefer the instantiated type of the actual overload at this token.
-        if (let Some(found) <- doc.Hover(point)) {
-            let start = ProtocolOffset(doc.snapshot.text, found.location.start)
-            let end = ProtocolOffset(doc.snapshot.text, found.location.end)
-            add(doc.snapshot.text[start..end], found.text)
+        let allowHover = !stale || { =>
+            let liveTok = qualifiedTokenAt(original.text, point)
+            !liveTok.isEmpty() && liveTok == qualifiedTokenAt(doc.snapshot.text, point)
+        }()
+        if (allowHover) {
+            if (let Some(found) <- doc.Hover(point)) {
+                let start = ProtocolOffset(doc.snapshot.text, found.location.start)
+                let end = ProtocolOffset(doc.snapshot.text, found.location.end)
+                add(doc.snapshot.text[start..end], found.text)
+            }
         }
         for ((name, ty) in doc.CompletionNames(at, before.endsWith("."))) {
             add(name, name + ": " + ty)

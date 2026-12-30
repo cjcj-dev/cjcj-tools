@@ -1221,6 +1221,7 @@ public class GlobalConfig {
     public var updateScriptLocks: Bool = false
     public var isProjectCombine: Bool = false
     public var isAnalysisCompilePerformance: Bool = false
+    public var pluginTarget: ?String = None
     public var rootName: String = WORKSPACE_NAME
     public var resolveType: String = RESOLVE_CHECK
     public var rootPath: String = DIR_CURRENT

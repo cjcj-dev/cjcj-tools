@@ -238,12 +238,21 @@ class DepModel {
     }
 
     func verifyToml(tomlInfo: TomlInfo, path: String, curModulePath: String): Bool {
+        tomlInfo.collectTargetOptions(this.globalConfig.isDebug)
         var targetName: String = targetConfigName
         if (!crossCompileTarget.isEmpty()) {
             targetName = crossCompileTarget
             let nativeOverrideOption = tomlInfo.replaceNativeConfig(targetConfigName, this.globalConfig.isDebug)
             if (this.globalConfig.rootName == tomlInfo.pkg.name) {
                 this.globalConfig.nativeOverrideOption = nativeOverrideOption
+            }
+        } else if (tomlInfo.pkg.outputType == CompilerPlugin) {
+            let effPluginTarget = this.globalConfig.pluginTarget ?? tomlInfo.pkg.pluginTarget
+            if (effPluginTarget == "wasm") {
+                let _ = tomlInfo.replaceNativeConfig(targetConfigName, this.globalConfig.isDebug)
+                targetName = if (tomlInfo.targetConfigMap.contains(WASM_WASIP2_TARGET)) {
+                    WASM_WASIP2_TARGET
+                } else { WASM_WASI_TARGET }
             }
         }
         if (!tomlInfo.replaceTargetConfig(curModulePath, targetName, this.globalConfig.isDebug, this.globalConfig.isTest)) {
@@ -1268,8 +1277,9 @@ class DepModel {
 
         if (pkgInfo.isMacroPackage) {
             // The output type of macro package should be 'dynamic'.
-            if (let Static <- pkgInfo.outputType) {
+            if (pkgInfo.outputType == Static || pkgInfo.outputType == CompilerPlugin) {
                 pkgInfo.outputType = Dynamic
+                pkgInfo.pluginTarget = None
             }
         }
 

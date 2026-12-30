@@ -31,6 +31,19 @@ func appendNativeData(buildConfig: BuildConfig, data: ModuleResolve): Unit {
             item.nativePlatform = true
         }
     }
+
+    // Native compiler plugins execute on the host; propagate host requirements transitively.
+    let nativeRequired = HashSet<String>()
+    for (i in (data.resolves.size - 1)..=0 : -1) {
+        let item = data.resolves[i]
+        if (item.pluginTarget == Some("native") || nativeRequired.contains(item.fullName)) {
+            item.nativePlatform = true
+            for (dep in item.requires) { nativeRequired.add(dep) }
+            if (let Some(superCfg) <- item.superPkgCfg) {
+                for (sub in superCfg.subPkgSet) { nativeRequired.add(sub) }
+            }
+        }
+    }
     return
 }
 

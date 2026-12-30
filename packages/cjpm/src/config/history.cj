@@ -105,6 +105,11 @@ public class ResolveItem <: Serializable<ResolveItem> {
     public var linkOption: String = ""
     public var nativeCompileOption: String = ""
     public var nativeLinkOption: String = ""
+    public var hasTargetOptions: Bool = false
+    public var baseCompileOption: String = ""
+    public var baseLinkOption: String = ""
+    public var targetCompileOptions: HashMap<String, String> = HashMap<String, String>()
+    public var targetLinkOptions: HashMap<String, String> = HashMap<String, String>()
     public var isMacroPackage: Bool = false
     public var requires: HashSet<String> = HashSet<String>()
     public var stdRequires: StdDeps = StdDeps()
@@ -143,6 +148,11 @@ public class ResolveItem <: Serializable<ResolveItem> {
         this.customizedOption = HashMap<String, String>(toml.profile.customizedOption)
         this.linkOption = toml.pkg.linkOption
         this.nativeLinkOption = toml.pkg.nativeLinkOption
+        this.hasTargetOptions = toml.pkg.hasTargetOptions
+        this.baseCompileOption = toml.pkg.baseCompileOption
+        this.baseLinkOption = toml.pkg.baseLinkOption
+        this.targetCompileOptions = toml.pkg.targetCompileOptions.clone()
+        this.targetLinkOptions = toml.pkg.targetLinkOptions.clone()
         this.cLibs = toml.ffi.cLibs
         this.crossCLibs = toml.crossFfi.cLibs
         this.srcDir = toml.pkg.srcDir.value

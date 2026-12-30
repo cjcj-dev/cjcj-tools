@@ -324,9 +324,14 @@ func prepareResolvedPackages(buildConfig: BuildConfig, tomlInfo: TomlInfo, dm: D
     for (k in dm.readyPkgs) {
         var pkg = dm.packageDepMap[k]
         if (pkg.outputType == CompilerPlugin) {
-            let target = buildConfig.pluginTarget ?? pkg.pluginTarget.getOrThrow()
-            pkg.pluginTarget = target
-            pkg.outputType = if (!pkg.isPluginRoot()) { Static } else if (target == "wasm") { Exe } else { Dynamic }
+            if (pkg.isMacroPackage) {
+                pkg.pluginTarget = None
+                pkg.outputType = Dynamic
+            } else {
+                let target = buildConfig.pluginTarget ?? pkg.pluginTarget.getOrThrow()
+                pkg.pluginTarget = target
+                pkg.outputType = if (!pkg.isPluginRoot()) { Static } else if (target == "wasm") { Exe } else { Dynamic }
+            }
         }
         if (let Some(v) <- pkg.superPkgCfg) {
             superPkgList.add(v)
@@ -881,6 +886,22 @@ func isWasmComponentOption(flag: String): Bool {
     flag.startsWith("--wasm-wit=") || flag.startsWith("--wasm-world=") || flag.startsWith("--wasm-adapter=")
 }
 
+func compilerFlagsForTarget(flags: Collection<String>, target: String): ArrayList<String> {
+    let isWasm = isWasmTarget(target)
+    let isComponent = isWasmComponentTarget(target)
+    let isWasip3 = isWasmWasip3Target(target)
+    let filtered = ArrayList<String>()
+    for (flag in flags) {
+        if (flag == "--wasm-async" && !isWasip3) { continue }
+        if ((flag == "--wasm-jspi" || flag == "--wasm-stack-switching" ||
+            flag == "--wasm-wide-arithmetic" || flag == "--wasm-fp16") && !isWasm) { continue }
+        if (isWasmComponentOption(flag) && !isComponent) { continue }
+        if ((flag == "--pgo-gen" || flag.startsWith("--pgo-gen=")) && isWasm) { continue }
+        filtered.add(flag)
+    }
+    filtered
+}
+
 func compilerInputCacheOptions(options: Collection<String>): ArrayList<String> {
     let res = ArrayList<String>()
     for (option in options) {
@@ -906,7 +927,7 @@ func appendCommandOptions(compileTask: CompileTask): ArrayList<String> {
     if (compileTask.wasmThreads && isWasmTarget(compileTask.target)) {
         res.add("--wasm-threads")
     }
-    for (flag in compileTask.compilerFlags) {
+    for (flag in compilerFlagsForTarget(compileTask.compilerFlags, compileTask.target)) {
         // Only an executable or dynamic library is wrapped in a component.
         if (!isWasmComponentOption(flag) || compileTask.outputType == Exe || compileTask.outputType == Dynamic) {
             res.add(flag)

@@ -8,8 +8,9 @@ package cjpm.implement
 
 import std.collection.*
 import std.collection.concurrent.LinkedBlockingQueue
-import std.sync.AtomicInt64
-import std.fs.Path
+import std.env.getVariable
+import std.fs.*
+import std.sync.*
 import std.unittest.*
 import std.unittest.testmacro.*
 import stdx.serialization.serialization.*
@@ -261,4 +262,224 @@ func nativePluginWithNativeAndTargetPlatformEmitsNoDuplicateTaskId(): Unit {
         @Assert(!task.isCrossCompile)
     }
     @Assert(splitTasks.size, 2)
+}
+
+private func triggerBuildTestError(n: Int64): Int64 {
+    if (n == -1) { return 0 }
+    return 1 + triggerBuildTestError(n + 1)
+}
+
+@Test
+func rebuilderCancelsCleanlyOnWorkerError(): Unit {
+    let attempts = AtomicInt64(0)
+    let run = spawn { =>
+        rebuildWithMonitors(Path("unused-error-test-cache")) { _ =>
+            attempts.fetchAdd(1)
+            let _ = triggerBuildTestError(0)
+            spawn { => () }
+        }
+    }
+    @Assert(run.get(Duration.second * 10), Fatal)
+    @Assert(attempts.load() >= 1)
+}
+
+@Test
+func wasmPluginHostBuildDoesNotWriteToOriginDir(): Unit {
+    let plugin = pipelinePackage("guest_plug", Exe)
+    plugin.pluginTarget = Some("wasm")
+    plugin.nativePlatform = true
+    plugin.targetPlatform = true
+    let config = BuildConfig()
+    config.isCrossCompile = true
+    config.globalConfig.originDir = "target"
+    config.globalConfig.nativeDir = "target/release"
+    config.globalConfig.targetDir = "target/wasm32-unknown-wasi/release"
+    config.packageList = PackageList([plugin])
+    let products = HashMap<String, HashMap<String, TaskId>>()
+    let tasks = createPackageCompileTasks(plugin, config, products)
+    let hostTasks = tasks.iterator().filter { t => t.target == targetConfigName } |> collectArray
+    let wasmTasks = tasks.iterator().filter { t => t.target == WASM_WASI_TARGET } |> collectArray
+    @Assert(hostTasks.size >= 1)
+    @Assert(wasmTasks.size, 1)
+    for (t in hostTasks) {
+        @Assert(t.targetPath != config.globalConfig.originDir)
+        @Assert(!t.isPluginOutput)
+    }
+    @Assert(wasmTasks[0].targetPath, config.globalConfig.originDir)
+    @Assert(wasmTasks[0].isPluginOutput)
+}
+
+@Test
+func nativePluginTransitiveDepsReceiveHostTasksInCrossCompile(): Unit {
+    let leaf = pipelinePackage("leaf", Static)
+    let helper = pipelinePackage("helper", Static)
+    helper.requires.add("leaf")
+    let plugin = pipelinePackage("native_plug", Dynamic)
+    plugin.pluginTarget = Some("native")
+    plugin.requires.add("helper")
+    let app = pipelinePackage("app", Exe)
+    app.requires.add("helper")
+    let config = BuildConfig()
+    config.isCrossCompile = true
+    let savedCross = crossCompileTarget
+    crossCompileTarget = "aarch64-linux-ohos"
+    try {
+        config.isCompilePipelineParallel = false
+        config.globalConfig.originDir = "target"
+        config.globalConfig.nativeDir = "target/release"
+        config.globalConfig.targetDir = "target/aarch64-linux-ohos/release"
+        let module = ModuleResolve(resolves: ArrayList([leaf, helper, plugin, app]))
+        config.packageList = PackageList(module.resolves)
+        let (tasks, _) = createCompileTasksFromResolves(module, config)
+        let leafHost = tasks.iterator().filter { t => t.fullName == "leaf" && t.target == targetConfigName } |> collectArray
+        let helperHost = tasks.iterator().filter { t => t.fullName == "helper" && t.target == targetConfigName } |> collectArray
+        let plugHost = tasks.iterator().filter { t => t.fullName == "native_plug" && t.target == targetConfigName } |> collectArray
+        @Assert(leafHost.size, 1)
+        @Assert(helperHost.size, 1)
+        @Assert(plugHost.size, 1)
+        @Assert(helperHost[0].requireTasks.contains(leafHost[0].id))
+        @Assert(plugHost[0].requireTasks.contains(helperHost[0].id))
+
+        // Also verify pipeline-parallel mode wires Monitor for static compile and Compile for dynamic link.
+        config.isCompilePipelineParallel = true
+        let (splitTasks, _) = createCompileTasksFromResolves(module, config)
+        let splitHelperHost = splitTasks.iterator().filter { t => t.fullName == "helper" && t.target == targetConfigName } |> collectArray
+        let splitPlugHost = splitTasks.iterator().filter { t => t.fullName == "native_plug" && t.target == targetConfigName } |> collectArray
+        @Assert(splitHelperHost.size, 1)
+        @Assert(splitPlugHost.size, 2)
+        @Assert(splitHelperHost[0].requireTasks.contains(TaskId.Monitor("leaf", targetConfigName, false, false, "")))
+        @Assert(splitPlugHost[1].requireTasks.contains(splitHelperHost[0].id))
+    } finally {
+        crossCompileTarget = savedCross
+    }
+}
+
+@Test
+func guestTasksUsePerTargetOptionsAndFilterWasip3Flags(): Unit {
+    let shared = pipelinePackage("shared", Static)
+    shared.hasTargetOptions = true
+    shared.baseCompileOption = "-O1"
+    shared.compileOption = "-O1 --host-only"
+    shared.targetCompileOptions[WASM_WASI_TARGET] = "-O1 --guest-flag"
+    shared.baseLinkOption = "--base-link"
+    shared.linkOption = "--base-link --host-link"
+    shared.targetLinkOptions[WASM_WASI_TARGET] = "--base-link --guest-link"
+
+    let guest = pipelinePackage("guest", Exe)
+    guest.pluginTarget = Some("wasm")
+    guest.requires.add("shared")
+
+    let app = pipelinePackage("app", Exe)
+    app.requires.add("shared")
+
+    let config = BuildConfig()
+    config.isCrossCompile = true
+    let savedCross = crossCompileTarget
+    crossCompileTarget = WASM_WASIP3_TARGET
+    try {
+        config.compilerFlags = ArrayList<String>(["--wasm-async", "--wasm-wit=/tmp/a.wit", "--wasm-wide-arithmetic"])
+        config.globalConfig.originDir = "target"
+        config.globalConfig.nativeDir = "target/release"
+        config.globalConfig.targetDir = "target/wasm32-wasip3/release"
+        let module = ModuleResolve(resolves: ArrayList([shared, guest, app]))
+        config.packageList = PackageList(module.resolves)
+        let (tasks, _) = createCompileTasksFromResolves(module, config)
+        let guestTask = (tasks.iterator().filter { t => t.fullName == "guest" } |> collectArray)[0]
+        let appTask = (tasks.iterator().filter { t => t.fullName == "app" } |> collectArray)[0]
+        let sharedWasi = (tasks.iterator().filter { t => t.fullName == "shared" && t.target == WASM_WASI_TARGET } |> collectArray)[0]
+        @Assert(guestTask.target, WASM_WASI_TARGET)
+        @Assert(!guestTask.compilerFlags.contains("--wasm-async"))
+        @Assert(!guestTask.compilerFlags.contains("--wasm-wit=/tmp/a.wit"))
+        @Assert(guestTask.compilerFlags.contains("--wasm-wide-arithmetic"))
+        @Assert(appTask.target, WASM_WASIP3_TARGET)
+        @Assert(appTask.compilerFlags.contains("--wasm-async"))
+        @Assert(sharedWasi.compileOption, "-O1 --guest-flag")
+        @Assert(sharedWasi.linkOption, "--base-link --guest-link")
+    } finally {
+        crossCompileTarget = savedCross
+    }
+}
+
+@Test
+func compilerPluginOutputsUseCheckContentsAndRejectObsoleteCheckExistsCache(): Unit {
+    @Assert(verifyPluginArtifactCheckKindAndLegacyRejection(Exe, WASM_WASI_TARGET))
+    @Assert(verifyPluginArtifactCheckKindAndLegacyRejection(Dynamic, targetConfigName))
+}
+
+@Test
+func macroSubpackageInsidePluginModuleGetsDynamicAndCompileMacro(): Unit {
+    let macroSub = pipelinePackage("myplug.macros", CompilerPlugin)
+    macroSub.rootPkgName = "myplug"
+    macroSub.isMacroPackage = true
+    macroSub.pluginTarget = Some("wasm")
+    let rootPlug = pipelinePackage("myplug", CompilerPlugin)
+    rootPlug.pluginTarget = Some("wasm")
+    rootPlug.requires.add("myplug.macros")
+
+    let dm = DepModel(GlobalConfig())
+    dm.packageDepMap["myplug.macros"] = macroSub
+    dm.packageDepMap["myplug"] = rootPlug
+    dm.readyPkgs = ArrayList<String>(["myplug.macros", "myplug"])
+    let config = BuildConfig()
+    let toml = TomlInfo()
+    let resolved = prepareResolvedPackages(config, toml, dm, true).getOrThrow()
+    let macroResolved = resolved.resolves[0]
+    @Assert(macroResolved.outputType, Dynamic)
+    @Assert(macroResolved.pluginTarget.isNone())
+    let macroTask = CompileTask(
+        id: TaskId.Compile("myplug.macros", targetConfigName, false, false, Dynamic, ""),
+        fullName: "myplug.macros",
+        filename: "myplug.macros",
+        outputType: Dynamic,
+        target: targetConfigName,
+        isMacro: true
+    )
+    @Assert(getTypeCommand(macroTask).contains("--compile-macro"))
+}
+
+@Test
+func failedConsumerInvalidatedAndTransitiveArchiveTrackedInCache(): Unit {
+    let tmpBase = Path(getVariable("TMPDIR") ?? "/tmp")
+    let root = Directory.createTemp(tmpBase)
+    try {
+        @Assert(verifyFailedConsumerInvalidationAndTransitiveHash(root))
+    } finally {
+        remove(root, recursive: true)
+    }
+}
+
+@Test
+func gitRefResolutionSeparatesBranchFromAnnotatedTagAndPeelsCommit(): Unit {
+    let tmpBase = Path(getVariable("TMPDIR") ?? "/tmp")
+    let root = Directory.createTemp(tmpBase)
+    try {
+        let repo = root.join("repo").toString()
+        let checkout = root.join("checkout").toString()
+        Directory.create(repo, recursive: true)
+        @Assert(execWithOutput("git", ArrayList<String>(["-C", repo, "init", "-q"]))[0])
+        @Assert(execWithOutput("git", ArrayList<String>(["-C", repo, "config", "user.email", "t@t"]))[0])
+        @Assert(execWithOutput("git", ArrayList<String>(["-C", repo, "config", "user.name", "t"]))[0])
+        File.writeTo(Path(repo).join("a.txt"), "v1".toArray())
+        @Assert(execWithOutput("git", ArrayList<String>(["-C", repo, "add", "a.txt"]))[0])
+        @Assert(execWithOutput("git", ArrayList<String>(["-C", repo, "commit", "-q", "-m", "c1"]))[0])
+        let c1 = execWithOutput("git", ArrayList<String>(["-C", repo, "rev-parse", "HEAD"]))[1].trimAscii()
+        @Assert(execWithOutput("git", ArrayList<String>(["-C", repo, "tag", "-a", "v1", "-m", "annotated v1"]))[0])
+        File.writeTo(Path(repo).join("a.txt"), "v2".toArray())
+        @Assert(execWithOutput("git", ArrayList<String>(["-C", repo, "commit", "-q", "-a", "-m", "c2"]))[0])
+        let c2 = execWithOutput("git", ArrayList<String>(["-C", repo, "rev-parse", "HEAD"]))[1].trimAscii()
+        @Assert(execWithOutput("git", ArrayList<String>(["-C", repo, "branch", "v1", c2]))[0])
+
+        let cli = GitCli()
+        // Same short name 'v1' exists as both branch (c2) and annotated tag (peels to c1).
+        @Assert(cli.getCommitHashFromName(repo, Some("v1"), None), Some(c2))
+        @Assert(cli.getCommitHashFromName(repo, None, Some("v1")), Some(c1))
+
+        // Cloning with peeled commit c1 must stay valid across clearMismatchedCheckout.
+        Directory.create(checkout, recursive: true)
+        @Assert(cli.clone(repo, checkout, c1))
+        @Assert(cli.clearMismatchedCheckout(Path(checkout), repo, c1))
+        @Assert(exists(Path(checkout).join("a.txt")))
+    } finally {
+        remove(root, recursive: true)
+    }
 }

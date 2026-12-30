@@ -245,6 +245,21 @@ public class TomlInfo <: Serializable<TomlInfo> {
         return
     }
 
+    public func collectTargetOptions(debug: Bool): Unit {
+        this.pkg.hasTargetOptions = true
+        this.pkg.baseCompileOption = this.pkg.compileOption
+        this.pkg.baseLinkOption = this.pkg.linkOption
+        this.pkg.targetCompileOptions.clear()
+        this.pkg.targetLinkOptions.clear()
+        for ((name, cfg) in this.targetConfigMap) {
+            let modeInfo = if (debug) { cfg.debugTargetInfo } else { cfg.releaseTargetInfo }
+            let targetCompile = combineOptionString(cfg.commonTargetInfo.compileOption, modeInfo.compileOption)
+            let targetLink = combineOptionString(cfg.commonTargetInfo.linkOption, modeInfo.linkOption)
+            this.pkg.targetCompileOptions[name] = combineOptionString(this.pkg.baseCompileOption, targetCompile)
+            this.pkg.targetLinkOptions[name] = combineOptionString(this.pkg.baseLinkOption, targetLink)
+        }
+    }
+
     public func replaceTargetConfig(path: String, targetName: String, debug: Bool, isTest: Bool): Bool {
         // Adapt the package configuration to TargetInfo so the shared target merge logic can update it.
         // Dependency maps are shared objects; only the merged string options need to be copied back below.
@@ -335,6 +350,18 @@ public class TomlInfo <: Serializable<TomlInfo> {
         this.pkg.overrideCompileOption = combineOptionString(COMMON_INFO.overrideCompileOption,
             this.pkg.overrideCompileOption)
         this.pkg.linkOption = combineOptionString(COMMON_INFO.linkOption, this.pkg.linkOption)
+        if (this.pkg.hasTargetOptions) {
+            this.pkg.baseCompileOption = combineOptionString(COMMON_INFO.compileOption, this.pkg.baseCompileOption)
+            this.pkg.baseLinkOption = combineOptionString(COMMON_INFO.linkOption, this.pkg.baseLinkOption)
+            for (name in this.pkg.targetCompileOptions.keys().toArray()) {
+                this.pkg.targetCompileOptions[name] = combineOptionString(COMMON_INFO.compileOption,
+                    this.pkg.targetCompileOptions[name])
+            }
+            for (name in this.pkg.targetLinkOptions.keys().toArray()) {
+                this.pkg.targetLinkOptions[name] = combineOptionString(COMMON_INFO.linkOption,
+                    this.pkg.targetLinkOptions[name])
+            }
+        }
         for ((_, dep) in COMMON_INFO.dependencies) {
             if (let Some(path) <- dep.path) {
                 dep.path = getPath(rootPath, path)

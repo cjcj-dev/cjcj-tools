@@ -38,6 +38,12 @@ layout('@When[os == "Linux"] let value=1234567890\n@When[os == "Linux"] let (fir
 layout('main(){println("${let x=1;x+1} ${if(true){let y=3;y}else{2}}")}', text => {
     assert(text.includes('"${let x = 1; x + 1} ${if (true) { let y = 3; y } else { 2 }}"'), text);
 });
+layout('func f() {\n    let x = // explanation\n        1\n    let y=2\n    let z = /* block */\n        3\n    let w = /* inline */ 4\n}\n', text => {
+    assert(text.includes('let x = // explanation\n        1\n'), text);
+    assert(text.includes('    let y = 2\n'), text);
+    assert(text.includes('let z = /* block */\n        3\n'), text);
+    assert(text.includes('    let w = /* inline */ 4\n'), text);
+});
 layout('import std.collection.{ArrayList,HashMap,HashSet,LinkedList}\nfunc use(firstArgument:Int64,secondArgument:Int64){show(firstArgument,secondArgument,firstArgument);empty()}', text => {
     assert.match(text, /use\(firstArgument: Int64,\n +secondArgument/);
     assert.match(text, /show\(firstArgument, secondArgument,\n +firstArgument/);

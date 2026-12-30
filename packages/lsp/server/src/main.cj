@@ -743,7 +743,8 @@ class SemanticSnapshot {
         old.Hover(point)
     }
 
-    func query(method: String, params: JsonValue, live: Option<DocumentSnapshot>): JsonValue {
+    func query(method: String, params: JsonValue, live: Option<DocumentSnapshot>,
+        cancelled!: () -> Bool = { => false }): JsonValue {
         if (method == "textDocument/documentSymbol") {
             let path = filePath(string(field(params, "textDocument"), "uri"))
             let symbols = JsonArray()
@@ -781,7 +782,7 @@ class SemanticSnapshot {
                 return object([("range", rangeJson(transaction.requestLocation.start, transaction.requestLocation.end)),
                     ("placeholder", JsonString(transaction.target.name))])
             } else {
-                transaction.validate()
+                transaction.validate(cancelled: cancelled)
                 return transaction.result(opened, { p => documentUri(p) })
             }
         }
@@ -793,6 +794,17 @@ class SemanticSnapshot {
                 return JsonNull()
         }
         let pos = position(field(params, "position"))
+        if (let Some(liveDoc) <- live) {
+            let liveToken = qualifiedTokenAt(liveDoc.text, pos)
+            let oldToken = qualifiedTokenAt(semantic.snapshot.text, pos)
+            if (liveToken.isEmpty() || liveToken != oldToken) {
+                return if (method == "textDocument/hover" || method == "textDocument/definition") {
+                    JsonNull()
+                } else {
+                    JsonArray()
+                }
+            }
+        }
         if (method == "textDocument/hover") {
             if (let Some(found) <- hover(semantic, pos)) {
                 return object([("contents", object([
@@ -883,6 +895,12 @@ main(args: Array<String>): Int64 {
                         if (let Some(id) <- obj.get("id")) { error(id, -32602, exception.message) }
                         else { getStdErr().writeln(exception.message) }
                     } else { error(JsonNull(), -32600, "Invalid request") }
+                }
+                catch (err: Error) {
+                    if (let Some(obj) <- (value as JsonObject)) {
+                        if (let Some(id) <- obj.get("id")) { error(id, -32603, err.message) }
+                        else { getStdErr().writeln(err.message) }
+                    } else { error(JsonNull(), -32603, err.message) }
                 }
                 if (server.exiting) { break }
             }

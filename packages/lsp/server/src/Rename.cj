@@ -123,7 +123,8 @@ class RenameTransaction {
         }
         return DocumentSnapshot(snapshot.uri, snapshot.version, text)
     }
-    func validate(): Unit {
+    func validate(cancelled!: () -> Bool = { => false }): Unit {
+        if (cancelled()) { throw IllegalStateException("Rename cancelled") }
         let base = getVariable("TMPDIR").getOrDefault({ => "/tmp" })
         let pattern = (base + "/cangjie-lsp-rename-XXXXXX\u{0}").toArray()
         let handle = unsafe { acquireArrayRawData(pattern) }
@@ -132,79 +133,92 @@ class RenameTransaction {
             if (result.isNull()) { throw IllegalStateException("Cannot create candidate CJO directory") }
         } finally { unsafe { releaseArrayRawData(handle) } }
         temporary = String.fromUtf8(pattern[0..pattern.size - 1])
-        try { validatePackages() } finally { remove(temporary, recursive: true) }
+        try { validatePackages(cancelled) } finally { remove(temporary, recursive: true) }
     }
-    func validatePackages(): Unit {
+    func validatePackages(cancelled: () -> Bool): Unit {
         let packages = HashMap<String, SemanticDocument>()
         let nextSources = HashMap<String, DocumentSnapshot>()
         for ((path, doc) in oldSemantics) { packages[doc.SourcePackageName()] = doc; nextSources[path] = changed(doc.snapshot) }
         let nextDocs = HashMap<String, SemanticDocument>(); let completed = HashSet<String>()
-        while (completed.size < packages.size) {
-            var progress = false
-            for ((name, old) in packages) {
-                if (completed.contains(name)) { continue }
-                var ready = true
-                for (dependency in old.ImportedPackages()) { if (dependency != name && packages.contains(dependency) && !completed.contains(dependency)) { ready = false } }
-                if (!ready) { continue }
-                let peers = ArrayList<DocumentSnapshot>(); let args = ArrayList<String>()
-                if (let Some(project) <- graph) {
-                    let command = project.files[old.snapshot.uri]
-                    let original = command.semanticArguments()
-                    args.add(original[0]); args.add("--import-path=" + temporary)
-                    for (i in 1..original.size) { args.add(original[i]) }
-                    for (path in command.files) { peers.add(nextSources[path]) }
-                } else {
-                    for (doc in nextSources.values() where parent(doc.uri) == parent(old.snapshot.uri)) { peers.add(doc) }
+        let created = ArrayList<SemanticDocument>()
+        try {
+            while (completed.size < packages.size) {
+                var progress = false
+                for ((name, old) in packages) {
+                    if (completed.contains(name)) { continue }
+                    var ready = true
+                    for (dependency in old.ImportedPackages()) { if (dependency != name && packages.contains(dependency) && !completed.contains(dependency)) { ready = false } }
+                    if (!ready) { continue }
+                    if (cancelled()) { throw IllegalStateException("Rename cancelled") }
+                    let peers = ArrayList<DocumentSnapshot>(); let args = ArrayList<String>()
+                    if (let Some(project) <- graph) {
+                        let command = project.files[old.snapshot.uri]
+                        let original = command.semanticArguments()
+                        args.add(original[0]); args.add("--import-path=" + temporary)
+                        for (i in 1..original.size) { args.add(original[i]) }
+                        for (path in command.files) { peers.add(nextSources[path]) }
+                    } else {
+                        for (doc in nextSources.values() where parent(doc.uri) == parent(old.snapshot.uri)) { peers.add(doc) }
+                    }
+                    let candidate = SemanticDocument(nextSources[old.snapshot.uri], sdk, importPaths: [temporary],
+                        companions: peers.toArray(), compilerArguments: args.toArray(), noSubpackages: old.noSubpackages,
+                        cancelled: cancelled)
+                    created.add(candidate)
+                    if (cancelled()) { throw IllegalStateException("Rename cancelled") }
+                    if (!candidate.succeeded) {
+                        for (diag in candidate.records) { getStdErr().writeln(diag.errorMessage) }
+                        throw IllegalArgumentException("Rename candidate failed semantic analysis")
+                    }
+                    // Match FindSerializationFile: grouped paths across all roots are
+                    // searched before flat paths. A flat candidate would lose to an
+                    // existing CJPM package even with the candidate root first.
+                    let directory = temporary + "/" + FileUtil.ToCjoFileName(SplitQualifiedName(name)[0])
+                    Directory.create(directory, recursive: true)
+                    File.writeTo(directory + "/" + FileUtil.ToCjoFileName(name) + ".cjo", candidate.ExportCandidate())
+                    nextDocs[name] = candidate; completed.add(name); progress = true
                 }
-                let candidate = SemanticDocument(nextSources[old.snapshot.uri], sdk, importPaths: [temporary],
-                    companions: peers.toArray(), compilerArguments: args.toArray(), noSubpackages: old.noSubpackages)
-                if (!candidate.succeeded) {
-                    for (diag in candidate.records) { getStdErr().writeln(diag.errorMessage) }
-                    throw IllegalArgumentException("Rename candidate failed semantic analysis")
-                }
-                // Match FindSerializationFile: grouped paths across all roots are
-                // searched before flat paths. A flat candidate would lose to an
-                // existing CJPM package even with the candidate root first.
-                let directory = temporary + "/" + FileUtil.ToCjoFileName(SplitQualifiedName(name)[0])
-                Directory.create(directory, recursive: true)
-                File.writeTo(directory + "/" + FileUtil.ToCjoFileName(name) + ".cjo", candidate.ExportCandidate())
-                nextDocs[name] = candidate; completed.add(name); progress = true
+                if (!progress) { throw IllegalArgumentException("Rename source package dependencies cannot be ordered") }
             }
-            if (!progress) { throw IllegalArgumentException("Rename source package dependencies cannot be ordered") }
+            if (cancelled()) { throw IllegalStateException("Rename cancelled") }
+            let nextExports = HashMap<String, SemanticBinding>()
+            for (doc in nextDocs.values()) { for (binding in doc.Bindings() where binding.isDeclaration && !binding.exportKey.isEmpty()) { nextExports[binding.exportKey] = binding } }
+            // Compare every reference/declaration, not just renamed occurrences.
+            // A successful compile can still silently capture an unrelated name.
+            let after = HashMap<String, String>()
+            for (doc in nextDocs.values()) { for (binding in doc.Bindings()) {
+                let loc = binding.location
+                if (!nextSources.contains(loc.path)) { continue }
+                let at = ProtocolOffset(nextSources[loc.path].text, loc.start)
+                let resolved = if (!binding.exportKey.isEmpty() && nextExports.contains(binding.exportKey)) { nextExports[binding.exportKey] } else { binding }
+                var id = "external:" + resolved.exportKey
+                if (let Some(decl) <- resolved.declaration) {
+                    if (nextSources.contains(decl.path)) { id = decl.path + ":" + ProtocolOffset(nextSources[decl.path].text, decl.start).toString() + ":" + resolved.kind }
+                }
+                let key = loc.path + ":" + at.toString() + ":" + binding.isDeclaration.toString()
+                if (after.contains(key) && after[key] != id) {
+                    getStdErr().writeln("LSP_RENAME_BINDING_CONFLICT package=" + doc.SourcePackageName() + " location=" + key + " previous=" + after[key] + " next=" + id + " symbol=" + binding.name + " export=" + binding.exportKey)
+                    throw IllegalArgumentException("Ambiguous candidate binding")
+                }
+                after[key] = id
+            } }
+            let beforeKeys = HashSet<String>()
+            for (doc in oldSemantics.values()) { for (binding in doc.Bindings()) {
+                let loc = binding.location
+                if (!sources.contains(loc.path)) { continue }
+                let at = offsetAfter(loc.path, ProtocolOffset(sources[loc.path].text, loc.start))
+                let key = loc.path + ":" + at.toString() + ":" + binding.isDeclaration.toString()
+                beforeKeys.add(key)
+                if (!after.contains(key) || after[key] != identity(binding, oldExports, true)) {
+                    throw IllegalArgumentException("Rename would change an existing reference binding")
+                }
+            } }
+            if (beforeKeys.size != after.size) { throw IllegalArgumentException("Rename changed the reference graph") }
+        } finally {
+            for (doc in created) {
+                doc.compiler.DestroyASTResources()
+                doc.compiler.JoinDestroyASTResources()
+            }
         }
-        let nextExports = HashMap<String, SemanticBinding>()
-        for (doc in nextDocs.values()) { for (binding in doc.Bindings() where binding.isDeclaration && !binding.exportKey.isEmpty()) { nextExports[binding.exportKey] = binding } }
-        // Compare every reference/declaration, not just renamed occurrences.
-        // A successful compile can still silently capture an unrelated name.
-        let after = HashMap<String, String>()
-        for (doc in nextDocs.values()) { for (binding in doc.Bindings()) {
-            let loc = binding.location
-            if (!nextSources.contains(loc.path)) { continue }
-            let at = ProtocolOffset(nextSources[loc.path].text, loc.start)
-            let resolved = if (!binding.exportKey.isEmpty() && nextExports.contains(binding.exportKey)) { nextExports[binding.exportKey] } else { binding }
-            var id = "external:" + resolved.exportKey
-            if (let Some(decl) <- resolved.declaration) {
-                if (nextSources.contains(decl.path)) { id = decl.path + ":" + ProtocolOffset(nextSources[decl.path].text, decl.start).toString() + ":" + resolved.kind }
-            }
-            let key = loc.path + ":" + at.toString() + ":" + binding.isDeclaration.toString()
-            if (after.contains(key) && after[key] != id) {
-                getStdErr().writeln("LSP_RENAME_BINDING_CONFLICT package=" + doc.SourcePackageName() + " location=" + key + " previous=" + after[key] + " next=" + id + " symbol=" + binding.name + " export=" + binding.exportKey)
-                throw IllegalArgumentException("Ambiguous candidate binding")
-            }
-            after[key] = id
-        } }
-        let beforeKeys = HashSet<String>()
-        for (doc in oldSemantics.values()) { for (binding in doc.Bindings()) {
-            let loc = binding.location
-            if (!sources.contains(loc.path)) { continue }
-            let at = offsetAfter(loc.path, ProtocolOffset(sources[loc.path].text, loc.start))
-            let key = loc.path + ":" + at.toString() + ":" + binding.isDeclaration.toString()
-            beforeKeys.add(key)
-            if (!after.contains(key) || after[key] != identity(binding, oldExports, true)) {
-                throw IllegalArgumentException("Rename would change an existing reference binding")
-            }
-        } }
-        if (beforeKeys.size != after.size) { throw IllegalArgumentException("Rename changed the reference graph") }
     }
     func result(opened: Array<DocumentSnapshot>, documentUri: (String) -> String): JsonValue {
         let versions = HashMap<String, Int64>()

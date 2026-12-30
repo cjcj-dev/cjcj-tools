@@ -41,6 +41,11 @@ public class Package <: Serializable<Package> {
     public var linkOption: String = ""
     public var nativeCompileOption: String = ""
     public var nativeLinkOption: String = ""
+    public var hasTargetOptions: Bool = false
+    public var baseCompileOption: String = ""
+    public var baseLinkOption: String = ""
+    public var targetCompileOptions: HashMap<String, String> = HashMap<String, String>()
+    public var targetLinkOptions: HashMap<String, String> = HashMap<String, String>()
     public var path: String = ""
     public var packageConfiguration: HashMap<String, PackageConfiguration> = HashMap<String, PackageConfiguration>()
     public var targetDir: String = ""

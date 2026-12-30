@@ -226,7 +226,19 @@ class Layout {
                         let rhs = if ((syntax.binaryGroups.get(t.first) ?? t.last) == end && end > t.last) {
                             fill(nest(body, options.indentWidth))
                         } else { fill(body) }
-                        docs.add(choice(rhs, options.indentWidth, literal))
+                        let left = syntax.tokens[previous]
+                        let commentLineBreak = left.token.kind == TokenKind.COMMENT && (left.text.startsWith("//") ||
+                            t.token.Begin().line > left.token.End().line ||
+                            syntax.source.buffer[left.last..t.first].contains("\n") ||
+                            syntax.source.buffer[left.last..t.first].contains("\r"))
+                        if (commentLineBreak) {
+                            let parts = ArrayList<Doc>()
+                            parts.add(separator(previous, i, inList))
+                            parts.add(rhs)
+                            docs.add(nest(concat(parts), options.indentWidth))
+                        } else {
+                            docs.add(choice(rhs, options.indentWidth, literal))
+                        }
                         previous = stop - 1; i = stop; continue
                     }
                 }

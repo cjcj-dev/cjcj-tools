@@ -120,6 +120,7 @@ public struct CompileTask {
         public let wasmJsAssets!: ArrayList<String> = ArrayList(),
         public let wasmThreads!: Bool = false,
         public let compilerFlags!: ArrayList<String> = ArrayList(),
+        public let isPluginOutput!: Bool = false,
         public let modulePath!: String = "",
         public let packageVersion!: String = ""
     ) { }
@@ -172,6 +173,7 @@ public struct CompileTask {
         wasmJsAssets!: ?ArrayList<String> = None,
         wasmThreads!: ?Bool = None,
         compilerFlags!: ?ArrayList<String> = None,
+        isPluginOutput!: ?Bool = None,
         modulePath!: ?String = None,
         packageVersion!: ?String = None
     ): CompileTask {
@@ -219,6 +221,7 @@ public struct CompileTask {
             wasmJsAssets: wasmJsAssets ?? this.wasmJsAssets,
             wasmThreads: wasmThreads ?? this.wasmThreads,
             compilerFlags: compilerFlags ?? this.compilerFlags,
+            isPluginOutput: isPluginOutput ?? this.isPluginOutput,
             modulePath: modulePath ?? this.modulePath,
             packageVersion: packageVersion ?? this.packageVersion
         )
@@ -317,6 +320,24 @@ private func pluginDependencyTargets(module: ModuleResolve, config: BuildConfig)
     targets
 }
 
+// Propagate host requirements transitively from native plugin roots and macros during cross-compilation.
+private func pluginHostDependencies(module: ModuleResolve, config: BuildConfig): HashSet<String> {
+    let required = HashSet<String>()
+    if (!config.isCrossCompile) { return required }
+    for (i in (module.resolves.size - 1)..=0 : -1) {
+        let item = module.resolves[i]
+        let needsHost = item.pluginTarget == Some("native") || config.packageList.isMacro(item.fullName) ||
+            required.contains(item.fullName)
+        if (!needsHost) { continue }
+        required.add(item.fullName)
+        let dependencies = item.requires.iterator() |> concat(item.superPkgCfg?.subPkgSet ?? HashSet<String>())
+        for (name in dependencies) {
+            required.add(name)
+        }
+    }
+    required
+}
+
 func createCompileTasksFromResolves(
     module: ModuleResolve,
     buildConfig: BuildConfig
@@ -325,13 +346,20 @@ func createCompileTasksFromResolves(
     // So the output type has to be a part of task identifier
     let productTasks = HashMap<String, HashMap<String, TaskId>>()
     let guestTargets = pluginDependencyTargets(module, buildConfig)
+    let hostDeps = pluginHostDependencies(module, buildConfig)
+    let selectedProducers = HashSet<String>()
+    for (r in module.resolves where r.hasProdFiles) {
+        selectedProducers.add(r.fullName)
+    }
     module.resolves.iterator().fold((ArrayList<CompileTask>(), HashSet<TaskId>())) { acc, r: ResolveItem =>
         if (!r.hasProdFiles) {
             return acc
         }
         let (compileTasksData, typeInfoOnlyDeps) = acc
         let compileTasks = createPackageCompileTasks(r, buildConfig, productTasks,
-            guestTargets: guestTargets.get(r.fullName) ?? HashSet<String>())
+            guestTargets: guestTargets.get(r.fullName) ?? HashSet<String>(),
+            needsHost: hostDeps.contains(r.fullName),
+            selectedProducers: selectedProducers)
         for (compileTask in compileTasks) {
             for (depTaskId in compileTask.requireTasks
                 where compileTask.requiresOnlyTypeInfo && depTaskId.hasTypeInfo 
@@ -466,14 +494,15 @@ private func createArtifactGroup(compileTask: CompileTask): ArtifactGroup {
             if (isWasmJsTarget(compileTask.target)) {
                 return wasmJsProduct(name)
             }
-            let checkKind = if (compileTask.isMacro) { CheckContents } else { CheckExists }
+            let checkKind = if (compileTask.isMacro || compileTask.isPluginOutput) { CheckContents } else { CheckExists }
             ArtifactGroup(artifact(name, checkKind), cjo())
         case Exe => 
             let name = makeTargetExeName(compileTask.filename, compileTask.target)
             if (isWasmJsTarget(compileTask.target)) {
                 return wasmJsProduct(name)
             }
-            ArtifactGroup(artifact(name, CheckExists), cjo())
+            let checkKind = if (compileTask.isPluginOutput) { CheckContents } else { CheckExists }
+            ArtifactGroup(artifact(name, checkKind), cjo())
         case Chir => 
             let name = "${swapOrgName(compileTask.fullName)}.chir"
             ArtifactGroup(artifact(name, CheckContents), cjo())
@@ -569,7 +598,8 @@ private func registerCompilerCallTaskWithDeps(engine: IncrementalEngine, compile
         id: id,
         dependencies: deps,
         comp: comp,
-        cache: engine.cache
+        cache: engine.cache,
+        validateCached: { cached => cached.matchesSchema(artifacts) }
     )
     task.logFiles = (compileTask.outLogFile, compileTask.errLogFile)
 }
@@ -724,6 +754,7 @@ extend CompilerOptions <: SerializableIncData<CompilerOptions> {
     }
 }
 
+@Derive[Equatable]
 private enum ArtifactCheckKind <: ToString & Serializable<ArtifactCheckKind> {
     | CheckExists
     | CheckContents
@@ -859,6 +890,10 @@ private struct Artifact <: Serializable<Artifact> {
         let checkKind: ArtifactCheckKind
     ) { }
 
+    func matchesSchema(expected: Artifact): Bool {
+        path == expected.path && checkKind == expected.checkKind
+    }
+
     public func serialize(): DataModel {
         DataModelStruct()
             .add(field(PATH_FIELD, path))
@@ -899,6 +934,17 @@ private struct ArtifactGroup <: Serializable<ArtifactGroup> {
         let cjo: Artifact,
         let additional!: Array<Artifact> = []
     ) { }
+
+    func matchesSchema(expected: ArtifactGroup): Bool {
+        if (!primary.matchesSchema(expected.primary) || !cjo.matchesSchema(expected.cjo) ||
+            additional.size != expected.additional.size) {
+            return false
+        }
+        for (i in 0..additional.size) {
+            if (!additional[i].matchesSchema(expected.additional[i])) { return false }
+        }
+        true
+    }
 
     public func serialize(): DataModel {
         DataModelStruct().add(field("artifactsV2", [primary, cjo].concat(additional)))
@@ -1078,12 +1124,13 @@ private class TaskContext {
         finalizedChecker()
     }
 
-    func createTask<R>(id!: TaskId, dependencies!: Array<TaskId>, comp!: () -> R, cache!: ?IncrementalCache = None): Task<R>
+    func createTask<R>(id!: TaskId, dependencies!: Array<TaskId>, comp!: () -> R, cache!: ?IncrementalCache = None,
+        validateCached!: (R) -> Bool = { _ => true }): Task<R>
         where R <: SerializableIncData<R>
     {
         checkFinalized()
         taskGraphBuilder.add(id, incoming: dependencies, data: ())
-        let out = Task(id, cache, this, comp)
+        let out = Task(id, cache, this, comp, validateCached)
         taskStorage.add(id, out)
         out
     }
@@ -1115,11 +1162,13 @@ private abstract class ErasedTask {
 private class Task<T> <: ErasedTask where T <: SerializableIncData<T> {
     private let computation: Option<() -> T>
     private let context: TaskContext
+    private let validateCached: (T) -> Bool
 
-    init(id: TaskId, cache: ?IncrementalCache, context: TaskContext, comp: () -> T) {
+    init(id: TaskId, cache: ?IncrementalCache, context: TaskContext, comp: () -> T, validateCached: (T) -> Bool) {
         super(id, cache)
         this.computation = comp
         this.context = context
+        this.validateCached = validateCached
     }
 
     mut prop value: Option<T> {
@@ -1179,7 +1228,7 @@ private class Task<T> <: ErasedTask where T <: SerializableIncData<T> {
             if (let Some(dm) <- cache.readValue(id)) {
                 try {
                     let result = T.deserialize(dm)
-                    if (let Some(storedHash) <- cache.readOutputHash(id) && result.incHash() == storedHash) {
+                    if (validateCached(result) && let Some(storedHash) <- cache.readOutputHash(id) && result.incHash() == storedHash) {
                         this.value = result
                         return true
                     }
@@ -1197,6 +1246,38 @@ private class Task<T> <: ErasedTask where T <: SerializableIncData<T> {
             cache: None
         )
     }
+}
+
+private func linkConsumesTransitiveArchives(id: TaskId, taskStorage: ReadOnlyMap<TaskId, ErasedTask>): Bool {
+    match (id) {
+        case Link(_, _, _, _, _, _) => true
+        // Split compilation keeps the final output type in its ID, but only Link needs archives.
+        case Compile(name, target, debug, mock, outputType, suffix) =>
+            (outputType == Exe || outputType == Dynamic) &&
+                !taskStorage.contains(TaskId.Link(name, target, debug, mock, outputType, suffix))
+        case _ => false
+    }
+}
+
+private func isTransitiveArchiveProducer(id: TaskId): Bool {
+    match (id) {
+        case Compile(_, _, _, _, _, _) | Link(_, _, _, _, _, _) => true
+        case _ => false
+    }
+}
+
+private func persistentDependencies(id: TaskId, graph: DAG<TaskId, Unit>,
+    taskStorage: ReadOnlyMap<TaskId, ErasedTask>): Array<TaskId> {
+    let direct = graph.incoming(id)
+    if (!linkConsumesTransitiveArchives(id, taskStorage)) {
+        return direct
+    }
+    let deps = ArrayList<TaskId>(direct)
+    for (dependency in graph.incomingClosure([id]).toposort
+        where dependency != id && isTransitiveArchiveProducer(dependency) && !direct.contains(dependency)) {
+        deps.add(dependency)
+    }
+    deps.toArray()
 }
 
 // INCREMENTAL ENGINE
@@ -1276,7 +1357,8 @@ private class IncrementalEngine {
                 continue
             }
             isClean &&= areDepsClean
-            isClean &&= cache.computeDependenciesHash(dependencies) == cache.readInputHash(id)
+            let hashDeps = persistentDependencies(id, graph, taskContext.taskStorage)
+            isClean &&= cache.computeDependenciesHash(hashDeps) == cache.readInputHash(id)
             isClean &&= taskContext.taskStorage[id].readValidCachedValue()
 
             if (!isClean) {
@@ -1307,6 +1389,12 @@ private class IncrementalEngine {
         let result = rebuilder.rebuild()
         rebuiltTasks.add(all: rebuilder.getRebuiltTasks())
 
+        // Invalidate failed or cancelled consumers before persisting the cache so
+        // stale outputs on disk cannot pass the next incremental build.
+        for (id in dirtyGraph.toposort where rebuilder.isFailedOrIncomplete(id)) {
+            cache.remove(id)
+        }
+
         cache.storeCache()
 
         finalized = true
@@ -1330,7 +1418,9 @@ private class IncrementalEngine {
 // Returns an array of compiler calls, which are required to compile a package
 func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
     productTasks: HashMap<String, HashMap<String, TaskId>>,
-    guestTargets!: HashSet<String> = HashSet()): ArrayList<CompileTask> {
+    guestTargets!: HashSet<String> = HashSet(),
+    needsHost!: Bool = false,
+    selectedProducers!: HashSet<String> = HashSet()): ArrayList<CompileTask> {
     // Common to all tasks, but needs to be embedded in CompileTask struct
     let isDebug = buildConfig.isDebug
     let isCov = buildConfig.isCov
@@ -1371,11 +1461,16 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
         productTasks.add(target, targetProducts)
         let hostProducts = productTasks.get(targetConfigName) ?? HashMap<String, TaskId>()
 
-        let compileOption = if (isNativeForCross) {
+        let useNativeConfig = isNativeForCross || (host && buildConfig.isCrossCompile)
+        let compileOption = if (useNativeConfig) {
             r.nativeCompileOption
+        } else if (let Some(gt) <- guestTarget) {
+            if (r.hasTargetOptions) {
+                r.targetCompileOptions.get(gt) ?? r.baseCompileOption
+            } else { r.compileOption }
         } else { r.compileOption }
 
-        let overrideOption = if (isNativeForCross) {
+        let overrideOption = if (useNativeConfig) {
             buildConfig.globalConfig.nativeOverrideOption
         } else { buildConfig.globalConfig.overrideCompileOption }
 
@@ -1386,8 +1481,14 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
             !hasLtoCompileOption(compileOption) && !hasLtoCompileOption(overrideOption) &&
             !customizedOption.iterator().any { option => hasLtoCompileOption(option) }
 
-        let linkOption = if (isNativeForCross) {
+        let linkOption = if (useNativeConfig) {
             r.nativeLinkOption
+        } else if (let Some(gt) <- guestTarget) {
+            let guestBaseLink = if (r.hasTargetOptions) {
+                r.targetLinkOptions.get(gt) ?? r.baseLinkOption
+            } else { r.linkOption }
+            let baseLinkOption = buildConfig.cliOverrideLinkOption ?? guestBaseLink
+            combineOptionString(baseLinkOption, buildConfig.cliLinkOption)
         } else if (isMacro) {
             r.linkOption
         } else {
@@ -1432,8 +1533,9 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
 
             let taskId = TaskId.Compile(fullName, target, isDebug, mockSupported, outputType, sourceSetDir)
 
-            let pluginOutput = r.isPluginRoot() && product && !requiredForTests &&
-                !(r.pluginTarget == Some("native") && guestTarget.isSome())
+            let matchesPluginAbi = (r.pluginTarget == Some("wasm") && isWasm) ||
+                (r.pluginTarget == Some("native") && host)
+            let pluginOutput = r.isPluginRoot() && product && !requiredForTests && matchesPluginAbi
             let filename = if (pluginOutput) {
                 fullName
             } else if (outputType == Exe && buildConfig.packageList.exe.size <= 1 && !COMMON_INFO.inWorkspace) {
@@ -1464,7 +1566,14 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
             for (name in requireTasksIterable) {
                 let isMacroName = buildConfig.packageList.isMacro(name)
                 let depProducts = if (isMacroName) { hostProducts } else { targetProducts }
-                let producer = depProducts.get(name) ?? continue
+                let producer = match (depProducts.get(name)) {
+                    case Some(p) => p
+                    case None =>
+                        if (selectedProducers.contains(name) && name != fullName) {
+                            throw Exception("Missing ${if (isMacroName) { "host macro" } else { target }} producer for dependency '${name}' required by '${fullName}'")
+                        }
+                        continue
+                }
                 if (requiresOnlyTypeInfo && pipelineParallel && !isMacroName) {
                     let suffix = productSuffixes.get(name) ?? ""
                     requireTasks.add(TaskId.Monitor(name, target, isDebug, mockSupported, suffix))
@@ -1533,7 +1642,8 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
                 wasmThreads: buildConfig.wasmThreads,
                 compilerFlags: if (isNativeForCross || isMacro || (host && buildConfig.isCrossCompile)) {
                     ArrayList<String>()
-                } else { buildConfig.compilerFlags },
+                } else { compilerFlagsForTarget(buildConfig.compilerFlags, target) },
+                isPluginOutput: pluginOutput,
                 modulePath: r.modulePath,
                 packageVersion: r.version
             )
@@ -1575,14 +1685,15 @@ func createPackageCompileTasks(r: ResolveItem, buildConfig: BuildConfig,
 
     let result = ArrayList<CompileTask>()
 
-    assertion { r.targetPlatform || r.nativePlatform }
-    if (r.nativePlatform) {
+    let hostRequired = r.nativePlatform || needsHost
+    assertion { r.targetPlatform || hostRequired }
+    if (hostRequired) {
         result.add(all: createForTarget(isNativeForCross: true))
     }
     if (r.targetPlatform) {
         if (!isMacro && r.pluginTarget == Some("wasm")) {
             result.add(all: createForTarget(guestTarget: pluginGuestTarget(r)))
-        } else if (!(r.nativePlatform && r.pluginTarget == Some("native"))) {
+        } else if (!(hostRequired && r.pluginTarget == Some("native"))) {
             result.add(all: createForTarget())
         }
     }
@@ -1742,7 +1853,9 @@ private class Rebuilder {
                     workers.add(spawn { => workerLoop() })
                 }
             } catch (e: Exception) {
-                cancelBuild(e)
+                cancelBuild(e.message)
+            } catch (e: Error) {
+                cancelBuild(e.message)
             }
             for (worker in workers) { worker.get() }
             // Only producers add monitors. Once joined, the list is final.
@@ -1768,7 +1881,7 @@ private class Rebuilder {
         for (_ in 0..workerCount) { readyQueue.add(None) }
     }
 
-    private func cancelBuild(error: Exception): Unit {
+    private func cancelBuild(message: String): Unit {
         synchronized(stateMutex) {
             if (cancelled) { return }
             cancelled = true
@@ -1777,7 +1890,7 @@ private class Rebuilder {
                 channel.add((MonitorNotification.Failed, "cancellation"))
             }
         }
-        eprintln(tr("Error: build scheduler failed: ${error.message}", "错误：构建调度失败：${error.message}"))
+        eprintln(tr("Error: build scheduler failed: ${message}", "错误：构建调度失败：${message}"))
     }
 
     private func workerLoop(): Unit {
@@ -1793,7 +1906,9 @@ private class Rebuilder {
         } catch (e: Exception) {
             // A spawn failure has no monitor future to join. Wake the pool
             // here, before the main thread waits on any particular worker.
-            cancelBuild(e)
+            cancelBuild(e.message)
+        } catch (e: Error) {
+            cancelBuild(e.message)
         }
     }
 
@@ -1841,6 +1956,14 @@ private class Rebuilder {
 
     func getRebuiltTasks(): HashSet<TaskId> {
         rebuiltTasks
+    }
+
+    func isFailedOrIncomplete(id: TaskId): Bool {
+        if (cancelled) { return true }
+        match (results.get(id)) {
+            case Some(Rebuild) | Some(Cached) => false
+            case _ => true
+        }
     }
 
     private func withSemaphore<T>(canAcquire: Bool, body: () -> T): T {
@@ -1912,19 +2035,8 @@ private class Rebuilder {
         }
     }
 
-    private func linkConsumesTransitiveArchives(id: TaskId): Bool {
-        match (id) {
-            case Link(_, _, _, _, _, _) => true
-            // Split compilation keeps the final output type in its ID, but only Link needs archives.
-            case Compile(name, target, debug, mock, outputType, suffix) =>
-                (outputType == Exe || outputType == Dynamic) &&
-                    !taskStorage.contains(TaskId.Link(name, target, debug, mock, outputType, suffix))
-            case _ => false
-        }
-    }
-
     private func depsToWaitFor(id: TaskId): Array<TaskId> {
-        if (linkConsumesTransitiveArchives(id)) {
+        if (linkConsumesTransitiveArchives(id, taskStorage)) {
             let directDeps = dirtyGraph.incoming(id)
             let depsToWait = ArrayList<TaskId>(directDeps)
             for (dependency in dirtyGraph.incomingClosure([id]).toposort
@@ -1964,7 +2076,7 @@ private class Rebuilder {
             return Fatal
         }
 
-        let dependencies = taskGraph.incoming(id)
+        let dependencies = persistentDependencies(id, taskGraph, taskStorage)
 
         try {
             if (incremental && cutoff && dependenciesResult.cached) {
@@ -2041,6 +2153,74 @@ func rebuildWithMonitors(cachePath: Path, spawnMonitor: (() -> Unit) -> Future<U
         cutoff: false, incremental: false, spawnMonitor: spawnMonitor).rebuild()
 }
 
+@When[test]
+func verifyPluginArtifactCheckKindAndLegacyRejection(outputType: OutputType, target: String): Bool {
+    let task = CompileTask(
+        id: TaskId.Compile("plug", target, false, false, outputType, ""),
+        targetPath: "target",
+        fullName: "plug",
+        filename: "plug",
+        outputType: outputType,
+        target: target,
+        isPluginOutput: true
+    )
+    let group = createArtifactGroup(task)
+    let legacy = ArtifactGroup(Artifact(group.primary.path, CheckExists), group.cjo)
+    group.primary.checkKind == CheckContents && !legacy.matchesSchema(group) && group.matchesSchema(group)
+}
+
+@When[test]
+func verifyFailedConsumerInvalidationAndTransitiveHash(root: Path): Bool {
+    let cachePath = root.join(".dep-cache")
+    let leafA = root.join("libleaf.a").toString()
+    let leafCjo = root.join("leaf.cjo").toString()
+    let midA = root.join("libmid.a").toString()
+    let midCjo = root.join("mid.cjo").toString()
+    let appExe = root.join("app").toString()
+    let appCjo = root.join("app.cjo").toString()
+    File.writeTo(leafA, "leaf-v1".toArray())
+    File.writeTo(leafCjo, "leaf-cjo-same".toArray())
+    File.writeTo(midA, "mid-v1".toArray())
+    File.writeTo(midCjo, "mid-cjo-same".toArray())
+    File.writeTo(appExe, "app-v1".toArray())
+    File.writeTo(appCjo, "app-cjo-same".toArray())
+
+    let leafId = TaskId.Compile("leaf", targetConfigName, false, false, Static, "")
+    let midId = TaskId.Compile("mid", targetConfigName, false, false, Static, "")
+    let appId = TaskId.Compile("app", targetConfigName, false, false, Exe, "")
+
+    func runBuild(leafBytes: String, failApp: Bool): (TaskResult, Bool) {
+        let appRan = AtomicBool(false)
+        let engine = IncrementalEngine(cacheLocation: cachePath)
+        let ctx = engine.taskContext
+        let leafTask = ctx.createTask(id: leafId, dependencies: [], comp: { =>
+            File.writeTo(leafA, leafBytes.toArray())
+            ArtifactGroup(Artifact(leafA, CheckContents), Artifact(leafCjo, CheckContents))
+        }, cache: engine.cache)
+        let leafCjoTask = leafTask.map { ag => ag.cjo }
+        let _ = ctx.createTask(id: midId, dependencies: [leafCjoTask.id], comp: { =>
+            ArtifactGroup(Artifact(midA, CheckContents), Artifact(midCjo, CheckContents))
+        }, cache: engine.cache)
+        let _ = ctx.createTask(id: appId, dependencies: [midId], comp: { =>
+            appRan.store(true)
+            if (failApp) { throw Exception("injected link failure") }
+            File.writeTo(appExe, ("app-" + leafBytes).toArray())
+            ArtifactGroup(Artifact(appExe, CheckExists), Artifact(appCjo, CheckContents))
+        }, cache: engine.cache)
+        engine.askAll()
+        (engine.execute(), appRan.load())
+    }
+
+    let (r1, ran1) = runBuild("leaf-v1", false)
+    if (r1 != Rebuild || !ran1) { return false }
+    File.writeTo(leafA, "leaf-v2".toArray())
+    let (r2, ran2) = runBuild("leaf-v2", true)
+    if (r2 != Fatal || !ran2) { return false }
+    let (r3, ran3) = runBuild("leaf-v2", false)
+    if (r3 != Rebuild || !ran3) { return false }
+    String.fromUtf8(File.readFrom(appExe)) == "app-leaf-v2"
+}
+
 // CACHING
 
 // Non-cacheable data (e.g. root inputs, always computed)
@@ -2112,6 +2292,11 @@ private class IncrementalCache {
         } else {
             inMemoryCache.add(id, outputHash)
         }
+    }
+
+    func remove(id: TaskId): Unit {
+        persistentCache.remove(id)
+        inMemoryCache.remove(id)
     }
 
     func readValue(id: TaskId): ?DataModel {

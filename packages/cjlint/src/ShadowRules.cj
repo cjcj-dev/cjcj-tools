@@ -47,10 +47,17 @@ class ShadowCheck {
     let deferred = HashMap<Node, HashMap<String, ArrayList<Decl>>>()
     let engine: RuleEngine
     let reported = HashSet<Decl>()
+    let instanceMembers = HashSet<Decl>()
     let functionBlocks = HashSet<Node>()
     let savedStatic = HashMap<Node, Bool>()
     var staticContext = false
     init(engine: RuleEngine) { this.engine = engine }
+    private func isTypeMemberContainer(node: Node): Bool {
+        node is ClassBody || node is InterfaceBody || node is StructBody || node is EnumDecl || node is ExtendDecl
+    }
+    private func visibleInContext(previous: Decl, inStatic: Bool): Bool {
+        !inStatic || !instanceMembers.contains(previous)
+    }
     func members(node: Node): ArrayList<Node> {
         if (functionBlocks.contains(node)) { return ArrayList<Node>() }
         return shadowMembers(node)
@@ -65,7 +72,7 @@ class ShadowCheck {
     func enter(node: Node): Unit {
         if (node.astKind == ASTKind.FILE) {
             variables.clear(); functions.clear(); deferred.clear(); reported.clear()
-            functionBlocks.clear(); savedStatic.clear(); staticContext = false
+            instanceMembers.clear(); functionBlocks.clear(); savedStatic.clear(); staticContext = false
         }
         if (let Some(body) <- (node as FuncBody)) {
             savedStatic[node] = staticContext
@@ -73,6 +80,7 @@ class ShadowCheck {
             if (let Some(block) <- body.body) { functionBlocks.add(block) }
         }
         let isStatic = staticContext
+        let typeBody = isTypeMemberContainer(node)
         for (member in members(node)) {
             if (let Some(variable) <- (member as VarDecl)) {
                 if (variable.astKind != ASTKind.VAR_DECL) { continue }
@@ -80,8 +88,7 @@ class ShadowCheck {
                 for ((_, candidates) in functions) {
                     if (!candidates.isEmpty()) {
                         let previous = candidates[candidates.size - 1]
-                        if (previous.identifier.GetRawText() == name &&
-                            (!isStatic || previous.TestAttr(Attribute.STATIC) || previous.TestAttr(Attribute.GLOBAL))) {
+                        if (previous.identifier.GetRawText() == name && visibleInContext(previous, isStatic)) {
                             report(variable, previous)
                         }
                     }
@@ -99,22 +106,25 @@ class ShadowCheck {
                 }
                 if (!stack.isEmpty()) {
                     let previous = stack[stack.size - 1]
-                    if (!isStatic || previous.TestAttr(Attribute.STATIC) || previous.TestAttr(Attribute.GLOBAL)) { report(variable, previous) }
+                    if (visibleInContext(previous, isStatic)) { report(variable, previous) }
                 }
+                if (typeBody && !variable.TestAttr(Attribute.STATIC)) { instanceMembers.add(variable) }
                 stack.add(variable)
             } else if (let Some(function) <- (member as FuncDecl)) {
                 if (function.astKind != ASTKind.FUNC_DECL) { continue }
                 if (let Some(stack) <- variables.get(function.identifier.GetRawText())) {
                     if (!stack.isEmpty()) {
                         let previous = stack[stack.size - 1]
-                        if (!function.TestAttr(Attribute.STATIC) || previous.TestAttr(Attribute.STATIC) ||
-                            previous.TestAttr(Attribute.GLOBAL)) { report(function, previous) }
+                        if (visibleInContext(previous, isStatic || function.TestAttr(Attribute.STATIC))) { report(function, previous) }
                     }
                 }
                 if (let Some(key) <- shadowFunctionKey(function)) {
                     if (!functions.contains(key)) { functions[key] = ArrayList<Decl>() }
                     let stack = functions[key]
-                    if (!stack.isEmpty()) { report(function, stack[stack.size - 1]) }
+                    if (!stack.isEmpty() && visibleInContext(stack[stack.size - 1], isStatic || function.TestAttr(Attribute.STATIC))) {
+                        report(function, stack[stack.size - 1])
+                    }
+                    if (typeBody && !function.TestAttr(Attribute.STATIC)) { instanceMembers.add(function) }
                     stack.add(function)
                 }
             }
@@ -126,6 +136,7 @@ class ShadowCheck {
         for (member in members(node)) {
             if (let Some(variable) <- (member as VarDecl)) {
                 if (variable.astKind != ASTKind.VAR_DECL) { continue }
+                instanceMembers.remove(variable)
                 let name = variable.identifier.GetRawText()
                 names.add(name)
                 if (let Some(stack) <- variables.get(name)) {
@@ -134,6 +145,7 @@ class ShadowCheck {
                 }
             } else if (let Some(function) <- (member as FuncDecl)) {
                 if (function.astKind != ASTKind.FUNC_DECL) { continue }
+                instanceMembers.remove(function)
                 if (let Some(key) <- shadowFunctionKey(function)) {
                     if (let Some(stack) <- functions.get(key)) {
                         if (!stack.isEmpty()) { stack.remove(at: stack.size - 1) }
