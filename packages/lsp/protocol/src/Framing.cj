@@ -11,9 +11,12 @@ import std.convert.*
 public class MessageFramer {
     private static const MAX_CONTENT_LENGTH: Int64 = 33554432
     private static const MAX_HEADER_BYTES: Int64 = 65536
+    private static const RESYNC_TAIL_BYTES: Int64 = 64
+    private static let CONTENT_LENGTH_PREFIX: Array<UInt8> = "Content-Length:".toArray()
     private var pending = ArrayList<UInt8>()
     private var contentLength: Int64 = -1
     private var discardRemaining: Int64 = 0
+    private var resync: Bool = false
     public init() {}
 
     public func FeedChunk(bytes: Array<UInt8>): Unit {
@@ -31,6 +34,46 @@ public class MessageFramer {
         pending.add(all: bytes)
     }
 
+    private func rejectAndResync(message: String): Nothing {
+        resync = true
+        throw IllegalArgumentException(message)
+    }
+
+    private func findResyncHeaderStart(): Int64 {
+        let prefixLen = CONTENT_LENGTH_PREFIX.size
+        let total = pending.size
+        var i: Int64 = 0
+        while (i + prefixLen < total) {
+            var matched = true
+            var k: Int64 = 0
+            while (k < prefixLen) {
+                if (pending[i + k] != CONTENT_LENGTH_PREFIX[k]) {
+                    matched = false
+                    break
+                }
+                k++
+            }
+            if (matched) {
+                var j = i + prefixLen
+                while (j < total && (pending[j] == 32 || pending[j] == 9)) { j++ }
+                let digitsStart = j
+                while (j < total && pending[j] >= 48 && pending[j] <= 57) { j++ }
+                let digitCount = j - digitsStart
+                if (digitCount >= 1 && digitCount <= 18) {
+                    while (j < total && (pending[j] == 32 || pending[j] == 9)) { j++ }
+                    if (j < total && pending[j] == 13 && j + 1 < total && pending[j + 1] == 10) {
+                        return i
+                    }
+                    if (j < total && pending[j] == 10) {
+                        return i
+                    }
+                }
+            }
+            i++
+        }
+        return -1
+    }
+
     public func TryReadMessage(): Option<String> {
         if (discardRemaining > 0) {
             if (pending.size <= discardRemaining) {
@@ -41,6 +84,19 @@ public class MessageFramer {
             let offset = discardRemaining
             discardRemaining = 0
             pending = ArrayList<UInt8>(pending.toArray()[offset..pending.size])
+        }
+        if (resync) {
+            let start = findResyncHeaderStart()
+            if (start < 0) {
+                if (pending.size > RESYNC_TAIL_BYTES) {
+                    pending = ArrayList<UInt8>(pending.toArray()[(pending.size - RESYNC_TAIL_BYTES)..pending.size])
+                }
+                return None
+            }
+            if (start > 0) {
+                pending = ArrayList<UInt8>(pending.toArray()[start..pending.size])
+            }
+            resync = false
         }
         if (contentLength < 0) {
             var boundary: Int64 = -1
@@ -56,7 +112,7 @@ public class MessageFramer {
             if (boundary < 0) {
                 if (pending.size > MAX_HEADER_BYTES) {
                     pending.clear()
-                    throw IllegalArgumentException("Header too large")
+                    rejectAndResync("Header too large")
                 }
                 return None
             }
@@ -65,7 +121,7 @@ public class MessageFramer {
             let header = try {
                 String.fromUtf8(headerBytes)
             } catch (_: Exception) {
-                throw IllegalArgumentException("Invalid frame header encoding")
+                rejectAndResync("Invalid frame header encoding")
             }
             var length: Int64 = 0
             var hasLength = false
@@ -74,16 +130,16 @@ public class MessageFramer {
                 if (trimmed.startsWith("#")) { continue }
                 if (trimmed.startsWith("Content-Length:")) {
                     let raw = trimmed[15..trimmed.size].trimAscii()
-                    if (raw.isEmpty()) { throw IllegalArgumentException("Missing Content-Length") }
+                    if (raw.isEmpty()) { rejectAndResync("Missing Content-Length") }
                     for (byte in raw.toArray()) {
-                        if (byte < 48 || byte > 57) { throw IllegalArgumentException("Invalid Content-Length") }
+                        if (byte < 48 || byte > 57) { rejectAndResync("Invalid Content-Length") }
                     }
-                    if (raw.size > 18) { throw IllegalArgumentException("Invalid Content-Length") }
+                    if (raw.size > 18) { rejectAndResync("Invalid Content-Length") }
                     length = Int64.parse(raw)
                     hasLength = true
                 }
             }
-            if (!hasLength || length <= 0) { throw IllegalArgumentException("Invalid Content-Length") }
+            if (!hasLength || length <= 0) { rejectAndResync("Invalid Content-Length") }
             if (length > MAX_CONTENT_LENGTH) {
                 if (pending.size <= length) {
                     discardRemaining = length - pending.size
@@ -112,7 +168,7 @@ public class MessageFramer {
     }
 
     public func EndOfInput(): Unit {
-        if (contentLength >= 0 || discardRemaining > 0 || !pending.isEmpty()) { throw IllegalArgumentException("Truncated protocol frame") }
+        if (contentLength >= 0 || discardRemaining > 0 || resync || !pending.isEmpty()) { throw IllegalArgumentException("Truncated protocol frame") }
     }
 }
 
