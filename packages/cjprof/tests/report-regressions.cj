@@ -72,4 +72,45 @@ main(args: Array<String>) {
     let cut = view.types[1+51]
     check(view.cutoffCount == 51 && cut.depth == 1 && cut.objects.size == 51, "nested cutoff count")
     check(cut.retained == 5100 && cut.shallow == 5100, "cutoff retains descendants once")
+
+    // 1. Non-NUL framing byte at header offset 21 must be rejected.
+    let badHeader = BinaryWriter()
+    badHeader.raw("CANGJIE PROFILE 1.0.2".toArray()); badHeader.big(1, 1); badHeader.big(4, 4); badHeader.big(0, 8)
+    var rejectedBadNul = false
+    try {
+        Profile().parse(badHeader.bytes.toArray())
+    } catch (_: IllegalArgumentException) {
+        rejectedBadNul = true
+    }
+    check(rejectedBadNul, "reject non-NUL header byte at offset 21")
+
+    // 2. Duplicate (period, trace) sample records accumulate additively.
+    let dup = BinaryWriter()
+    dup.raw("CANGJIE PROFILE 1.0.2".toArray()); dup.big(0, 1); dup.big(4, 4); dup.big(0, 8)
+    dup.big(13, 1); dup.big(24, 8); dup.big(1000, 4); dup.big(2, 4)
+    dup.big(1, 4); dup.big(7, 4)
+    dup.big(2, 4); dup.big(7, 4)
+    dup.big(13, 1); dup.big(16, 8); dup.big(1000, 4); dup.big(1, 4)
+    dup.big(4, 4); dup.big(7, 4)
+    let dupProfile = Profile()
+    dupProfile.parse(dup.bytes.toArray())
+    check(dupProfile.samples[1000][7] == 7, "accumulate duplicate period/trace sample counts")
+
+    // 3. ProfileWriter saturates counts >= 2^32 to UInt32.Max instead of truncating to 0.
+    let writer = ProfileWriter()
+    writer.sample(["leaf", "root"])
+    writer.counts[0] = 0x1_0000_0000u64
+    let satPath = args[0] + "/saturated.data"
+    writer.write(satPath, 1000)
+    let satProfile = Profile.load(satPath)
+    check(satProfile.samples[1000][1] == UInt64(UInt32.Max), "saturate 4-byte wire sample count")
+
+    // 4. percent() avoids UInt64 overflow on large inputs and preserves exact rounding.
+    let limit = UInt64.Max / 10000
+    check(percent(limit, limit) == "100.00", "percent no overflow at limit")
+    check(percent(UInt64.Max, UInt64.Max) == "100.00", "percent no overflow at UInt64.Max")
+    check(percent(UInt64.Max - 1, UInt64.Max) == "100.00", "percent no overflow near UInt64.Max")
+    check(percent(1, 3) == "33.33", "percent exact round down")
+    check(percent(2, 3) == "66.67", "percent exact round up")
+    check(percent(0, 0) == "0.00", "percent zero total")
 }

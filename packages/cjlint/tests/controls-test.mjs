@@ -30,7 +30,12 @@ const cases=[
  {name:'directory-exclusion',error:true},
  {name:'explicit-cfg',cfg:'main.cj\n',cfgName:'custom.cfg',args:['-e','custom.cfg'],count:0},
  {name:'parent-exclude-control',subdir:'nested',args:['-e','nested/ !nested/main.cj'],count:0},
- {name:'recursive-zero-components',args:['-e','**/main.cj'],count:0}
+ {name:'recursive-zero-components',args:['-e','**/main.cj'],count:0},
+ {name:'diagnostic-exclude-path-boundary',exclude:[{path:'in.cj',line:'1',column:'12'}],count:1},
+ {name:'comment-same-line-zh',args:['--lang','zh'],source:'public let value = 1 // cjlint-ignore !G.DCL.02\n',count:0},
+ {name:'diagnostic-exclude-zh',args:['--lang','zh'],exclude:[{path:'main.cj',line:'1',column:'12'}],count:0},
+ {name:'unmatched-end-does-not-suppress',source:'public let value = 1 // cjlint-ignore -end !G.DCL.02\n',count:1},
+ {name:'two-inclusions-keep-file',subdir:'a',args:['-e','!a/ !a/main.cj'],count:1}
 ];
 for(const c of cases){
  const root=path.join(work,c.name),src=path.join(root,'src');fs.mkdirSync(path.join(src,c.subdir??''),{recursive:true});

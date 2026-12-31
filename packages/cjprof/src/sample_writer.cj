@@ -28,7 +28,10 @@ class ProfileWriter {
             for(name in stacks[i]){out.big(strings[name],4)};total+=counts[i]
         }
         out.number(13,1);out.big(UInt64(8+stacks.size*8),8);out.big(1000000/frequency,4);out.big(UInt64(stacks.size),4)
-        for(i in 0..stacks.size){out.big(counts[i],4);out.big(UInt64(i+1),4)}
+        for(i in 0..stacks.size){
+            let wireCount = if (counts[i] > UInt64(UInt32.Max)) { UInt64(UInt32.Max) } else { counts[i] }
+            out.big(wireCount,4);out.big(UInt64(i+1),4)
+        }
         File.writeTo(file,out.bytes.toArray());println(tr("Recorded ${total} samples in ${stacks.size} stacks to '${file}'.",
             "已将 ${total} 个样本（${stacks.size} 个调用栈）记录到 '${file}'。"))
     }

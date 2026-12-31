@@ -106,6 +106,9 @@ class Profile {
     func parse(bytes: Array<UInt8>): Unit {
         let c = Cursor(bytes)
         let header = c.take(22)
+        if (header[21] != 0) {
+            throw IllegalArgumentException(tr("invalid profile magic", "无效的剖析数据文件标识"))
+        }
         let magic = String.fromUtf8(header[0..21].toArray())
         if (magic == "CANGJIE PROFILE 1.0.1") { version = 1 }
         else if (magic == "CANGJIE PROFILE 1.0.2") { version = 2 }
@@ -157,7 +160,8 @@ class Profile {
                     if (count > (c.limit-c.pos)/8) { throw IllegalArgumentException("truncated samples") }
                     for (_ in 0..count) {
                         let n = c.number(4); let trace = c.number(4)
-                        entries[trace] = n
+                        let prev = entries.get(trace) ?? 0
+                        entries[trace] = if (prev > UInt64.Max - n) { UInt64.Max } else { prev + n }
                     }
                     samples[period] = entries
                 case _ => c.pos = end

@@ -196,18 +196,39 @@ public func printCoverageData(options: Command, gcovFile: String, gcovData: Gcov
     return
 }
 
+func saturatingAdd(a: Int64, b: Int64): Int64 {
+    if (b > 0 && a > Int64.Max - b) { return Int64.Max }
+    if (b < 0 && a < Int64.Min - b) { return Int64.Min }
+    return a + b
+}
+
 func processGcovBranch(lineno: Int64, line: String, branches: HashMap<Int64, HashMap<Int64, Int64>>): Bool {
-    var branchSubMap = HashMap<Int64, Int64>()
+    if (lineno <= 0) {
+        return false
+    }
     var lineStr = line.trimAscii()
     var fields = lineStr.split(" ", removeEmpty: true)
-    var branchField = Int64.parse(fields[1])
+    if (fields.size < 4) {
+        return false
+    }
+    let branchField = Int64.tryParse(fields[1]) ?? return false
 
-    if (branches.contains(lineno)) {
-        branchSubMap = branches[lineno].clone()
+    var branchSubMap = if (branches.contains(lineno)) {
+        branches[lineno].clone()
+    } else {
+        HashMap<Int64, Int64>()
     }
 
-    // "branch  xxx never executed", if gcov showed like this, the branch count show be assigned as 0.
-    branchSubMap[branchField] = Int64.tryParse(fields[3]) ?? 0
+    // "branch  xxx never executed", if gcov showed like this, the branch count should be assigned as 0.
+    let count = Int64.tryParse(fields[3]) ?? 0
+    if (count < 0) {
+        return false
+    }
+    if (let Some(prev) <- branchSubMap.get(branchField)) {
+        branchSubMap[branchField] = saturatingAdd(prev, count)
+    } else {
+        branchSubMap[branchField] = count
+    }
     branches[lineno] = branchSubMap
     return true
 }
@@ -268,6 +289,9 @@ func supportPathRegex(path: String, srcPath: String): Bool {
 func parseGcovHead(gcovFile: String, options: Command, logger: SimpleLogger): (Bool, String, Array<String>) {
     var srcFileName = ""
     var fileLines = getFileLines(gcovFile)
+    if (fileLines.isEmpty()) {
+        return (false, "", fileLines)
+    }
     var firstLine = fileLines[0]
     var segments = firstLine.split(":", GCOV_SPLIT_NUM)
 
@@ -321,7 +345,7 @@ func parseGcovHead(gcovFile: String, options: Command, logger: SimpleLogger): (B
     return (true, srcFileName, fileLines)
 }
 
-func processGcovBody(lines: Array<String>): (Bool, GcovData) {
+func processGcovBody(lines: Array<String>, maxLine!: Int64 = Int64.Max): (Bool, GcovData) {
     var gcovData = GcovData()
     var lineno: Int64 = -1
     for (line in lines[1..]) {
@@ -338,24 +362,52 @@ func processGcovBody(lines: Array<String>): (Bool, GcovData) {
 
         if (segments.size > 1) {
             lineno = Int64.tryParse(segments[1].trimAscii()) ?? -1
-            if (lineno == -1) {
+            if (lineno < 0) {
                 eprintln(tr("can not get line number, line: ${line}}", "无法获取行号，行内容：${line}}"))
                 return (false, gcovData)
+            }
+            if (lineno == 0) {
+                if (first[0] == UInt8(UInt32(r'-'))) {
+                    continue
+                }
+                eprintln(tr("can not get line number, line: ${line}}", "无法获取行号，行内容：${line}}"))
+                return (false, gcovData)
+            }
+            if (lineno > maxLine) {
+                lineno = -1
+                continue
             }
         }
 
         if (first[0] == UInt8(UInt32(r'-')) || newLine.contains("@Test")) {
-            gcovData.noncode.add(lineno)
+            if (lineno > 0) {
+                gcovData.noncode.add(lineno)
+            }
         } else if (first[0] == UInt8(UInt32(r'#'))) {
+            if (lineno <= 0) {
+                eprintln(tr("can not get line number, line: ${line}}", "无法获取行号，行内容：${line}}"))
+                return (false, gcovData)
+            }
             gcovData.uncovered.add(lineno)
         } else if (first[0] >= UInt8(UInt32(r'0')) && first[0] <= UInt8(UInt32(r'9'))) {
+            if (lineno <= 0) {
+                eprintln(tr("can not get line number, line: ${line}}", "无法获取行号，行内容：${line}}"))
+                return (false, gcovData)
+            }
             var num = Int64.tryParse(first) ?? -1
-            if (num == -1) {
+            if (num < 0) {
                 eprintln("cat not get hit times, line: ${line}, first segment: ${first}")
                 return (false, gcovData)
             }
-            gcovData.covered.add(lineno)
+            if (num > 0) {
+                gcovData.covered.add(lineno)
+            } else {
+                gcovData.uncovered.add(lineno)
+            }
         } else if (first.startsWith("branch")) {
+            if (lineno <= 0) {
+                continue
+            }
             var ret = processGcovBranch(lineno, line, gcovData.branches)
             if (!ret) {
                 eprintln(tr("process branches info failed.", "处理分支信息失败。"))
@@ -414,7 +466,8 @@ public func processAllGcov(gcovFiles: HashSet<String>, options: Command): HashMa
         foundSrcFileFlag = true
 
         // Cangjie does not support usage such as (xx, yy) = functionxxx(), which (xx, yy) are declared before
-        var (retBody, gcovData) = processGcovBody(lines)
+        let srcLineCount = getFileLines(srcFileName).size
+        var (retBody, gcovData) = processGcovBody(lines, maxLine: srcLineCount)
         if (!retBody) {
             logger.log(LogLevel.WARN, tr("process gcov body failed, gcov file: ${gcovFile}",
                 "处理 gcov 文件内容失败，gcov 文件：${gcovFile}"))
@@ -448,7 +501,7 @@ public func mergeBranchData(data1: HashMap<Int64, Int64>, data2: HashMap<Int64, 
         if (!newData.contains(key)) {
             newData[key] = value
         } else {
-            newData[key] = newData[key] + value
+            newData[key] = saturatingAdd(newData[key], value)
         }
     }
     return newData

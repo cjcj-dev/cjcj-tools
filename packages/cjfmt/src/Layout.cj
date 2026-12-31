@@ -68,6 +68,9 @@ class Layout {
             if (i == lines.size - 1 && line.isEmpty()) { break }
             docs.add(hard()); docs.add(text(" *" + if (line.isEmpty()) { "" } else { " " + line }))
         }
+        if (lines[0].trimAscii().isEmpty() && docs.size == 1) {
+            return text(openerForEmpty(docComment))
+        }
         docs.add(hard()); docs.add(text(" */"))
         return concat(docs)
     }

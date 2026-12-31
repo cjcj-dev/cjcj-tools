@@ -8,7 +8,34 @@ import std.fs.*
 import std.sort.*
 
 func percent(part: UInt64, total: UInt64): String {
-    let p: UInt64 = if (total == 0) { 0 } else { (part*10000 + total/2)/total }
+    if (total == 0) { return "0.00" }
+    let q = part / total
+    let r = part % total
+    // Compute floor((r * 10000 + floor(total / 2)) / total) without UInt64 overflow.
+    var quot: UInt64 = 0
+    var rem: UInt64 = 0
+    var bit: Int64 = 13
+    while (bit >= 0) {
+        quot <<= 1
+        if (rem >= total - rem) {
+            rem -= total - rem
+            quot += 1
+        } else {
+            rem += rem
+        }
+        if (((10000u64 >> UInt64(bit)) & 1u64) != 0u64) {
+            if (rem >= total - r) {
+                rem -= total - r
+                quot += 1
+            } else {
+                rem += r
+            }
+        }
+        bit--
+    }
+    if (rem >= total - total / 2) { quot += 1 }
+    let base = if (q > UInt64.Max / 10000) { UInt64.Max } else { q * 10000 }
+    let p = if (base > UInt64.Max - quot) { UInt64.Max } else { base + quot }
     return "${p/100}." + if (p%100 < 10) { "0" } else { "" } + (p%100).toString()
 }
 func xml(s: String): String {

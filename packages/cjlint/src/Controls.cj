@@ -84,7 +84,7 @@ class SourceSelection {
             if (!rules[index].include) { return false }
             index--
             while (index >= 0) {
-                if (rules[index].directory && rules[index].matches(path)) { return false }
+                if (!rules[index].include && rules[index].directory && rules[index].matches(path)) { return false }
                 index--
             }
             return true
@@ -134,16 +134,28 @@ class DiagnosticControls {
                 }
                 let directive = IgnoreDirective(comment.Begin().line, rules, start)
                 if (start) { stack.add(directive) }
-                else if (end && !stack.isEmpty()) {
-                    let first = stack.remove(at: stack.size - 1)
-                    if (first.line < directive.line) { first.end = directive.line; output.add(first) }
+                else if (end) {
+                    if (!stack.isEmpty()) {
+                        let first = stack.remove(at: stack.size - 1)
+                        if (first.line < directive.line) { first.end = directive.line; output.add(first) }
+                    }
                 } else { output.add(directive) }
             }
         }
         return output
     }
+    private func matchesExcludedPath(file: String, path: String): Bool {
+        if (!path.endsWith(".cj")) { return false }
+        let normalizedFile = file.replace("\\", "/")
+        let clean = if (path.startsWith("./")) { path[2..] } else { path }
+        if (clean.startsWith("/")) {
+            return normalizedFile == clean || normalizedFile.endsWith(clean)
+        }
+        return normalizedFile == clean || normalizedFile.endsWith("/" + clean)
+    }
+
     func retain(finding: Finding, ignores: ArrayList<IgnoreDirective>): Bool {
-        let id = finding.description.split(":")[0]
+        let id = finding.description.replace("：", ":").split(":")[0]
         for (directive in ignores) {
             if (directive.rules.contains(id) && (finding.begin.line == directive.line ||
                 (directive.end > 0 && finding.begin.line > directive.line && finding.begin.line < directive.end))) { return false }
@@ -160,7 +172,7 @@ class DiagnosticControls {
                 let line = if (let Some(value) <- item.fields.get("line")) { value.text() } else { "" }
                 let column = if (let Some(value) <- item.fields.get("column")) { value.text() } else { "" }
                 if (!column.isEmpty() && column != finding.begin.column.toString()) { continue }
-                if (path.endsWith(".cj") && finding.file.contains(path) && line == finding.begin.line.toString()) { return false }
+                if (matchesExcludedPath(finding.file, path) && line == finding.begin.line.toString()) { return false }
             }
         }
         return true

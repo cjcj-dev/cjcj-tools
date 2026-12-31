@@ -16,7 +16,8 @@ const cases=[
  ['list',28,'let a=[101,102,103,104,105,106,107,108]\nprintln(a[0])',s=>assert.match(s,/\[\n +101, 102,/),'101'],
  ['comment',34,'println("1234567890") // keep this',s=>{assert.match(s,/println\(\n/);assert(s.split('\n').every(l=>l.length<=34));},'1234567890'],
  ['interpolated',24,'println("${(if (true) { "a  b" } else { "c" })}")',s=>assert(s.split('\n').some(l=>l.includes('"${(if (true) { "a  b" } else { "c" })}"'))),'a  b'],
- ['literal',22,'println("this very long  literal stays intact")',s=>assert(s.includes('"this very long  literal stays intact"')),'this very long  literal stays intact']
+ ['literal',22,'println("this very long  literal stays intact")',s=>assert(s.includes('"this very long  literal stays intact"')),'this very long  literal stays intact'],
+ ['star-only-block-comment',null,null,s=>{assert.match(s,/\/\* \*\//);assert.match(s,/\/\*\* \*\//);},'ok','/*\r\n**/\n/**\r\n**/\nmain() {\n    println("ok")\n}\n']
 ];
 let failed=0;
 for(const [name,width,code,check,expected,program] of cases){
