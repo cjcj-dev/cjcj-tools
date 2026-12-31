@@ -383,19 +383,18 @@ class HeaderEmitter {
         return out.toString()
     }
 
-    func emitFiles(files: ArrayList<File>, merge: Bool): String {
-        let out = StringBuilder()
+    func collectUnit(files: ArrayList<File>): (String, ArrayList<(String, String)>, ArrayList<String>) {
+        let header = StringBuilder()
         let first = files[0]
         if (let Some(spec) <- first.packageSpec) {
-            out.append(comments(spec))
-            if (spec.hasMacro) { out.append("macro ") }
-            if (let Some(mod) <- spec.modifier) { out.append(mod.ToString() + " ") }
-            out.append("package " + spec.GetPackageName() + "\n\n")
+            header.append(comments(spec))
+            if (spec.hasMacro) { header.append("macro ") }
+            if (let Some(mod) <- spec.modifier) { header.append(mod.ToString() + " ") }
+            header.append("package " + spec.GetPackageName() + "\n\n")
         } else {
-            out.append("package " + filePackageName(first) + "\n\n")
+            header.append("package " + filePackageName(first) + "\n\n")
         }
-        let imports = ArrayList<String>()
-        let seen = HashSet<String>()
+        let imports = ArrayList<(String, String)>()
         for (file in files) {
             for (spec in file.imports) {
                 if (spec.TestAnyAttr(Attribute.IMPLICIT_ADD, Attribute.COMPILER_ADD)) { continue }
@@ -405,23 +404,40 @@ class HeaderEmitter {
                     spec.end
                 } else { spec.content.rightCurlPos + 1 }
                 let text = source(spec.begin, end)
-                if (seen.add(text)) { imports.add(comments(spec) + text) }
+                imports.add((text, comments(spec) + text))
             }
         }
-        if (merge) { sort(imports) }
-        for (text in imports) { out.append(text + "\n") }
-        if (!imports.isEmpty()) { out.append("\n") }
+        let decls = ArrayList<String>()
         for (file in files) {
             for (decl in file.decls) {
                 if (!visibility.allows(file, decl)) { continue }
                 if (publicDecl(decl) || decl is ExtendDecl || decl is MacroExpandDecl) {
                     let text = declaration(decl, 0)
-                    if (!text.isEmpty()) { out.append(text + "\n") }
+                    if (!text.isEmpty()) { decls.add(text) }
                 }
             }
         }
-        return out.toString()
+        return (header.toString(), imports, decls)
     }
+
+    func emitFiles(files: ArrayList<File>, merge: Bool): String {
+        let (header, unitImports, decls) = collectUnit(files)
+        return renderHeader(header, unitImports, decls, merge)
+    }
+}
+
+func renderHeader(header: String, rawImports: ArrayList<(String, String)>, decls: ArrayList<String>, merge: Bool): String {
+    let out = StringBuilder(header)
+    let imports = ArrayList<String>()
+    let seen = HashSet<String>()
+    for ((raw, full) in rawImports) {
+        if (seen.add(raw)) { imports.add(full) }
+    }
+    if (merge) { sort(imports) }
+    for (text in imports) { out.append(text + "\n") }
+    if (!imports.isEmpty()) { out.append("\n") }
+    for (text in decls) { out.append(text + "\n") }
+    return out.toString()
 }
 
 func indent(text: String, depth: Int64): String {

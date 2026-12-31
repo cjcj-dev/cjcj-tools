@@ -37,6 +37,15 @@ const partialTrace = path.join(work, 'partial-trace');
 await fs.writeFile(partialTrace, partial);
 const passthrough = await invoke('partial-frames', ['-m', map, '-f', partialTrace], 0);
 check('whole-line-match-required', passthrough.out === partial);
+// UTF-8 passthrough text, UTF-8 mapping path, interior blank lines, and parenthesis in source path.
+const utf8Map = path.join(work, 'utf8-map');
+const utf8Trace = path.join(work, 'utf8-trace');
+await fs.writeFile(utf8Map, '_CN7default15ordinaryControlHv control src/中文.cj\n');
+await fs.writeFile(utf8Trace, '异常: 详情\r\n\r\n    at control(SOURCE:12)\r\n    at control(src(1)/file.cj:9)\r\n');
+const utf8Out = await invoke('utf8-blank-paren', ['-m', utf8Map, '-f', utf8Trace], 0);
+check('utf8-and-blank-lines-and-paren-path',
+  utf8Out.out === '异常: 详情\n\n    at default.ordinaryControl()(src/中文.cj:12)\n    at default.ordinaryControl()(src(1)/file.cj:9)\n',
+  {actual: utf8Out.out});
 await invoke('help', ['-h'], 0, 'Usage: cjtrace-recover');
 await invoke('version', ['-v'], 0, 'Cangjie Trace Recover:');
 await invoke('no-options', [], 1, 'Try:', true);

@@ -182,12 +182,12 @@ func splitByChar(bytesBuf: ArrayList<Byte>, separator: Byte, deleteEmpty!: Bool 
 }
 
 func byteArrayListToString(arrList: ArrayList<Byte>) {
-	var arr = Array<Rune>(arrList.size, repeat: Rune(0))
-	for (i in 0..arr.size) {
-		arr[i] = Rune(arrList[i])
+	let bytes = arrList.toArray()
+	try {
+		return String.fromUtf8(bytes)
+	} catch (_: Exception) {
+		return String(Array<Rune>(bytes.size, { i => Rune(bytes[i]) }))
 	}
-	var str = String(arr)
-	return str
 }
 
 func getAllMapping(fileNames: String): Bool {
@@ -257,7 +257,7 @@ func needFilt(name: String): Bool {
 func recoverTrace(fileName: String): (String, Bool) {
 	var (bytesBuf, succ) = getFileContent(fileName)
 	let findPatten = Regex(#"[\s]*at [\S]*\([\S]*:[\S]*\)"#)
-	let replaceNamePatten = Regex(#"at [\S]*\("#)
+	let replaceNamePatten = Regex(#"at [^\s(]*\("#)
 	let replacePathPatten = Regex(#"\(SOURCE:"#)
 	let replaceNumberPatten = Regex(#":0\)"#)
 	var res = ""
@@ -265,7 +265,15 @@ func recoverTrace(fileName: String): (String, Bool) {
 		return ("", false)
 	}
 
-	var lines = splitByChar(ArrayList<Byte>(bytesBuf), UInt8(UInt32(r'\n')))
+	var lines = if (bytesBuf.isEmpty()) {
+		ArrayList<ArrayList<Byte>>()
+	} else {
+		let splitLines = splitByChar(ArrayList<Byte>(bytesBuf), UInt8(UInt32(r'\n')), deleteEmpty: false)
+		if (bytesBuf[bytesBuf.size - 1] == UInt8(UInt32(r'\n')) && !splitLines.isEmpty() && splitLines[splitLines.size - 1].isEmpty()) {
+			splitLines.remove(at: splitLines.size - 1)
+		}
+		splitLines
+	}
 	for (i in 0..lines.size) {
 		var strLine = byteArrayListToString(lines[i])
 		if (findPatten.find(strLine)?.matchString() != Some(strLine)) {

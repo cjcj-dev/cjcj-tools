@@ -127,6 +127,18 @@ const tests={
   const atomicOut=path.join(evidence,'atomic-output');
   assert.notEqual((await invoke('atomic-semantic-error',['-i',atomic,'-o',atomicOut])).exitCode,0);
   await assert.rejects(fs.stat(path.join(atomicOut,'api.cj.d')));
+ },
+ async multiDirSamePackage(){
+  const input=path.join(evidence,'multi-dir-pkg-in'),out=path.join(evidence,'multi-dir-pkg-out');
+  await fs.mkdir(path.join(input,'dir1'),{recursive:true});
+  await fs.mkdir(path.join(input,'dir2'),{recursive:true});
+  await fs.writeFile(path.join(input,'dir1','a.cj'),'package sharedpkg\npublic func firstUnit(): Int64 { 1 }\n');
+  await fs.writeFile(path.join(input,'dir2','b.cj'),'package sharedpkg\npublic func secondUnit(): Int64 { 2 }\n');
+  ok(await invoke('multi-dir-same-pkg',['-p','-i',input,'-o',out]));
+  const merged=await text(out,'sharedpkg.cj.d');
+  assert.match(merged,/public func firstUnit\(\): Int64/);
+  assert.match(merged,/public func secondUnit\(\): Int64/);
+  assert.equal((merged.match(/^package sharedpkg$/gm)??[]).length,1);
  }
 };
 let failure=null;

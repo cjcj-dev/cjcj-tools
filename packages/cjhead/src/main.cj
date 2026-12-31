@@ -91,6 +91,7 @@ func runHead(options: HeadOptions): Unit {
     }
     let visibility = PackageVisibility(packages)
     let outputs = HashMap<String, String>()
+    let packageBundles = HashMap<String, (String, ArrayList<(String, String)>, ArrayList<String>)>()
     for (unit in packages) {
         let emitter = HeaderEmitter(unit.compiler.GetSourceManager(), visibility,
             unit.compiler.typeManager.getOrThrow().AsFaithfulSemaTypeManager())
@@ -103,7 +104,13 @@ func runHead(options: HeadOptions): Unit {
         if (files.isEmpty()) { continue }
         if (options.packageMode) {
             let path = FileUtil.JoinPath(options.output, unit.pkg.fullPackageName + ".cj.d")
-            outputs[path] = emitter.emitFiles(files, true)
+            let (header, unitImports, unitDecls) = emitter.collectUnit(files)
+            if (let Some((_, imports, decls)) <- packageBundles.get(path)) {
+                imports.add(all: unitImports)
+                decls.add(all: unitDecls)
+            } else {
+                packageBundles[path] = (header, unitImports, unitDecls)
+            }
         } else {
             for (file in files) {
                 let path = if (FileUtil.IsDir(options.output) || !inputFile) {
@@ -114,6 +121,9 @@ func runHead(options: HeadOptions): Unit {
                 outputs[path] = emitter.emitFiles(ArrayList<File>([file]), false)
             }
         }
+    }
+    for ((path, (header, imports, decls)) in packageBundles) {
+        outputs[path] = renderHeader(header, imports, decls, true)
     }
     // Semantic failure in any input package leaves existing output untouched.
     for ((path, content) in outputs) { writeHeader(path, content) }

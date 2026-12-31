@@ -47,7 +47,43 @@ func TypeName(ty: Option<Ty>): String {
 func SameType(a: Option<Ty>, b: Option<Ty>): Bool {
     if (let Some(left) <- a) {
         if (let Some(right) <- b) {
-            if (left.HasGeneric() && right.HasGeneric()) { return true }
+            if (left.HasGeneric() || right.HasGeneric()) {
+                if (left.IsGeneric() && right.IsGeneric()) { return true }
+                if (left.IsGeneric() != right.IsGeneric()) { return false }
+                if (let Some(lf) <- (left as FuncTy)) {
+                    if (let Some(rf) <- (right as FuncTy)) {
+                        if (lf.isC != rf.isC || lf.paramTys.size != rf.paramTys.size) { return false }
+                        for (i in 0..lf.paramTys.size) {
+                            if (!SameType(Some(lf.paramTys[i]), Some(rf.paramTys[i]))) { return false }
+                        }
+                        return SameType(Some(lf.retTy), Some(rf.retTy))
+                    }
+                    return false
+                }
+                if (let Some(ld) <- Ty.GetDeclOfTy(Some(left))) {
+                    if (let Some(rd) <- Ty.GetDeclOfTy(Some(right))) {
+                        if (ld.astKind != rd.astKind || ld.fullPackageName != rd.fullPackageName ||
+                            ld.identifier != rd.identifier || left.typeArgs.size != right.typeArgs.size) {
+                            return false
+                        }
+                        for (i in 0..left.typeArgs.size) {
+                            if (!SameType(Some(left.typeArgs[i]), Some(right.typeArgs[i]))) { return false }
+                        }
+                        return true
+                    }
+                    return false
+                }
+                if (left.kind != right.kind || left.typeArgs.size != right.typeArgs.size) { return false }
+                if (let Some(lv) <- (left as VArrayTy)) {
+                    if (let Some(rv) <- (right as VArrayTy)) {
+                        if (lv.size != rv.size) { return false }
+                    }
+                }
+                for (i in 0..left.typeArgs.size) {
+                    if (!SameType(Some(left.typeArgs[i]), Some(right.typeArgs[i]))) { return false }
+                }
+                return true
+            }
         }
     }
     return TypeName(a) == TypeName(b)
@@ -226,12 +262,21 @@ class Comparison {
     }
     public func CompareDecls(old: ArrayList<Decl>, now: ArrayList<Decl>, owner: Option<Decl>): Unit {
         let matched = HashSet<Decl>()
+        let exact = HashMap<Decl, Decl>()
         let sameLayout = SameNamelessDecls(old, now, owner)
+        // Reserve exact identity matches first so a deleted overload cannot
+        // steal an unchanged sibling overload as its fallback match.
         for (a in old) {
-            var found: Option<Decl> = None
             for (b in now) {
-                if (!matched.contains(b) && a.astKind == b.astKind && Identity(a) == Identity(b)) { found = Some(b); break }
+                if (!matched.contains(b) && a.astKind == b.astKind && Identity(a) == Identity(b)) {
+                    exact[a] = b
+                    matched.add(b)
+                    break
+                }
             }
+        }
+        for (a in old) {
+            var found = exact.get(a)
             // Function signature changes need parameter diagnostics rather than
             // hiding behind a mangled-name deletion; prefer the closest overload.
             if (found.isNone()) {
@@ -325,8 +370,9 @@ class Comparison {
                 for (d in old) { if (d.TestAttr(Attribute.ENUM_CONSTRUCTOR)) { oldCount++; allWithoutValues = allWithoutValues && d.astKind != ASTKind.FUNC_DECL } }
                 for (d in now) { if (d.TestAttr(Attribute.ENUM_CONSTRUCTOR)) { newCount++ } }
                 Emit("ENUM_CONSTRUCTOR_ADDED_EXHAUSTIVE", !nonExhaustive, newNode: Some(b))
-                Emit("ENUM_CONSTRUCTOR_ADDED_NON_EXHAUSTIVE", oldCount <= 256 && newCount > 256 ||
-                    nonExhaustive && (allWithoutValues && b.astKind == ASTKind.FUNC_DECL || !AtEnd(b, old, now)), newNode: Some(b))
+                Emit("ENUM_CONSTRUCTOR_ADDED_NON_EXHAUSTIVE", nonExhaustive &&
+                    (oldCount <= 256 && newCount > 256 || allWithoutValues && b.astKind == ASTKind.FUNC_DECL || !AtEnd(b, old, now)),
+                    newNode: Some(b))
             } else if (IsInstanceVar(b)) {
                 if (prefix == "STRUCT") { Emit("STRUCT_MEMBER_VAR_ADDED_ABI", true, newNode: Some(b)) }
                 if (prefix == "CLASS") {
@@ -417,6 +463,19 @@ class Comparison {
         Check("FUNC_PARAM_ADDED_ABI", appendedDefault, a, b)
         if (!appendedDefault) { Check("FUNC_NUM_PARAMS", ap.size != bp.size, a, b) }
         let constBody = a.IsConst() && b.IsConst() || Frozen(a) && Frozen(b)
+        if (appendedDefault) {
+            for (i in 0..ap.size) {
+                let x = ap[i]; let y = bp[i]
+                Check("FUNC_PARAMETER_NAMED_TO_UNNAMED", x.isNamedParam && !y.isNamedParam, x, y)
+                Check("FUNC_PARAMETER_UNNAMED_TO_NAMED", !x.isNamedParam && y.isNamedParam, x, y)
+                Check("FUNC_DROP_DEFAUT_VALUE_OF_NAMED_PARAMETER", x.isNamedParam && HasDefault(x) && !HasDefault(y), x, y)
+                Check("FUNC_PARAMETER_VALUE_CHANGE_OF_CONST_OR_FROZEN", constBody && HasDefault(x) && HasDefault(y) && BodyHash(x) != BodyHash(y), x, y)
+                if (let Some(p) <- owner) {
+                    Check("FUNC_MEMBER_PARAMETER_VALUE_ADD_OF_CONST_OR_FROZEN", x.isMemberParam && y.isMemberParam &&
+                        !HasDefault(x) && HasDefault(y) && ConstOrFrozenInit(p), x, y)
+                }
+            }
+        }
         if (ap.size == bp.size) {
             var sameNamedSet = true
             var sameUnnamedSet = true
@@ -439,7 +498,21 @@ class Comparison {
             let reordered = movedNamed && sameNamedSet || movedUnnamed && sameUnnamedSet
             Check("FUNC_CHANGE_ORDER_OF_NAMED_PARAMETER", movedNamed && sameNamedSet, a, b)
             Check("FUNC_CHANGE_ORDER_OF_UNNAMED_PARAMETER", movedUnnamed && sameUnnamedSet, a, b)
-            if (!reordered) {
+            if (reordered) {
+                if (movedNamed && sameNamedSet) {
+                    for (x in ap where x.isNamedParam) {
+                        for (y in bp where y.isNamedParam && y.identifier == x.identifier) {
+                            Check("FUNC_DROP_DEFAUT_VALUE_OF_NAMED_PARAMETER", HasDefault(x) && !HasDefault(y), x, y)
+                            Check("FUNC_PARAMETER_VALUE_CHANGE_OF_CONST_OR_FROZEN", constBody && HasDefault(x) && HasDefault(y) && BodyHash(x) != BodyHash(y), x, y)
+                            if (let Some(p) <- owner) {
+                                Check("FUNC_MEMBER_PARAMETER_VALUE_ADD_OF_CONST_OR_FROZEN", x.isMemberParam && y.isMemberParam &&
+                                    !HasDefault(x) && HasDefault(y) && ConstOrFrozenInit(p), x, y)
+                            }
+                            break
+                        }
+                    }
+                }
+            } else {
                 for (i in 0..ap.size) {
                     let x = ap[i]; let y = bp[i]
                     Check("FUNC_PARAMETER_NAMED_TO_UNNAMED", x.isNamedParam && !y.isNamedParam, x, y)
@@ -637,18 +710,18 @@ class Comparison {
             let left = ArrayList<Decl>(); let right = ArrayList<Decl>()
             for (d in old) {
                 if (!OrderRelevant(d, owner, kind)) { continue }
-                var exists = !isInterface
+                var exists = false
                 for (peer in now) { exists = exists || Identity(peer) == Identity(d) }
                 if (exists) { left.add(d) }
             }
             for (d in now) {
                 if (!OrderRelevant(d, owner, kind)) { continue }
-                var exists = !isInterface
+                var exists = false
                 for (peer in old) { exists = exists || Identity(peer) == Identity(d) }
                 if (exists) { right.add(d) }
             }
-            if (left.size != right.size) { continue }
-            for (i in 0..left.size) {
+            let sharedCount = min(left.size, right.size)
+            for (i in 0..sharedCount) {
                 if (Identity(left[i]) == Identity(right[i])) { continue }
                 var stillExists = false
                 for (d in right) { if (Identity(d) == Identity(left[i])) { stillExists = true } }
@@ -686,35 +759,46 @@ class Comparison {
             Check(prefix + "_GENERIC_PARAM_CHANGED", reordered && sameSet, a, b)
         }
         let old = Constraints(a); let now = Constraints(b)
-        var oldCount: Int64 = 0; var newCount: Int64 = 0
-        for ((_, bounds) in old) { oldCount += bounds.size }
-        for ((_, bounds) in now) { newCount += bounds.size }
-        let leftCount = if (old.size == now.size) { oldCount } else { old.size }
-        let rightCount = if (old.size == now.size) { newCount } else { now.size }
-        Check(prefix + "_GENERIC_CONSTRAINT_ADDED", leftCount < rightCount, a, b)
-        Check(prefix + "_GENERIC_CONSTRAINT_DELETED", leftCount > rightCount, a, b)
-        if (old.size != now.size) { return }
-        if (let Some(g) <- a.GetGeneric()) {
-            for (constraint in g.genericConstraints) {
-                let name = TypeName(constraint.refType.getOrThrow().GetTy())
-                if (let Some(newBounds) <- now.get(name)) {
-                    let bounds = constraint.upperBounds
-                    // The native checker returns compatible when matched clauses
-                    // differ in bound count; the count rules above own that change.
-                    if (newBounds.size != bounds.size) { return }
-                    var same = true
-                    for (t in bounds) {
-                        var found = false
-                        for (u in newBounds) { found = found || BoundName(t) == BoundName(u) }
-                        same = same && found
-                    }
-                    if (same) { continue }
-                    // Multi-bound set changes use the general CHANGED rule. Only
-                    // a single changed bound is classified by the subtype relation.
-                    let relaxed = bounds.size != 1 || IsSubtype(bounds[0].GetTy(), newBounds[0].GetTy())
-                    Check(prefix + if (relaxed) { "_GENERIC_CONSTRAINT_CHANGED" } else { "_GENERIC_CONSTRAINT_CHANGED_NOT_PARENT_TYPE" }, true, a, b)
-                    return
+        for ((name, _) in now) {
+            if (!old.contains(name)) { Check(prefix + "_GENERIC_CONSTRAINT_ADDED", true, a, b) }
+        }
+        for ((name, bounds) in old) {
+            let maybeNew = now.get(name)
+            if (maybeNew.isNone()) {
+                Check(prefix + "_GENERIC_CONSTRAINT_DELETED", true, a, b)
+                continue
+            }
+            let newBounds = maybeNew.getOrThrow()
+            if (bounds.size < newBounds.size) { Check(prefix + "_GENERIC_CONSTRAINT_ADDED", true, a, b) }
+            else if (bounds.size > newBounds.size) { Check(prefix + "_GENERIC_CONSTRAINT_DELETED", true, a, b) }
+            var same = bounds.size == newBounds.size
+            if (same) {
+                for (t in bounds) {
+                    var found = false
+                    for (u in newBounds) { found = found || BoundName(t) == BoundName(u) }
+                    same = same && found
                 }
+                for (u in newBounds) {
+                    var found = false
+                    for (t in bounds) { found = found || BoundName(t) == BoundName(u) }
+                    same = same && found
+                }
+            }
+            if (same) { continue }
+            // A constraint update is API-compatible (relaxed) iff every new upper bound
+            // is implied by at least one old upper bound via subtyping.
+            var allImplied = true
+            for (u in newBounds) {
+                var implied = false
+                for (t in bounds) {
+                    if (BoundName(t) == BoundName(u) || IsSubtype(t.GetTy(), u.GetTy())) { implied = true; break }
+                }
+                allImplied = allImplied && implied
+            }
+            if (bounds.size == newBounds.size) {
+                Check(prefix + if (allImplied) { "_GENERIC_CONSTRAINT_CHANGED" } else { "_GENERIC_CONSTRAINT_CHANGED_NOT_PARENT_TYPE" }, true, a, b)
+            } else if (!allImplied) {
+                Check(prefix + "_GENERIC_CONSTRAINT_CHANGED_NOT_PARENT_TYPE", true, a, b)
             }
         }
     }
@@ -785,6 +869,7 @@ class Comparison {
             if (now.contains(name)) {
                 let j = now[name]
                 Emit("ADD_IMPORT_STATEMENT", !i.TestAttr(Attribute.PUBLIC) && j.TestAttr(Attribute.PUBLIC), newNode: Some(j))
+                Emit("DEL_IMPORT_STATEMENT", i.TestAttr(Attribute.PUBLIC) && !j.TestAttr(Attribute.PUBLIC), oldNode: Some(i), newNode: Some(j))
                 continue
             }
             var paired = false
@@ -874,6 +959,8 @@ class Comparison {
             Check("FUNC_NON_ACCESS_MODIFIER_CONST_REMOVED", constRemoved, a, b)
         } else if (prefix == "STRUCT" || prefix == "ENUM" || prefix == "CLASS" || prefix == "INTERFACE") {
             Check(prefix + "_ACCESS_MODIFIER_MODIFIED", !visibleNew.contains(b), a, b)
+        } else if (prefix == "TYPE_ALIAS") {
+            Check("DEL_TYPE_ALIAS", !visibleNew.contains(b), a, b)
         }
         if (prefix == "CLASS") {
             Check("CLASS_MODIFIER_PUBLIC_DELETED", RemovedAttr(a, b, Attribute.PUBLIC) && !a.TestAttr(Attribute.SEALED), a, b)
