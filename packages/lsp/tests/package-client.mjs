@@ -30,7 +30,9 @@ async function* frames(stream) {
 async function session(label, root, database, exercise, options = {}) {
   const env = {...process.env, ...options};
   for (const key of ['CANGJIE_HOME', 'CANGJIE_PATH', 'LD_LIBRARY_PATH']) delete env[key];
-  const child = spawn(exe, ['--sdk', sdk], {cwd: root, env, timeout: 120000});
+  // The storm session runs 54 analyses and 200 queries in one process.
+  const timeout = label === 'storm' ? 420000 : 120000;
+  const child = spawn(exe, ['--sdk', sdk], {cwd: root, env, timeout});
   let stderr = '', serial = 0;
   child.stderr.on('data', chunk => stderr += chunk);
   const closed = new Promise(resolve => child.on('close', resolve));

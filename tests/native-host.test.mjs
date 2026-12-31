@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {createFrontend} from './fixtures/cjcompat-frontend.mjs';
 import {hostTarget, loaderEnv, frontendCxxLibraries} from '../packages/build/native-host.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -95,8 +96,7 @@ for (const [platform, arch, hostTriple, tuple, key] of hosts) {
 
 for (const [platform, arch, , tuple, key] of hosts.filter(h => h[1]==='x64')) {
   const cxx = mingw => platform==='darwin'?['-lc++']:platform==='linux'?['-lstdc++']:
-    ['-L'+path.join(mingw,'x86_64-w64-mingw32/lib'),
-      path.join(mingw,'x86_64-w64-mingw32/lib/libc++.dll.a'),
+    [path.join(mingw,'x86_64-w64-mingw32/lib/libc++.dll.a'),
       path.join(mingw,'x86_64-w64-mingw32/lib/libunwind.dll.a')];
   test('frontend C++ runtime '+platform, () => {
     assert.deepEqual(frontendCxxLibraries(platform,'selected mingw'), cxx('selected mingw'));
@@ -106,8 +106,12 @@ for (const [platform, arch, , tuple, key] of hosts.filter(h => h[1]==='x64')) {
     const {at, write, tool, calls} = fixture(t, platform, arch);
     const a = write('libs/ast@cjcj/libast.a'), b = write('libs/basic@cjcj/libbasic.a');
     write('libs/driver@cjcj/libdriver.a');
-    const ref = run('git',['rev-parse','HEAD']).trim();
-    tool('cjcompat','build',['--sdk',at('sdk'),'--compiler-source',root,'--frontend-ref',ref,
+    const source = at('compiler');
+    const ref = createFrontend(source, at('libs'));
+    write('shim.o');
+    write('config.o');
+    write('llvm/libLLVM');
+    tool('cjcompat','build',['--sdk',at('sdk'),'--compiler-source',source,'--frontend-ref',ref,
       '--compiler-libs',at('libs'),'--runtime-config',at('config.o'),'--shim',at('shim.o'),'--llvm',at('llvm/libLLVM')],73);
     const [call] = calls();
     const links = call.args.flatMap((arg,i) => arg==='--link-option'?[call.args[i+1]]:[]);

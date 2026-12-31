@@ -1,40 +1,70 @@
-#!/usr/bin/env zx
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
-const root=fs.mkdtempSync(path.join(process.env.RELEASE_EVIDENCE_TEST_ROOT??os.tmpdir(),'cjcompat-frontend-'));
-const producer=new URL('../packages/cjcompat/build/build.mjs',import.meta.url).pathname;
-const source=path.join(root,'compiler'),sdk=path.join(root,'sdk'),libs=path.join(root,'libs'),commands=[];
-fs.mkdirSync(source);fs.mkdirSync(path.join(sdk,'bin'),{recursive:true});fs.mkdirSync(libs);
-fs.writeFileSync(path.join(source,'fixed.cj'),'package fixed\n');
-function run(label,argv,options={}){
- const p=spawnSync(argv[0],argv.slice(1),{encoding:'utf8',...options});
- commands.push({label,argv,rc:p.status,signal:p.signal,error:p.error?.message??null});
- fs.writeFileSync(path.join(root,label+'.stdout'),p.stdout??'');fs.writeFileSync(path.join(root,label+'.stderr'),p.stderr??'');
- fs.writeFileSync(path.join(root,'commands.json'),JSON.stringify(commands,null,2));return p;
+import {fileURLToPath} from 'node:url';
+import {createFrontend} from './fixtures/cjcompat-frontend.mjs';
+
+const root = fs.mkdtempSync(path.join(process.env.RELEASE_EVIDENCE_TEST_ROOT ?? os.tmpdir(), 'cjcompat-frontend-'));
+const producer = fileURLToPath(new URL('../packages/cjcompat/build/build.mjs', import.meta.url));
+const source = path.join(root, 'compiler');
+const sdk = path.join(root, 'sdk');
+const libs = path.join(root, 'libs');
+const sha = createFrontend(source, libs);
+const marker = path.join(root, 'compiler-reached');
+fs.mkdirSync(path.join(sdk, 'bin'), {recursive: true});
+for (const file of ['shim.o', 'config.o', 'libLLVM.so']) fs.writeFileSync(path.join(root, file), '');
+
+// Stop at the compiler boundary, after input validation and metadata recording.
+fs.writeFileSync(path.join(sdk, 'bin/cjc'), `#!/usr/bin/env node
+require('node:fs').writeFileSync(process.env.CJCOMPAT_FRONTEND_TEST_MARKER, JSON.stringify(process.argv));
+process.exit(73);
+`, {mode: 0o755});
+
+const commands = [];
+function build(label, ref, expectedError) {
+  const dir = path.join(root, label);
+  fs.rmSync(marker, {force: true});
+  const args = [producer, 'build', '--sdk', sdk, '--compiler-source', source, '--compiler-libs', libs,
+    '--shim', path.join(root, 'shim.o'), '--llvm', path.join(root, 'libLLVM.so'),
+    '--runtime-config', path.join(root, 'config.o'), '--build-dir', dir];
+  if (ref !== undefined) args.push('--frontend-ref', ref);
+  const result = spawnSync(process.execPath, args, {
+    encoding: 'utf8', env: {...process.env, GIT_CEILING_DIRECTORIES: root, CJCOMPAT_FRONTEND_TEST_MARKER: marker},
+  });
+  commands.push({label, argv: [process.execPath, ...args], rc: result.status, signal: result.signal});
+  fs.writeFileSync(path.join(root, label + '.stdout'), result.stdout ?? '');
+  fs.writeFileSync(path.join(root, label + '.stderr'), result.stderr ?? '');
+  fs.writeFileSync(path.join(root, 'commands.json'), JSON.stringify(commands, null, 2));
+  assert.ifError(result.error);
+  assert.equal(result.status, expectedError ? 1 : 73, label + ': ' + result.stderr);
+  assert.equal(fs.existsSync(marker), !expectedError, label);
+  if (expectedError) {
+    assert.match(result.stderr, expectedError);
+  } else {
+    const facts = JSON.parse(fs.readFileSync(path.join(dir, 'inputs.json')));
+    assert.equal(facts.compilerRevision, sha);
+    assert.equal(facts.compilerSource, source);
+  }
 }
-for(const argv of [['git','init',source],['git','-C',source,'add','.'],['git','-C',source,'-c','user.name=Zxilly','-c','user.email=zxilly@outlook.com','commit','-m','test: fixed frontend']])assert.equal(run('git-'+commands.length,argv).status,0);
-const sha=run('revision',['git','-C',source,'rev-parse','HEAD']).stdout.trim();
-const marker=path.join(root,'compiler-reached.json');
-fs.writeFileSync(path.join(sdk,'bin/cjc'),'#!/usr/bin/env node\nimport fs from "node:fs";fs.writeFileSync(process.env.CJCOMPAT_FRONTEND_TEST_MARKER,JSON.stringify(process.argv));process.exit(73);\n',{mode:0o755});
-// The controlled compiler exits before reading CJO/object inputs.
-fs.renameSync(path.join(sdk,'bin/cjc'),path.join(sdk,'bin/cjc.mjs'));
-fs.symlinkSync('cjc.mjs',path.join(sdk,'bin/cjc'));
-function build(label,ref){
- fs.rmSync(marker,{force:true});
- const p=run(label,[process.execPath,producer,'build','--sdk',sdk,'--compiler-source',source,'--compiler-libs',libs,'--shim',root+'/shim.o','--llvm',root+'/libLLVM.so','--build-dir',root+'/'+label,...(ref===undefined?[]:['--frontend-ref',ref])],{env:{...process.env,CJCOMPAT_FRONTEND_TEST_MARKER:marker}});
- return {p,reached:fs.existsSync(marker)};
+
+build('explicit-match', sha);
+build('default');
+build('mismatch', '0'.repeat(40), /frontend revision mismatch/);
+build('short', sha.slice(0, 7), /full source commit/);
+fs.renameSync(source + '/.git', source + '/.git-held');
+try {
+  build('archive', sha, /frontend must be a Git checkout/);
+} finally {
+  fs.renameSync(source + '/.git-held', source + '/.git');
 }
-const checks=[];
-function check(label,fn){try{fn();checks.push({label,executed:true,pass:true});}catch(error){checks.push({label,executed:true,pass:false,error:error.message});}fs.writeFileSync(root+'/checks.json',JSON.stringify(checks,null,2));}
-const good=build('explicit-match',sha);check('explicit matching source reaches compiler',()=>{assert.equal(good.p.status,73);assert(good.reached,'matching real Git source reaches compiler');const facts=JSON.parse(fs.readFileSync(root+'/explicit-match/inputs.json'));assert.equal(facts.compilerRevision,sha);});
-for(const [label,ref]of [['mismatch','0'.repeat(40)],['short',sha.slice(0,7)],['default',undefined]]){
- const r=build(label,ref);check(label,()=>{assert.equal(r.p.status,1);assert(!r.reached,'source rejection must precede compiler');assert.match(r.p.stderr,label==='short'?/full source commit/:/compiler source must be fixed/);});
+const schema = path.join(source, 'schema/CjoFormat.fbs');
+fs.renameSync(schema, schema + '.held');
+try {
+  build('missing-schema', sha, /unsupported frontend: missing schema\/CjoFormat\.fbs/);
+} finally {
+  fs.renameSync(schema + '.held', schema);
 }
-fs.renameSync(source+'/.git',source+'/.git-held');
-try{const r=build('archive-is-not-git',sha);check('archive rejection',()=>{assert.equal(r.p.status,1);assert(!r.reached);assert.match(r.p.stderr,/compiler source must be fixed/);});}finally{fs.renameSync(source+'/.git-held',source+'/.git');}
-const restored=build('restored-match',sha);check('restored matching source reaches compiler',()=>{assert.equal(restored.p.status,73);assert(restored.reached);});
-assert(checks.every(row=>row.pass),JSON.stringify(checks.filter(row=>!row.pass)));
-console.log('CJCOMPAT_FIXED_SOURCE_MATCH_REJECT_RESTORE_PASS '+root);
+build('restored-match', sha);
+console.log('CJCOMPAT_FIXED_SOURCE_MATCH_REJECT_RESTORE_PASS ' + root);
