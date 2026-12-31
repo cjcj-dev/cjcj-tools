@@ -263,7 +263,7 @@ func run(options: Options): Int64 {
     }
     var frontendSucceeded = true
     if (!inputs.isEmpty()) { frontendSucceeded = analyzeWithFrontend(options, selected, inputs, findings, controls) }
-    var outputFindings = normalizeFindings(findings)
+    var outputFindings = normalizeFindings(findings, fromEmissionOrder: true)
     var ratchetFailed = false
     if (options.useGitDiff) {
         let current = outputFindings.size

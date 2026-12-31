@@ -144,7 +144,10 @@ class Syntax {
             }
             if (let Some(call) <- (node as CallExpr)) {
                 chains.add((chainOf(call).toArray(), call.end))
-                if (call.args.size >= 2 && call.rightParenPos.line != call.args[call.args.size - 1].end.line &&
+                // A width-driven wrap can leave the first argument beside the opener.
+                // Preserve vertical calls only when both delimiters are on separate lines.
+                if (call.args.size >= 2 && call.leftParenPos.line != call.args[0].begin.line &&
+                    call.rightParenPos.line != call.args[call.args.size - 1].end.line &&
                     separateLines(call.args)) {
                     addPosition(multiline, call.leftParenPos)
                 }

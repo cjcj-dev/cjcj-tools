@@ -47,40 +47,36 @@ class Finding {
     }
 }
 
-// Match the reference diagnostic list before any output consumer: source
-// file ID, line, column; distinct diagnostics at one position are inserted
-// before earlier ones. File paths disambiguate diagnostics without a real
-// frontend file ID (for example invalid UTF-8 rejected before parsing).
-func normalizeFindings(findings: ArrayList<Finding>): ArrayList<Finding> {
+// Keep the input order for ties, including diagnostics without a source position.
+// File paths disambiguate diagnostics without a real frontend file ID.
+func normalizeFindings(findings: ArrayList<Finding>, fromEmissionOrder!: Bool = false): ArrayList<Finding> {
     let unique = HashSet<String>()
-    let indexed = ArrayList<(Finding, Int64)>()
-    for (index in 0..findings.size) {
-        let finding = findings[index]
+    let retained = ArrayList<Finding>()
+    for (finding in findings) {
         let point = finding.begin
         if (!point.IsZero()) {
             let key = "${point.fileID}/${finding.file.size}:${finding.file}/${point.line}/${point.column}/${finding.description}"
             if (unique.contains(key)) { continue }
             unique.add(key)
         }
-        indexed.add((finding, index))
+        retained.add(finding)
     }
-    let ordered = indexed.toArray()
-    sort(ordered, lessThan: { left: (Finding, Int64), right: (Finding, Int64) =>
-        let a = left[0].begin
-        let b = right[0].begin
-        if (a.IsZero() || b.IsZero()) {
-            if (a.IsZero() != b.IsZero()) { return a.IsZero() }
-            return left[1] > right[1]
-        }
-        if (a.fileID != b.fileID) { return a.fileID < b.fileID }
-        if (left[0].file != right[0].file) { return left[0].file < right[0].file }
-        if (a.line != b.line) { return a.line < b.line }
-        if (a.column != b.column) { return a.column < b.column }
-        return left[1] > right[1]
-    })
-    let result = ArrayList<Finding>()
-    for ((finding, _) in ordered) { result.add(finding) }
-    return result
+    // The CLI inserts newer diagnostics first at a shared position. Convert raw
+    // emissions once, after keeping the first occurrence of each diagnostic.
+    if (fromEmissionOrder) { retained.reverse() }
+    let ordered = retained.toArray()
+    sort(ordered, by: { left: Finding, right: Finding =>
+        let a = left.begin
+        let b = right.begin
+        if (a.IsZero() && b.IsZero()) { return Ordering.EQ }
+        if (a.IsZero()) { return Ordering.LT }
+        if (b.IsZero()) { return Ordering.GT }
+        if (a.fileID != b.fileID) { return a.fileID.compare(b.fileID) }
+        if (left.file != right.file) { return left.file.compare(right.file) }
+        if (a.line != b.line) { return a.line.compare(b.line) }
+        return a.column.compare(b.column)
+    }, stable: true)
+    return ArrayList<Finding>(ordered)
 }
 
 func csvQuote(value: String): String { return "\"" + value.replace("\"", "\"\"") + "\"" }

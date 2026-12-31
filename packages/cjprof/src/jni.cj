@@ -216,7 +216,8 @@ class Jni {
                 for (depth in 0..trace.frames.size) {
                     let frame = p.frames.get(trace.frames[depth]) ?? continue
                     let fr = allocate("com/cjprof/jni/model/Frame"); let funcName = p.text(frame.name)
-                    setString(fr,"funcName",funcName); setString(fr,"fileName",p.text(frame.file)); setInt(fr,"line",javaInt(frame.line)); setLong(fr,"id",javaLong(snapshotHash(funcName)))
+                    setString(fr,"funcName",funcName); setString(fr,"fileName",p.text(frame.file))
+                    setLong(fr,"line",Int64(frame.line)); setLong(fr,"id",javaLong(snapshotHash(funcName)))
                     let locals = list()
                     for ((id, location) in p.locals where location[0] == thread.index && location[1] == UInt64(depth)) {
                         if (let Some(index) <- snapshot.analysis.index.get(id)) { let local = node(snapshot.instance(index),false,false); add(locals,local); drop(local) }

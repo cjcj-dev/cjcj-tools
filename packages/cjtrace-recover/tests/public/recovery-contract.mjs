@@ -52,6 +52,12 @@ await fs.writeFile(crTrace, 'at a(my file.cj:4)\rat _a(SOURCE:0)\r\n\rat a(SOURC
 const cr = await invoke('bare-cr', ['-m', crMap, '-f', crTrace], 0);
 check('exact-before-underscore-and-spaces',
   cr.out === 'at foo(my file.cj:4)\nat bar(other.cj)\n\nat foo(source.cj:1)\n', {actual: cr.out});
+await fs.writeFile(crMap, '_CN7default15ordinaryControlHv _control file.cj\n');
+await fs.writeFile(crTrace, 'first\rsecond\nat _control(SOURCE:17)\rat __control(SOURCE:17)\n');
+const exact = await invoke('underscore-key', ['-m', crMap, '-f', crTrace], 0);
+check('bare-cr-separates-plain-lines', exact.out.startsWith('first\nsecond\n'));
+check('exact-and-prefixed-underscore-key',
+  exact.out.split('\n').slice(2).join('\n') === 'at default.ordinaryControl()(file.cj:17)\n'.repeat(2));
 await invoke('help', ['-h'], 0, 'Usage: cjtrace-recover');
 await invoke('version', ['-v'], 0, 'Cangjie Trace Recover:');
 await invoke('no-options', [], 1, 'Try:', true);

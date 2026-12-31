@@ -55,6 +55,13 @@ layout('import std.collection.{ArrayList,HashMap,HashSet,LinkedList}\nfunc use(f
 const directive = '@Test\nfunc withDirective(): Unit { sleep(Duration.second) } // cjlint-ignore !G.TST.02\n';
 layout(directive, text => assert.match(text, /sleep\(Duration.second\).*\/\/ cjlint-ignore !G\.TST\.02/));
 
+write('width.toml', 'linelimitLength = 16\nindentWidth = 4\n');
+layout('main() {\n    f(x, abcdefgh)\n}\n', text => {
+    assert.equal(text, 'main() {\n    f(x,\n        abcdefgh\n    )\n}\n');
+});
+const vertical = 'main() {\n    f(\n        x,\n        abcdefgh\n    )\n}\n';
+layout(vertical, text => assert.equal(text, vertical));
+
 const raw = 'main(){println(1)}';
 write('in.cj', raw);
 run(0, '-o', 'out.cj.backup', '-f', 'in.cj');

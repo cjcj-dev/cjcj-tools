@@ -21,7 +21,8 @@ public class Frame {
 
     private String fileName;
 
-    private int line;
+    // The profile stores an unsigned four-byte line number.
+    private long line;
 
     private List<InstanceNode> locals;
 

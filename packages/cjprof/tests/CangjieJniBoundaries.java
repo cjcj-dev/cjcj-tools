@@ -51,6 +51,12 @@ public class CangjieJniBoundaries {
                 }
             }
         }
+        List<Frame> frames=Cjprof.getThreadInfos(base).get(0).getFrames();
+        long[] lines={0,0x7fffffffL,0x80000000L,0xffffffffL};
+        check(frames.size()==lines.length,"all boundary frames returned");
+        for(int i=0;i<lines.length;i++) {
+            check(frames.get(i).getLine()==lines[i],"unsigned frame line "+lines[i]);
+        }
         List<ConstructorDiffNode> diffs=Cjprof.querySnapshotComparison(base,target);
         check(diffs.size()==1,"diff changed constructor control");
         for(ConstructorDiffNode d:diffs) {

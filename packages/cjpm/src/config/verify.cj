@@ -7,6 +7,7 @@
 package cjpm.config
 
 import std.collection.*
+import std.convert.*
 import std.regex.*
 import std.fs.*
 
@@ -27,7 +28,7 @@ let EXAMPLE_MODULE_VERSION: String = "1.0.0"
 let REGEXP_REQUIRE_UNIT: String = "((${FORMAT_OF_VERSION})|((\\(|([\\(\\[]\\s*${FORMAT_OF_VERSION}))\\s*,\\s*(\\)|(${FORMAT_OF_VERSION}\\s*[\\)\\]]))))"
 let REGEXP_DEP_REQUIRE: String = "^(\\s*${REGEXP_REQUIRE_UNIT}\\s*(,\\s*${REGEXP_REQUIRE_UNIT}\\s*)*)$"
 // Regexp version.
-let REGEXP_NAME_VERSION: String = "^(_*[a-zA-Z][_a-zA-Z0-9]*::)?(_*[a-zA-Z][_a-zA-Z0-9]*)-(([1-9][0-9]+)|[0-9])\\.(([1-9][0-9]+)|[0-9])\\.(([1-9][0-9]+)|[0-9])$"
+let REGEXP_NAME_VERSION: String = "^(_*[a-zA-Z][_a-zA-Z0-9]*::)?(_*[a-zA-Z][_a-zA-Z0-9]*)-${FORMAT_OF_VERSION}$"
 public let EXAMPLE_NAME_VERSION: String = "cjModDemo-1.0.0"
 let EXAMPLE_CJC_VERSION: String = "1.0.0"
 // regexp c library name.
@@ -179,6 +180,22 @@ func cLibNameCheck(text: String, path: String): Bool {
     return false
 }
 
+private let versionPattern = Regex(REGEXP_VERSION)
+private let longComponent = Regex("[0-9]{19,}")
+
+// After syntax validation, only components with at least 19 digits can exceed Int64.Max.
+// Check every endpoint in a requirement, including those in later alternatives.
+private func versionComponentsInRange(text: String): Bool {
+    for (component in longComponent.findAll(text)) {
+        if (Int64.tryParse(component.matchString()).isNone()) { return false }
+    }
+    return true
+}
+
+public func isValidVersion(text: String): Bool {
+    versionPattern.matches(text) && versionComponentsInRange(text)
+}
+
 // Check version in cjpm.toml.
 func versionCheck(text: String, path: String): Bool {
     if (text.isEmpty()) {
@@ -186,23 +203,16 @@ func versionCheck(text: String, path: String): Bool {
             "错误：${path} 中的 'version' 字段不能为空"))
         return false
     }
-    let matched = Regex(REGEXP_VERSION)
-    match (matched.find(text)) {
-        case Some(_) => return true
-        case None => eprintln(tr("Error: the 'version' field '${text}' in ${path} is wrong, " +
-            "the example is '${EXAMPLE_MODULE_VERSION}'",
-            "错误：${path} 中的 'version' 字段 '${text}' 不正确，示例：'${EXAMPLE_MODULE_VERSION}'"))
-    }
+    if (isValidVersion(text)) { return true }
+    eprintln(tr("Error: the 'version' field '${text}' in ${path} is wrong, " +
+        "the example is '${EXAMPLE_MODULE_VERSION}'",
+        "错误：${path} 中的 'version' 字段 '${text}' 不正确，示例：'${EXAMPLE_MODULE_VERSION}'"))
     return false
 }
 
 // Check name:version args
 public func nameVersionCheck(text: String): Bool {
-    let matched = Regex(REGEXP_NAME_VERSION)
-    match (matched.find(text)) {
-        case Some(_) => return true
-        case None => return false
-    }
+    Regex(REGEXP_NAME_VERSION).matches(text) && versionComponentsInRange(text.split("-", 2)[1])
 }
 
 // Check central dependencies version in cjpm.toml.
@@ -212,13 +222,10 @@ func centralVersionCheck(name: String, text: String, path: String): Bool {
             "错误：${path} 中的中心仓依赖名不能为空"))
         return false
     }
-    let matched = Regex(REGEXP_DEP_REQUIRE)
-    match (matched.find(text)) {
-        case Some(_) => return true
-        case None => eprintln(tr("Error: version '${text}' for central repository dependency '${name}' in ${path} " +
-            "is wrong, the example is '1.2.3', '[1.2.3, 1.4.5)' or '(, 1.0.0), [2.0.0, )'",
-            "错误：${path} 中的中心仓依赖 '${name}' 的版本 '${text}' 不正确，示例：'1.2.3'、'[1.2.3, 1.4.5)' 或 '(, 1.0.0), [2.0.0, )'"))
-    }
+    if (Regex(REGEXP_DEP_REQUIRE).matches(text) && versionComponentsInRange(text)) { return true }
+    eprintln(tr("Error: version '${text}' for central repository dependency '${name}' in ${path} " +
+        "is wrong, the example is '1.2.3', '[1.2.3, 1.4.5)' or '(, 1.0.0), [2.0.0, )'",
+        "错误：${path} 中的中心仓依赖 '${name}' 的版本 '${text}' 不正确，示例：'1.2.3'、'[1.2.3, 1.4.5)' 或 '(, 1.0.0), [2.0.0, )'"))
     return false
 }
 
@@ -229,13 +236,10 @@ func cjcVersionCheck(text: String, path: String): Bool {
             "错误：${path} 中的 '${FILE_VERSION}' 字段不能为空"))
         return false
     }
-    let matched = Regex(REGEXP_VERSION)
-    match (matched.find(text)) {
-        case Some(_) => return true
-        case None => eprintln(tr("Error: the '${FILE_VERSION}' field '${text}' in ${path} is wrong, " +
-            "the example is '${EXAMPLE_CJC_VERSION}'",
-            "错误：${path} 中的 '${FILE_VERSION}' 字段 '${text}' 不正确，示例：'${EXAMPLE_CJC_VERSION}'"))
-    }
+    if (isValidVersion(text)) { return true }
+    eprintln(tr("Error: the '${FILE_VERSION}' field '${text}' in ${path} is wrong, " +
+        "the example is '${EXAMPLE_CJC_VERSION}'",
+        "错误：${path} 中的 '${FILE_VERSION}' 字段 '${text}' 不正确，示例：'${EXAMPLE_CJC_VERSION}'"))
     return false
 }
 

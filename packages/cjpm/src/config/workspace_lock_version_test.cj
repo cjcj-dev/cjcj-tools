@@ -37,6 +37,27 @@ func verifyMembersDefaultsTestMembersToBuildMembersSubset(): Unit {
 }
 
 @Test
+func versionChecksEnforceInt64Components(): Unit {
+    let path = "cjpm.toml"
+    let maximum = SingleVersion.maxVersion().toString()
+    @Assert(versionCheck(maximum, path))
+    @Assert(cjcVersionCheck(maximum, path))
+    @Assert(nameVersionCheck("org::pkg9223372036854775808-${maximum}"))
+    @Assert(centralVersionCheck("pkg", "(, 1.0.0), [2.0.0, ${maximum}]", path))
+    @Assert(RequireVersion("pkg", maximum).isMatchWith(maximum))
+
+    let overflow = "9223372036854775808"
+    for (version in ["${overflow}.0.0", "0.${overflow}.0", "0.0.${overflow}", "18446744073709551616.0.0"]) {
+        @Expect(!versionCheck(version, path))
+        @Expect(!cjcVersionCheck(version, path))
+        @Expect(!nameVersionCheck("pkg-${version}"))
+        @Expect(!centralVersionCheck("pkg", version, path))
+        @Expect(!centralVersionCheck("pkg", "[${version}, )", path))
+        @Expect(!centralVersionCheck("pkg", "1.0.0, (, ${version}]", path))
+    }
+}
+
+@Test
 func requireVersionRejectsEmptyOpenZeroAndMaxBounds(): Unit {
     let emptyCases = [
         "(, 0.0.0)",

@@ -11,7 +11,6 @@ import std.sort.*
 import std.sync.*
 import std.fs.*
 import std.time.*
-import std.regex.*
 import stdx.serialization.serialization.*
 import stdx.encoding.json.*
 import cjpm.util.tr
@@ -711,7 +710,6 @@ public class DepRecord {
         // read index for each version
         var indexRawData = String.fromUtf8(File.readFrom(indexPath))
         var indexIter = indexRawData.lines()
-        let versionRegex = Regex(REGEXP_VERSION)
         while (true) {
             match (indexIter.next()) {
                 case Some(indexStr) =>
@@ -721,7 +719,7 @@ public class DepRecord {
                             continue
                         }
 
-                        if (!versionRegex.matches(index.version)) {
+                        if (!isValidVersion(index.version)) {
                             // version is broken
                             dealWithBrokenIndex()
                             return

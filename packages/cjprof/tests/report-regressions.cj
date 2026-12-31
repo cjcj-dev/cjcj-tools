@@ -133,6 +133,18 @@ main(args: Array<String>) {
     resolver.maps.add(ProcessMap(10, 20, 10, "/B", None))
     check(resolver.resolve(12) == "[B+0x2]", "same address after replacement")
 
+    // Test these separately: counting the recursive frame twice can mask a missing singleton.
+    for (names in [["F", "F"], ["F"]]) {
+        let isolated = ProfileWriter()
+        isolated.sample(names)
+        let path = args[0] + "/depth-${names.size}.data"
+        isolated.write(path, 1000)
+        let flat = SampleReport(Profile.load(path))
+        let f = flat.flatCounts()["F"]
+        check(percent(f.children, flat.total) == "100.00" && percent(f.self, flat.total) == "100.00",
+            "one sample at depth ${names.size} counts once for both inclusive and self")
+    }
+
     let samples = ProfileWriter()
     samples.sample(["loop", "loop"])
     samples.sample(["loop"])
