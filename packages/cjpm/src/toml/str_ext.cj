@@ -48,14 +48,7 @@ extend String {
     }
 
     func stripLeft(prefix: String): String {
-        var s = this
-        for (i in 0..this.size) {
-            if (!prefix.contains(s[i..])) {
-                break
-            }
-            s = s[1..]
-        }
-        return s
+        this.trimStart(prefix)
     }
 
     func stripRight(sufix: String): String {

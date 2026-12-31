@@ -125,12 +125,16 @@ public class GetResultException <: Exception {
 private func helperAllResult<A, B, E>(iter: Iterable<A>, transform: (A) -> Result<B, Array<E>>): Result<Array<B>, Array<E>> {
     let errors = ArrayList<E>()
     let result = ArrayList<B>()
+    var failed = false
     for (item in iter) {
-        transform(item)
-            .inspectErr { e => errors.add(all: e) }
-            .inspect { r => result.add(r)}
+        match (transform(item)) {
+            case Ok(value) => result.add(value)
+            case Err(e) =>
+                failed = true
+                errors.add(all: e)
+        }
     }
-    if (errors.size != 0) {
+    if (failed) {
         Err(errors.toArray())
     } else {
         Ok(result.toArray())

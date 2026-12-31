@@ -110,7 +110,7 @@ public class LinkedHashMap<K, V> <: Map<K, V> where K <: Hashable & Equatable<K>
     }
 
     public operator func [](key: K, value!: V): Unit {
-        table.add(key, value)
+        add(key, value)
     }
 }
 

@@ -4,44 +4,28 @@
 //
 // See https://cangjie-lang.cn/pages/LICENSE for license information.
 
-import std.process.{Process, executeWithOutput}
-import std.fs.Path
+import std.env.getCommandLine
+import std.fs.{Path, exists}
+import std.process.executeWithOutput
 
-let NATIVE_BUILD_ARGS = ["build.py", "build", "-t", "release", "--native-only"]
+@When[target != "x86_64-w64-mingw32" || os == "Windows"]
+let BUILD_ARGS = ["build", "-t", "release", "--native-only"]
 
-let CROSS_WIN_BUILD_ARGS = ["build.py", "build", "-t", "release", "--target", "windows-x86_64", "--native-only"]
+@When[target == "x86_64-w64-mingw32" && os != "Windows"]
+let BUILD_ARGS = ["build", "-t", "release", "--target", "windows-x86_64", "--native-only"]
 
-@When[os == "Windows"]
-func isWindows() {
-    true
-}
-
-@When[os != "Windows"]
-func isWindows() {
-    false
-}
-
-@When[target != "x86_64-w64-mingw32"]
 func stagePreBuild(): Int64 {
-    let (returnCode, stdOut, stdError) = executeWithOutput("python3", NATIVE_BUILD_ARGS, workingDirectory: Path("./build"))
-    println(returnCode.toString())
-    println(String.fromUtf8(stdOut))
-    println(String.fromUtf8(stdError))
-    0
-}
-
-@When[target == "x86_64-w64-mingw32"]
-func stagePreBuild(): Int64 {
-    let args = if (isWindows()) {
-        NATIVE_BUILD_ARGS
+    let dir = Path("./build")
+    let (command, script) = if (exists(dir.join("build.mjs"))) {
+        ("node", "build.mjs")
     } else {
-        CROSS_WIN_BUILD_ARGS
+        ("python3", "build.py")
     }
-    let (returnCode, stdOut, stdError) = executeWithOutput("python3", args, workingDirectory: Path("./build"))
+    let (returnCode, stdOut, stdError) = executeWithOutput(command, [script].concat(BUILD_ARGS), workingDirectory: dir)
     println(returnCode.toString())
     println(String.fromUtf8(stdOut))
     println(String.fromUtf8(stdError))
-    0
+    returnCode
 }
 
 func stagePreClean(): Int64 {
@@ -50,7 +34,7 @@ func stagePreClean(): Int64 {
 }
 
 main(): Int64 {
-    match (Process.current.arguments[0]) {
+    match (getCommandLine()[1]) {
         case "pre-build" => stagePreBuild()
         case "pre-clean" => stagePreClean()
         case _ => 0

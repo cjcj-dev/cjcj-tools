@@ -120,9 +120,11 @@ func addDataToCjp(cjpArray: ArrayList<Byte>, dataPath: Path, dataType: String): 
     }
 }
 
-func size2Bytes(size: Int64, dataType: String): ?Array<Byte> {
-    if (size > Int64(Int32.Max)) {
-        eprintln(tr("Error: size of ${dataType} cannot be over 4GB", "错误：${dataType} 的大小不能超过 4GB"))
+func size2Bytes(size: Int64, dataType: String, reportError!: (String) -> Unit = eprintln): ?Array<Byte> {
+    let limit = Int64(Int32.Max)
+    if (size > limit) {
+        reportError(tr("Error: size of ${dataType} cannot exceed ${limit} bytes",
+            "错误：${dataType} 的大小不能超过 ${limit} 字节"))
         return None
     }
 

@@ -13,28 +13,30 @@ import cjpm.config.*
 
 // Command uninstall implement.
 public func doUninstall(root: String, uninstallList: ArrayList<String>): Bool {
-    var res: Bool = false
     if (let Some(val) <- loadInstallList(root)) {
         installedBinList = val
     } else {
         eprintln(tr("Error: The uninstall root path `${root}` does not exist or nothing is installed here",
             "错误：卸载根路径 `${root}` 不存在，或该路径下没有已安装的内容"))
-        return res
+        return false
     }
-    var isSuccessedUninstall = false
+    return uninstallBinaries(root, uninstallList)
+}
+
+func uninstallBinaries(root: String, uninstallList: ArrayList<String>): Bool {
+    var removed = 0
     for (binName in uninstallList) {
-        var uninstallRes = uninstallBinary(root, binName)
-        res ||= uninstallRes
-        if (!uninstallRes) {
-            eprintln(tr("Error: failed to uninstall ${binName}", "错误：卸载 ${binName} 失败"))
+        if (uninstallBinary(root, binName)) {
+            removed++
         } else {
-            isSuccessedUninstall = true
+            eprintln(tr("Error: failed to uninstall ${binName}", "错误：卸载 ${binName} 失败"))
         }
     }
-    if (isSuccessedUninstall) {
-        saveInstallList(root)
+    // Persist successful removals even when another requested binary failed.
+    if (removed == 0 || !saveInstallList(root)) {
+        return false
     }
-    return res
+    return removed == uninstallList.size
 }
 
 func uninstallBinary(root: String, binName: String): Bool {

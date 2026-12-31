@@ -390,16 +390,37 @@ func parseFilesSpawn(f: FileInfo, dir: Path, name: String, gconfigList: Concurre
 }
 
 func getTypeDeclFile(file: FileInfo): String {
-    let packageJsonFile = "oh-package.json5"
-    if (let Some(dir) <- file.parentDirectory) {
-        if (exists(dir.path.toString() + "/" + packageJsonFile)) {
-            let fileContent = String.fromUtf8(File.readFrom(dir.path.toString() + "/" + packageJsonFile))
-            let fileName = Regex(##"["']?\s*[types|typings]\s*["']?\s*:\s*["']?(\w+).d.ts\s*"##,
-                    [MultiLine]).find(fileContent, group: true)
-            if (let Some(v) <- fileName) {
-                return v.matchString(1)+ ".d.ts"
-            }
+    let dir = file.parentDirectory ?? return "index.d.ts"
+    let manifest = dir.path.join("oh-package.json5")
+    if (!exists(manifest)) {
+        return "index.d.ts"
+    }
+
+    // JSON5 allows comments, single quotes and bare keys. Keep strings and comments
+    // intact so punctuation inside them cannot introduce another property.
+    let comments = ##"//[^\r\n]*|/\*[\s\S]*?\*/"##
+    let strings = ##""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"##
+    let tokens = Regex(comments + "|" + strings + ##"|[{}\[\]:,]|[^\s{}\[\]:,/"']+"##)
+    var depth = 0
+    var previous = ""
+    var expectDeclaration = false
+    for (item in tokens.findAll(String.fromUtf8(File.readFrom(manifest)))) {
+        let token = item.matchString()
+        if (token.startsWith("/")) {
+            continue
         }
+        let quoted = token.startsWith("\"") || token.startsWith("'")
+        let value = if (quoted) { token[1..token.size - 1] } else { token }
+        if (expectDeclaration && quoted && value.endsWith(".d.ts")) {
+            return value
+        }
+        if (token == "{" || token == "[") {
+            depth++
+        } else if (token == "}" || token == "]") {
+            depth--
+        }
+        expectDeclaration = depth == 1 && token == ":" && (previous == "types" || previous == "typings")
+        previous = value
     }
     return "index.d.ts"
 }
