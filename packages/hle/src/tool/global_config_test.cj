@@ -50,6 +50,32 @@ func unionScansKeepMethodTypeParametersLocal(): Unit {
 }
 
 @Test
+func anonymousArrayElementCapturesOwnerTypeParameter(): Unit {
+    let owner = ObjectType()
+    let param = TypeParameter()
+    param.name = "T"
+    owner.typeParameters.add(param)
+    let rows = Property()
+    rows.propKey = "rows"
+    rows.typeNode = TsArray(TsTypeLiteral([
+        TsProperty("value", TsTypeRef("T"), false),
+        TsProperty("label", TsString, false)
+    ]))
+    owner.properties.add(rows)
+
+    let ns = NameSpace()
+    ns.interfaces["Box"] = owner
+    let config = GlobalConfig("demo", false)
+    config.moduleMeta.namespaces.add(ns)
+    config.collectRequiredUnionMemberCounts()
+
+    @Assert(config.requiredAnonymousInterfaces.size, 1)
+    let element = config.requiredAnonymousInterfaces[0]
+    @Expect(element.typeParameters.map {p => p.name}.toArray(), ["T"])
+    @Expect(rows.typeNode.toString(), "${element.name}<T>[]")
+}
+
+@Test
 func arrayRenderingPreservesIntersectionGrouping(): Unit {
     let a = TsTypeRef("A")
     let b = TsTypeRef("B")

@@ -393,8 +393,8 @@ class LexStateMachine {
             case c == r'.' => return lex.errorf(tr("floats must start with a digit, not '.'",
                 "浮点数必须以数字开头，不能以 '.' 开头"))
             case c == r'i' || c == r'n' =>
-                if ((lex.accept(r'n') && lex.accept(r'f')) ||
-                    (lex.accept(r'a') && lex.accept(r'n'))) {
+                if ((c == r'i' && lex.accept(r'n') && lex.accept(r'f')) ||
+                    (c == r'n' && lex.accept(r'a') && lex.accept(r'n'))) {
                     lex.emit(ITEMTYPE.FLOAT)
                     return lex.pop()
                 }

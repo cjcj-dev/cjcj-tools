@@ -347,7 +347,7 @@ public class GlobalConfig {
                 }
                 return TsUnion(elements)
             case TsArray(elemTy) =>
-                let elementType = if (let Some(v) <- scanTypeForAnonymousInterface(elemTy)) {
+                let elementType = if (let Some(v) <- scanTypeForAnonymousInterface(elemTy, genericParameters: genericParameters)) {
                     v
                 } else {
                     elemTy
