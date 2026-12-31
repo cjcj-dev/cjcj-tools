@@ -29,8 +29,8 @@ Usage: cjlint [options]
    --target-features <f> Target feature list (repeatable)
    --freestanding        Analyze without the implicit runtime/prelude
    --compile-option <o>  Pass an additional compiler option through
-   --ratchet-diff <file> Compare findings against baseline JSON; fail only on new findings
-   --baseline <file>     Alias for --ratchet-diff
+   --ratchet-diff <base> Fail on findings on lines changed since a Git ref or compare a JSON report
+   --baseline <file>     Compare findings against baseline JSON
    --lang <auto|zh|en>   Select diagnostic language
 "#, #"
 用法：cjlint [选项]
@@ -48,8 +48,8 @@ Usage: cjlint [options]
    --target-features <f> 目标特性列表（可重复）
    --freestanding        在没有隐式运行时和前导库的情况下分析
    --compile-option <o>  额外传递给编译器的选项
-   --ratchet-diff <文件> 与基线 JSON 报告对比；仅在出现新问题时返回非零
-   --baseline <文件>     --ratchet-diff 的别名
+   --ratchet-diff <基线> 仅检查相对 Git 引用更改的行，或与基线 JSON 报告对比
+   --baseline <文件>     与基线 JSON 报告对比
    --lang <auto|zh|en>   选择诊断语言
 "#)
 }
@@ -90,12 +90,20 @@ class Options {
     var importPath = ""
     var exclusions = ""
     var ratchetBaseline = ""
+    var useGitDiff = false
     let frontendOptions = ArrayList<String>()
     var freestanding = false
     var executable = ""
     var applicationRoot = ""
     var showHelp = false
     var showVersion = false
+    private func setRatchet(name: String, value: String): Unit {
+        if (value.isEmpty()) { fail(tr("Option requires an argument: " + name, "选项需要参数：" + name)) }
+        ratchetBaseline = value
+        // Preserve the legacy JSON-file form. A directory can share a branch name.
+        useGitDiff = name == "--ratchet-diff" && !(exists(value) && FileInfo(value).isRegular())
+    }
+
     func parse(args: Array<String>): Unit {
         var index: Int64 = 0
         while (index < args.size) {
@@ -110,17 +118,9 @@ class Options {
                 index++
                 continue
             }
-            if (name.startsWith("--ratchet-diff=")) {
-                let value = name[15..]
-                if (value.isEmpty()) { fail(tr("Option requires an argument: --ratchet-diff", "选项需要参数：--ratchet-diff")) }
-                ratchetBaseline = value
-                index++
-                continue
-            }
-            if (name.startsWith("--baseline=")) {
-                let value = name[11..]
-                if (value.isEmpty()) { fail(tr("Option requires an argument: --baseline", "选项需要参数：--baseline")) }
-                ratchetBaseline = value
+            if (name.startsWith("--ratchet-diff=") || name.startsWith("--baseline=")) {
+                let split = name.indexOf("=").getOrThrow()
+                setRatchet(name[..split], name[split + 1..])
                 index++
                 continue
             }
@@ -140,9 +140,7 @@ class Options {
                 case "-m" => modules = value
                 case "-e" => exclusions = value
                 case "--import-path" => importPath = value
-                case "--ratchet-diff" | "--baseline" =>
-                    if (value.isEmpty()) { fail(tr("Option requires an argument: " + name, "选项需要参数：" + name)) }
-                    ratchetBaseline = value
+                case "--ratchet-diff" | "--baseline" => setRatchet(name, value)
                 case "--target" | "--cfg" | "--target-features" =>
                     frontendOptions.add(name); frontendOptions.add(value)
                 case "--compile-option" => frontendOptions.add(value)
@@ -180,7 +178,11 @@ func loadRules(config: String): HashSet<String> {
     if (list.kind != "array") { fail(tr("RuleList must be a JSON array", "RuleList 必须是 JSON 数组")) }
     let selected = HashSet<String>()
     for (item in list.items) {
-        let id = item.text().toAsciiUpper()
+        let id = match (item.text().toAsciiUpper()) {
+            case "ASSERTLESSTEST" => "G.TST.01"
+            case "SLEEPINTEST" => "G.TST.02"
+            case other => other
+        }
         if (!allRuleIds.contains(id)) { fail(tr("Unknown rule: " + id, "未知规则：" + id)) }
         selected.add(id)
     }
@@ -263,7 +265,13 @@ func run(options: Options): Int64 {
     if (!inputs.isEmpty()) { frontendSucceeded = analyzeWithFrontend(options, selected, inputs, findings, controls) }
     var outputFindings = normalizeFindings(findings)
     var ratchetFailed = false
-    if (!options.ratchetBaseline.isEmpty()) {
+    if (options.useGitDiff) {
+        let current = outputFindings.size
+        outputFindings = findingsOnChangedLines(options.ratchetBaseline, outputFindings, options.sources)
+        ratchetFailed = !outputFindings.isEmpty()
+        errorln(tr("cjlint ratchet-diff: current=${current}, changed=${outputFindings.size}",
+            "cjlint ratchet-diff：当前=${current}，更改行=${outputFindings.size}"))
+    } else if (!options.ratchetBaseline.isEmpty()) {
         let ratchet = computeRatchetDiff(options.ratchetBaseline, outputFindings, options.sources)
         outputFindings = ratchet.newFindings
         ratchetFailed = !ratchet.newFindings.isEmpty()

@@ -154,6 +154,12 @@ Options:
 
 ```
 
+使用 `cjlint -f src --ratchet-diff HEAD -o report.json` 可将报告限定为起始行位于改动范围内的问题。可用分支名、标签或提交哈希替换 `HEAD`。检查范围包括相对指定提交已修改的行、暂存区和工作区的改动，以及未被 Git 忽略的未跟踪源码。存在匹配的问题或无法解析提交时，命令返回非零退出码。
+
+如需比较已有的 JSON 报告，使用 `--baseline previous.json`。`--ratchet-diff` 的参数指向已有普通文件时也按基线报告处理。
+
+在 `config/cjlint_rule_list.json` 的 `RuleList` 中，可用 `AssertlessTest`（`G.TST.01`）检查缺少断言的测试，用 `SleepInTest`（`G.TST.02`）检查测试内的 `sleep` 调用。
+
 `cjlint -f` 指定检查目录。
 
 ```bash
