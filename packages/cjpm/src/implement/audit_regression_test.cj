@@ -407,3 +407,23 @@ func scanCjoCacheInvalidatesOnSameSecondReplacementAndTestModeToggle(): Unit {
         try { remove(scratch, recursive: true) } catch (_: Exception) {}
     }
 }
+
+@Test
+func missingArtifactHashRemovesStaleCacheEntry(): Unit {
+    let scratch = makeAuditScratchDir("cjpm_missing_hash")
+    try {
+        @Assert(verifyMissingArtifactHashInvalidatesStaleCache(scratch))
+    } finally {
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}
+
+@Test
+func nativeExeAndDynamicVerifyContentsAndRebuildOnCorruption(): Unit {
+    let scratch = makeAuditScratchDir("cjpm_native_contents")
+    try {
+        @Assert(verifyNativeExeAndDynamicCheckContentsAndCorruptionRebuild(scratch))
+    } finally {
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}

@@ -347,3 +347,173 @@ func staleIdentifierQualificationDetectsTokenAndReceiverChanges(): Unit {
     @Assert(qualifiedTokenAt("public func use(): Int64 { answer() }", ProtocolPosition(0, 29)), "answer")
     @Assert(qualifiedTokenAt("public func use(): Bool { answer() }", ProtocolPosition(0, 29)), "answer")
 }
+
+@Test
+func uncommittedOpenCloseRecordsClosedPathAndJoinSynchronizesCurrent(): Unit {
+    let worker = AnalysisWorker()
+    let gate = AtomicBool(true)
+    let entered = AtomicBool(false)
+    let blockNext = AtomicBool(false)
+    worker.testBeforeProcess = { =>
+        if (blockNext.load()) {
+            entered.store(true)
+            while (gate.load()) { sleep(Duration.millisecond * 5) }
+        }
+    }
+    let urisA = HashMap<String, String>()
+    urisA["/pkg/a.cj"] = "file:///pkg/a.cj"
+    let snapA = SemanticSnapshot("", [], urisA, HashSet<String>(), HashSet<String>(), "", false, None)
+    worker.submit(snapA, false, "")
+    sleep(Duration.millisecond * 40)
+
+    // Block gen 2 (opening sibling /pkg/c.cj) before commit, then close /pkg/c.cj in gen 3.
+    blockNext.store(true)
+    let urisAC = HashMap<String, String>()
+    urisAC["/pkg/a.cj"] = "file:///pkg/a.cj"
+    urisAC["/pkg/c.cj"] = "file:///pkg/c.cj"
+    let snapAC = SemanticSnapshot("", [], urisAC, HashSet<String>(), HashSet<String>(), "", false, None)
+    worker.submit(snapAC, false, "")
+    var waited: Int64 = 0
+    while (!entered.load() && waited < 500) { sleep(Duration.millisecond * 5); waited++ }
+    @Assert(entered.load())
+
+    // /pkg/c.cj is NOT in committed current.openedUris yet, but closing it must still record closedPaths.
+    worker.submit(snapA, true, "/pkg/c.cj")
+    @Assert(worker.testPendingClosedPaths().contains("/pkg/c.cj"))
+
+    // Unblock and exercise databaseChanged concurrently with worker.join() (current = empty under readers+mutex).
+    blockNext.store(false)
+    gate.store(false)
+    let probe = spawn { =>
+        for (_ in 0..50) {
+            let _ = worker.databaseChanged("/nonexistent/compile_commands.json")
+        }
+    }
+    worker.join()
+    probe.get()
+}
+
+@Test
+func deferredSuccessReplySerializesBeforeConcurrentDidClose(): Unit {
+    let worker = AnalysisWorker()
+    let logMtx = Mutex()
+    let events = ArrayList<String>()
+    let inReply = AtomicBool(false)
+    let gotError = AtomicInt64(0)
+    worker.replyResult = { id, _ =>
+        inReply.store(true)
+        // Hold reply emission briefly to widen the window for concurrent didClose.
+        sleep(Duration.millisecond * 40)
+        synchronized(logMtx) { events.add("reply:" + id.toString()) }
+    }
+    worker.replyError = { _, code, _ =>
+        gotError.store(code)
+        synchronized(logMtx) { events.add("error:" + code.toString()) }
+    }
+    worker.testQueryOverride = { _, _ => JsonString("ok") }
+
+    let docs = DocumentStore()
+    let snap1 = SemanticSnapshot("", [], HashMap<String, String>(), HashSet<String>(),
+        HashSet<String>(), "", false, None)
+    worker.submit(snap1, false, "")
+    worker.request(JsonInt(10), "textDocument/rename", JsonObject(), docs)
+
+    var waited: Int64 = 0
+    while (!inReply.load() && waited < 500) { sleep(Duration.millisecond * 2); waited++ }
+    @Assert(inReply.load())
+
+    // Simulate reader-thread textDocument/didClose: submit invalidating gen, then emit diagnostic clear.
+    worker.submit(snap1, true, "/pkg/a.cj")
+    synchronized(logMtx) { events.add("didClose-diag") }
+
+    worker.join()
+    let snapshot = synchronized(logMtx) { events.toArray() }
+    @Assert(snapshot.size >= 2)
+    @Assert(snapshot[0], "reply:10")
+    @Assert(snapshot[1], "didClose-diag")
+    @Assert(gotError.load(), 0)
+}
+
+@Test
+func cancelRequestCancelsQueuedAndActiveDeferredRequests(): Unit {
+    let server = Server("")
+    server.initialized = true
+    let worker = server.worker
+
+    let logMtx = Mutex()
+    let errors = ArrayList<(String, Int64)>()
+    let results = ArrayList<String>()
+    worker.replyError = { id, code, _ =>
+        synchronized(logMtx) { errors.add((id.toString(), code)) }
+    }
+    worker.replyResult = { id, _ =>
+        synchronized(logMtx) { results.add(id.toString()) }
+    }
+
+    let procGate = AtomicBool(true)
+    let procEntered = AtomicBool(false)
+    let blockProc = AtomicBool(true)
+    worker.testBeforeProcess = { =>
+        if (blockProc.load()) {
+            procEntered.store(true)
+            while (procGate.load()) { sleep(Duration.millisecond * 5) }
+        }
+    }
+
+    let queryGate = AtomicBool(true)
+    let queryEntered = AtomicBool(false)
+    worker.testQueryOverride = { method, _ =>
+        if (method == "textDocument/prepareRename") {
+            queryEntered.store(true)
+            while (queryGate.load()) { sleep(Duration.millisecond * 5) }
+        }
+        JsonString("done")
+    }
+
+    let docs = DocumentStore()
+    let emptySnap = SemanticSnapshot("", [], HashMap<String, String>(), HashSet<String>(),
+        HashSet<String>(), "", false, None)
+    worker.submit(emptySnap, false, "")
+    var waited: Int64 = 0
+    while (!procEntered.load() && waited < 500) { sleep(Duration.millisecond * 5); waited++ }
+    @Assert(procEntered.load())
+
+    // Queue three deferred requests while analysis is blocked.
+    worker.request(JsonInt(101), "textDocument/rename", JsonObject(), docs)
+    worker.request(JsonString("req-active"), "textDocument/prepareRename", JsonObject(), docs)
+    worker.request(JsonInt(102), "textDocument/rename", JsonObject(), docs)
+
+    // Mismatched type ("101" vs 101) and malformed $/cancelRequest must be ignored.
+    server.receive(JsonValue.fromStr("{\"jsonrpc\":\"2.0\",\"method\":\"$/cancelRequest\",\"params\":{\"id\":\"101\"}}"))
+    server.receive(JsonValue.fromStr("{\"jsonrpc\":\"2.0\",\"method\":\"$/cancelRequest\",\"params\":{}}"))
+    @Assert(synchronized(logMtx) { errors.isEmpty() })
+
+    // Cancel queued request 101 immediately via Server.receive("$/cancelRequest").
+    server.receive(JsonValue.fromStr("{\"jsonrpc\":\"2.0\",\"method\":\"$/cancelRequest\",\"params\":{\"id\":101}}"))
+    @Assert(synchronized(logMtx) { errors.size }, 1)
+    @Assert(synchronized(logMtx) { errors[0][0] }, "101")
+    @Assert(synchronized(logMtx) { errors[0][1] }, -32800)
+
+    // Unblock analysis: "req-active" starts running in respond() and blocks on queryGate.
+    blockProc.store(false)
+    procGate.store(false)
+    waited = 0
+    while (!queryEntered.load() && waited < 500) { sleep(Duration.millisecond * 5); waited++ }
+    @Assert(queryEntered.load())
+
+    // Cancel the active in-flight deferred request "req-active".
+    server.receive(JsonValue.fromStr("{\"jsonrpc\":\"2.0\",\"method\":\"$/cancelRequest\",\"params\":{\"id\":\"req-active\"}}"))
+    @Assert(synchronized(logMtx) { errors.size }, 2)
+    @Assert(synchronized(logMtx) { errors[1][0] }, "\"req-active\"")
+    @Assert(synchronized(logMtx) { errors[1][1] }, -32800)
+
+    // Release active query; it must NOT double-reply, and queued request 102 must still succeed.
+    queryGate.store(false)
+    waited = 0
+    while (synchronized(logMtx) { results.size < 1 } && waited < 500) { sleep(Duration.millisecond * 5); waited++ }
+    worker.join()
+
+    @Assert(synchronized(logMtx) { results.size }, 1)
+    @Assert(synchronized(logMtx) { results[0] }, "102")
+    @Assert(synchronized(logMtx) { errors.size }, 2)
+}

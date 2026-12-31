@@ -114,3 +114,68 @@ func pluginOutputOverridesConsumerTarget(): Unit {
         crossCompileTarget = previous
     }
 }
+
+@Test
+func malformedPluginSidecarFallsBackToBinaryDigest(): Unit {
+    let scratch = Directory.createTemp(getTempDirectory())
+    let file = scratch.join("p.wasm")
+    let sidecar = scratch.join("p.wasm.plugin.json")
+    try {
+        let payload = "PLUGIN-BINARY-PAYLOAD".toArray()
+        File.writeTo(file, payload)
+        let digest = pluginDigest(payload)
+
+        func resolveOnce(): (Bool, Array<String>, Array<String>, String) {
+            let plugin = CompilerPluginConfig()
+            plugin.artifact = "p.wasm"
+            plugin.options["mode"] = "strict"
+            let pkg = ResolveItem()
+            pkg.modulePath = scratch.toString()
+            pkg.compilerPlugins["alias"] = plugin
+            let ok = resolveCompilerPlugins(BuildConfig(), TomlInfo(), ArrayList([pkg]))
+            (ok, pkg.pluginArgs.toArray(), pkg.pluginHashes.toArray(), pluginCacheKey(pkg))
+        }
+
+        let (okBase, argsBase, hashesBase, keyBase) = resolveOnce()
+        @Assert(okBase)
+        @Assert(argsBase, ["--plugin", file.toString(), "--plugin-option", "alias:mode=strict"])
+        @Assert(hashesBase, [digest])
+
+        // Corrupt, truncated, non-object, and wrong-typed sidecars must fall back cleanly.
+        let malformedText = [
+            "{truncated",
+            "[1, 2, 3]",
+            "null",
+            "{\"sha256\": null, \"id\": \"custom\"}",
+            "{\"sha256\": 12345, \"id\": \"custom\"}",
+            "{\"sha256\": \"${digest}\", \"id\": 123}",
+            "{\"sha256\": \"${digest}\", \"id\": null}"
+        ]
+        for (raw in malformedText) {
+            File.writeTo(sidecar, raw.toArray())
+            let (ok, args, hashes, key) = resolveOnce()
+            @Assert(ok)
+            @Assert(args, argsBase)
+            @Assert(hashes, [digest])
+            @Assert(key, keyBase)
+        }
+
+        // Invalid UTF-8 bytes in sidecar must also fall back cleanly.
+        File.writeTo(sidecar, [0xFFu8, 0xFEu8, 0x80u8])
+        let (okUtf8, argsUtf8, hashesUtf8, keyUtf8) = resolveOnce()
+        @Assert(okUtf8)
+        @Assert(argsUtf8, argsBase)
+        @Assert(hashesUtf8, [digest])
+        @Assert(keyUtf8, keyBase)
+
+        // Positive control: valid sidecar with matching sha256 supplies its declared plugin id.
+        File.writeTo(sidecar, "{\"sha256\": \"${digest}\", \"id\": \"custom-id\"}".toArray())
+        let (okValid, argsValid, hashesValid, keyValid) = resolveOnce()
+        @Assert(okValid)
+        @Assert(argsValid, ["--plugin", file.toString(), "--plugin-option", "custom-id:mode=strict"])
+        @Assert(hashesValid, [digest])
+        @Assert(keyValid != keyBase)
+    } finally {
+        remove(scratch, recursive: true)
+    }
+}

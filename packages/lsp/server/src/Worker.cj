@@ -22,7 +22,7 @@ class AnalysisWorker {
         HashSet<String>(), "", false, None)
     private var current: SemanticSnapshot
     private var invalidated = false
-    // At most one entry per buffer in the committed generation.
+    // Paths closed since the last committed generation.
     private let closedPaths = HashSet<String>()
     private let traceCache = getVariable("CANGJIE_LSP_TRACE_CACHE") == Some("1")
     private var stopping = false
@@ -31,6 +31,7 @@ class AnalysisWorker {
     private let deferred = ArrayList<(Int64, JsonValue, String, JsonValue)>()
     private var activeRequest: Option<JsonValue> = None
     private var task: Option<Future<Unit>> = None
+    var replyResult: (JsonValue, JsonValue) -> Unit = { id, result => response(id, result) }
     var replyError: (JsonValue, Int64, String) -> Unit = { id, code, msg => error(id, code, msg) }
     var testBeforeProcess: Option<() -> Unit> = None
     var testQueryOverride: Option<(String, JsonValue) -> JsonValue> = None
@@ -47,7 +48,7 @@ class AnalysisWorker {
             // An edit can replace the pending job, but cannot undo a close,
             // file event or configuration change that has not committed yet.
             invalidated = invalidated || invalidate
-            if (!closed.isEmpty() && current.openedUris.contains(closed)) { closedPaths.add(closed) }
+            if (!closed.isEmpty()) { closedPaths.add(closed) }
             if (next.compilationDatabase != selectedDatabase) { selected = [] }
             if (task.isNone()) { task = Some(spawn { run() }) }
             ready.notify()
@@ -111,6 +112,18 @@ class AnalysisWorker {
         synchronized(mutex) { return stopping || ticket != generation }
     }
 
+    private func requestCancelled(ticket: Int64): Bool {
+        synchronized(mutex) { return stopping || ticket != generation || activeRequest.isNone() }
+    }
+
+    private static func sameRequestId(a: JsonValue, b: JsonValue): Bool {
+        match ((a, b)) {
+            case (x: JsonInt, y: JsonInt) => x.getValue() == y.getValue()
+            case (x: JsonString, y: JsonString) => x.getValue() == y.getValue()
+            case _ => false
+        }
+    }
+
     private func failStrandedDeferred(message: String): Unit {
         let (isStopping, stranded) = synchronized(mutex) {
             let ids = ArrayList<JsonValue>()
@@ -163,9 +176,11 @@ class AnalysisWorker {
             }
         } finally {
             let old = synchronized(readers) {
-                let previous = current
-                current = empty
-                previous
+                synchronized(mutex) {
+                    let previous = current
+                    current = empty
+                    previous
+                }
             }
             old.retire(empty)
             let (isStopping, stranded) = synchronized(mutex) {
@@ -258,20 +273,31 @@ class AnalysisWorker {
                 let result = if (let Some(hook) <- testQueryOverride) {
                     hook(method, params)
                 } else {
-                    current.query(method, params, None, cancelled: { => cancelled(ticket) })
+                    current.query(method, params, None, cancelled: { => requestCancelled(ticket) })
                 }
-                let (replyId, isStopping, changed) = synchronized(mutex) {
+                var pendingError: Option<(JsonValue, Int64, String)> = None
+                let shouldStop = synchronized(mutex) {
                     let pendingId = activeRequest
                     activeRequest = None
-                    (pendingId, stopping, ticket != generation)
+                    if (let Some(targetId) <- pendingId) {
+                        if (stopping) {
+                            pendingError = Some((targetId, -32800, "Request cancelled"))
+                            true
+                        } else if (ticket != generation) {
+                            pendingError = Some((targetId, -32801, "Document changed"))
+                            false
+                        } else {
+                            // Keep mutex held across reply emission so a concurrent didClose
+                            // cannot submit a newer generation and clear diagnostics first.
+                            replyResult(targetId, result)
+                            false
+                        }
+                    } else {
+                        stopping
+                    }
                 }
-                if (let Some(targetId) <- replyId) {
-                    if (isStopping) { replyError(targetId, -32800, "Request cancelled"); return }
-                    if (changed) { replyError(targetId, -32801, "Document changed") }
-                    else { response(targetId, result) }
-                } else {
-                    return
-                }
+                if (let Some((targetId, code, msg)) <- pendingError) { replyError(targetId, code, msg) }
+                if (shouldStop) { return }
             } catch (e: Exception) {
                 let (replyId, isStopping, changed) = synchronized(mutex) {
                     let pendingId = activeRequest
@@ -282,7 +308,7 @@ class AnalysisWorker {
                     if (isStopping) { replyError(targetId, -32800, "Request cancelled"); return }
                     if (changed) { replyError(targetId, -32801, "Document changed") }
                     else { replyError(targetId, -32602, e.message) }
-                } else {
+                } else if (isStopping) {
                     return
                 }
             } catch (e: Error) {
@@ -294,11 +320,33 @@ class AnalysisWorker {
                 if (let Some(targetId) <- replyId) {
                     if (isStopping) { replyError(targetId, -32800, "Request cancelled"); return }
                     replyError(targetId, -32603, e.message)
-                } else {
+                } else if (isStopping) {
                     return
                 }
             }
         }
+    }
+
+    func cancel(id: JsonValue): Unit {
+        let cancelled = synchronized(mutex) {
+            let ids = ArrayList<JsonValue>()
+            if (let Some(active) <- activeRequest && sameRequestId(active, id)) {
+                ids.add(active)
+                activeRequest = None
+            }
+            var i: Int64 = 0
+            while (i < deferred.size) {
+                let (_, reqId, _, _) = deferred[i]
+                if (sameRequestId(reqId, id)) {
+                    ids.add(reqId)
+                    deferred.remove(at: i)
+                } else {
+                    i++
+                }
+            }
+            ids
+        }
+        for (reqId in cancelled) { replyError(reqId, -32800, "Request cancelled") }
     }
 
     func stop(): Unit {
@@ -322,5 +370,10 @@ class AnalysisWorker {
         stop()
         let worker = synchronized(mutex) { task }
         if (let Some(handle) <- worker) { handle.get() }
+    }
+
+    @When[test]
+    func testPendingClosedPaths(): HashSet<String> {
+        synchronized(mutex) { closedPaths.clone() }
     }
 }

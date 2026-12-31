@@ -307,8 +307,16 @@ class Server {
         }
         if (!initialized) { if (let Some(key) <- id) { error(key, -32002, "Server not initialized") }; return }
         if (method == "shutdown") { worker.stop(); response(id.getOrThrow(), JsonNull()); stopped = true; return }
-        if (method == "initialized" || method == "$/cancelRequest") { return }
+        if (method == "initialized") { return }
         let params = request.get("params").getOrDefault({ => JsonObject() })
+        if (method == "$/cancelRequest") {
+            if (let Some(obj) <- (params as JsonObject)) {
+                if (let Some(cancelId) <- obj.get("id")) {
+                    worker.cancel(cancelId)
+                }
+            }
+            return
+        }
         if (method == "workspace/didChangeConfiguration") { configure(field(params, "settings")); schedule(invalidate: true); return }
         if (method == "workspace/didChangeWatchedFiles") {
             for (change in field(params, "changes").asArray().getItems()) {

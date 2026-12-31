@@ -115,10 +115,23 @@ private func readPluginArtifact(path: String, id: String): PluginArtifact {
     let hash = pluginDigest(File.readFrom(path))
     let manifest = path + ".plugin.json"
     if (fileExists(manifest)) {
-        let data = JsonValue.fromStr(String.fromUtf8(File.readFrom(manifest))).asObject()
-        // A replaced binary may have a stale sidecar. Never use its hash as the cache input.
-        if (data.get("sha256")?.asString().getValue() == Some(hash)) {
-            return PluginArtifact(path, data.get("id")?.asString().getValue() ?? id, hash)
+        try {
+            if (let Some(data) <- (JsonValue.fromStr(String.fromUtf8(File.readFrom(manifest))) as JsonObject)) {
+                // A replaced binary may have a stale sidecar. Never use its hash as the cache input.
+                let sidecarHash = match (data.get("sha256")) {
+                    case Some(s: JsonString) => Some(s.getValue())
+                    case _ => None<String>
+                }
+                if (sidecarHash == Some(hash)) {
+                    let sidecarId = match (data.get("id")) {
+                        case Some(s: JsonString) => s.getValue()
+                        case _ => id
+                    }
+                    return PluginArtifact(path, sidecarId, hash)
+                }
+            }
+        } catch (_: Exception) {
+            // Optional sidecar is malformed or unreadable; fall back to the verified binary digest.
         }
     }
     PluginArtifact(path, id, hash)

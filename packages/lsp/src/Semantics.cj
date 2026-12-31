@@ -319,11 +319,36 @@ public class SemanticDocument {
         false
     }
 
+    private func frontendLineAtOffset(source: Source, offset: Int64): Int64 {
+        if (source.lineOffsets.isEmpty()) { return 1 }
+        var low: Int64 = 0
+        var high: Int64 = source.lineOffsets.size - 1
+        while (low < high) {
+            let mid = low + (high - low + 1) / 2
+            if (source.lineOffsets[mid] <= offset) { low = mid }
+            else { high = mid - 1 }
+        }
+        return low + 1
+    }
+
+    private func frontendLine(id: UInt64, point: ProtocolPosition): Int64 {
+        if (index.indexedLines.contains(id)) { return point.line + 1 }
+        let source = compiler.GetSourceManager().GetSource(id)
+        if (source.buffer.isEmpty() || source.lineOffsets.isEmpty()) { return point.line + 1 }
+        let offset = ProtocolOffset(source.buffer, point)
+        if (offset == source.buffer.size) {
+            let endLine = ProtocolPositionAt(source.buffer, offset).line
+            if (point.line > endLine) { return source.lineOffsets.size + (point.line - endLine) }
+        }
+        return frontendLineAtOffset(source, offset)
+    }
+
     public func HasErrorAt(point: ProtocolPosition): Bool {
         if (succeeded) { return false }
         let id = compiler.GetSourceManager().TryGetFileID(snapshot.uri) ?? return true
+        let line = frontendLine(id, point)
         for (error in index.errors) {
-            if (error.fileID == 0 || (error.fileID == id && error.line == point.line + 1)) { return true }
+            if (error.fileID == 0 || (error.fileID == id && error.line == line)) { return true }
         }
         return index.errors.isEmpty()
     }
@@ -334,8 +359,9 @@ public class SemanticDocument {
         if (succeeded) { return false }
         if (HasErrorAt(point)) { return true }
         let id = compiler.GetSourceManager().TryGetFileID(snapshot.uri) ?? return true
+        let line = frontendLine(id, point)
         for (decl in index.invalidFunctions where decl.begin.fileID == id &&
-            decl.begin.line <= point.line + 1 && decl.end.line >= point.line + 1) { return true }
+            decl.begin.line <= line && decl.end.line >= line) { return true }
         false
     }
 
@@ -622,7 +648,11 @@ public class SemanticDocument {
     public func CheckCompletion(first: Int64, last: Int64): Unit {
         if (succeeded) { return }
         let source = compiler.GetSourceManager()
-        let point = ProtocolPositionAt(snapshot.text, first)
+        let line = if (let Some(id) <- source.TryGetFileID(snapshot.uri)) {
+            frontendLineAtOffset(source.GetSource(id), first)
+        } else {
+            ProtocolPositionAt(snapshot.text, first).line + 1
+        }
         let recovered = if (let Some((start, end, _)) <- index.recovered.get(snapshot.uri)) {
             start == first && end == last
         } else { false }
@@ -639,7 +669,7 @@ public class SemanticDocument {
             if (at >= first && at <= last) { continue }
             if (first == last && at + 1 >= first && at <= last + 1) { continue }
             for (fn in index.invalidFunctions where fn.begin.fileID == begin.fileID &&
-                fn.begin.line <= point.line + 1 && fn.end.line >= point.line + 1 &&
+                fn.begin.line <= line && fn.end.line >= line &&
                 fn.begin.line <= begin.line && fn.end.line >= begin.line) {
                 throw IllegalArgumentException(record.errorMessage)
             }

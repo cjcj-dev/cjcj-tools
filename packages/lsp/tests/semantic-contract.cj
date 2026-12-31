@@ -56,6 +56,20 @@ main(args: Array<String>): Int64 {
         check(CompletionSpan("a.va", ProtocolPosition(0, 4)).prefix == "va", "prefix-at-eof")
         check(CompletionSpan("", ProtocolPosition(0, 0)).prefix.isEmpty(), "empty-context")
 
+        // Bare CR counts as a line break in LSP ProtocolPosition, while the frontend
+        // tracks only LF/CRLF lines. HasErrorAt and FailedBody must align lines.
+        let crText = "package lsp_semantic_fixture\n// bare\rcomment\npublic func bad(): Int64 {\n    let broken: Int64 = \"x\"\n    return broken\n}\npublic func ok(): Int64 {\n    return 42\n}\n"
+        let crDoc = SemanticDocument(DocumentSnapshot(args[1], 4, crText), args[0],
+            importPaths: [args[0]+"/modules/linux_x86_64_cjnative"])
+        check(!crDoc.succeeded, "bare-cr-has-type-error")
+        check(crDoc.HasErrorAt(ProtocolPosition(4, 24)), "bare-cr-error-line-matches")
+        check(!crDoc.HasErrorAt(ProtocolPosition(3, 12)), "bare-cr-prior-line-not-shifted")
+        check(crDoc.FailedBody(ProtocolPosition(5, 11)), "bare-cr-failed-body-inside")
+        check(crDoc.FailedBody(ProtocolPosition(6, 0)), "bare-cr-failed-body-end")
+        check(!crDoc.FailedBody(ProtocolPosition(2, 0)), "bare-cr-comment-not-failed-body")
+        check(!crDoc.FailedBody(ProtocolPosition(7, 12)), "bare-cr-healthy-fn-not-failed")
+        check(!crDoc.HasErrorAt(ProtocolPosition(7, 12)), "bare-cr-healthy-fn-no-error")
+
         return 0
     } catch (e: Exception) { eprintln(e.message); return 41 }
 }
