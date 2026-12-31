@@ -20,126 +20,20 @@ As illustrated in the architecture diagram, the overall architecture of `cjfmt` 
 
 - Output Module: Processes the formatted source code output, supporting overwriting the input file or outputting to a new directory or file.
 
-## Directory Structure
+## Build
 
-The source code directory of `cjfmt` is shown below, with main functionalities described in the comments.
-```
-cjfmt/
-|-- build                   # Build scripts
-|-- config                  # Configuration files
-|-- doc                     # Documentation
-|-- include                 # Header files
-|-- src
-    |-- Format
-        |-- DocProcessor    # Converts Doc struct to source code
-        `-- NodeFormatter    # Converts AST nodes to Doc struct
-```
+See the [repository guide](../../../README.md) for setup and installation. The [package build script](../build/build.mjs) handles tool-specific options.
 
-## Installation and Usage Guide
+From the repository root, supply modules, archives and a runtime configuration object from the same compiler build.
 
-`cjfmt` requires the following tools for building:
-
-- `clang` or `gcc` compiler
-
-### Build Preparation
-
-`cjfmt` depends on `cjc` for building. Refer to [SDK Build](https://gitcode.com/Cangjie/cangjie_build/blob/dev/README.md) for build instructions.
-
-### Build Steps
-
-Local build process:
-
-1. Get the latest source code via `git clone`:
-
-    ```shell
-    cd ${WORKDIR}
-    git clone https://gitcode.com/Cangjie/cangjie_tools.git
-    ```
-
-2. Configure environment variables:
-
-    ```shell
-    export CANGJIE_HOME=${WORKDIR}/cangjie    (for Linux/macOS)
-    set CANGJIE_HOME=${WORKDIR}/cangjie       (for Windows)
-    ```
-
-    `cjfmt` compilation depends on `cangjie` build artifacts, so the `CANGJIE_HOME` environment variable must point to the SDK location. `${WORKDIR}/cangjie` is just an example - adjust according to actual SDK location.
-
-   > **Note:**
-   >
-   > - On Windows, ensure correct directory separators are used and Chinese characters in paths are properly handled.
-
-3. Compile `cjfmt` using build scripts in `cjfmt/build`:
-
-    ```shell
-    cd cangjie_tools/cjfmt/build
-    python3 build.py build -t release
-    ```
-
-    Currently supports `debug` and `release` build types, specified via `-t` or `--build-type`.
-
-4. Install to target directory:
-
-    ```shell
-    python3 build.py install
-    ```
-
-    Default installation path is `cjfmt/dist`. Developers can specify installation directory via `--prefix`:
-
-    ```shell
-    python3 build.py install --prefix ./output
-    ```
-
-    Build output structure:
-
-    ```
-    dist/
-    |-- bin
-        `-- cjfmt                   # Executable (cjfmt.exe on Windows)
-    |-- config
-        `-- cangjie-format.toml     # Formatter config file
-    ```
-
-5. Verify installation:
-
-    ```shell
-    ./cjfmt -h
-    ```
-
-    Execute this in the `bin` directory. If help info is displayed, installation succeeded. Note: The `cjfmt` executable depends on `cangjie-lsp` dynamic library - ensure library path is in system environment variables. For Linux:
-
-    ```shell
-    export LD_LIBRARY_PATH=$CANGJIE_HOME/tools/lib:$LD_LIBRARY_PATH
-    ./cjfmt -h
-    ```
-
-6. Clean build artifacts:
-
-   ```shell
-   python3 build.py clean
-   ```
-
-Cross-compiling for Windows from Linux:
-
-```shell
-export CANGJIE_HOME=${WORKDIR}/cangjie
-python3 build.py build -t release --target windows-x86_64
-python3 build.py install
-```
-
-Output will be in `cjfmt/dist`. Note: Windows version SDK is required for cross-compilation.
-
-### Additional Build Options
-
-View all build parameters via:
-
-```shell
-python3 build.py build -h
+```sh
+node build.mjs build --tool cjfmt --build-root "$work" -- \
+  --frontend-cjo "$frontend/target/release" --frontend-lib "$frontend/target/release" \
+  --frontend-native "$frontend/runtime_shim/cjc_runtime_config.o"
+node build.mjs install --tool cjfmt --build-root "$work" --prefix "$work/formatter"
 ```
 
 ## API and Configuration Reference
-
-`cjfmt` provides the following main commands for project building and configuration management.
 
 ### Command Overview
 
@@ -236,8 +130,3 @@ cjfmt -f a.cj -c ./cangjie-format.toml
 ```shell
 cjfmt -f a.cj -o .cj -l 10:25 // Formats only lines 10-25
 ```
-
-## Related Repositories
-
-- [cangjie repo](https://gitcode.com/Cangjie/cangjie_compiler)
-- [SDK Build](https://gitcode.com/Cangjie/cangjie_build)

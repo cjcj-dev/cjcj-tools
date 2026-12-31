@@ -17,117 +17,9 @@ As shown in the architecture diagram, the overall structure of `cjpm` is as foll
 
 Note that `cjpm` is a package management tool for the Cangjie project, and its product types are static libraries, dynamic libraries, executables, and compiler plugins. To complete the HAP/APP build and packaging of OpenHarmony, it is also necessary to use the DevEco Hvigor tool provided by DevEco Studio.
 
-## Directory Structure
+## Build
 
-The source code directory of `cjpm` is as follows, with main functionalities described in the comments.
-
-```
-cjpm/src
-|-- command       # Command functionality code
-|-- config        # Configuration content code
-|-- implement     # Internal interface implementation code
-|-- toml          # TOML file read/write functionality code
-`-- main.cj       # Program main entry
-```
-
-## Installation and Usage Guide
-
-### Build Preparation
-
-`cjpm` requires the following tools for building:
-
-- `cangjie SDK`
-    - Developers need to download the `cangjie SDK` for the corresponding platform: To compile native platform artifacts, the `SDK` version must match the current platform; to cross-compile `Windows` platform artifacts from a `Linux` platform, the `SDK` must be the `Linux` version.
-    - Then, developers must execute the `envsetup` script of the corresponding `SDK` to ensure proper configuration.
-    - If using the `python` build script method, developers can use a self-compiled `cangjie SDK`. Refer to [cangjie SDK](https://gitcode.com/Cangjie/cangjie_build) for compiling `cangjie SDK` from source.
-- `stdx` binary library compatible with `cangjie SDK`
-    - Developers need to download the `stdx` binary library for the target platform or compile it from `stdx` source code: To compile native platform artifacts, the `stdx` library must match the current platform; to cross-compile `Windows` platform artifacts from a `Linux` platform, the `stdx` library must be the `Windows` version.
-    - Then, developers must configure the `stdx` binary library path in the environment variable `CANGJIE_STDX_PATH`. If downloading pre-built `stdx` binaries, the path is the `static/stdx` directory under the extracted library directory; if compiling from `stdx` source, the path is the `static/stdx` directory under the corresponding platform directory in the `target` output directory (e.g., `target/linux_x86_64_cjnative/static/stdx` for `Linux-x86`). Refer to [stdx Repository](https://gitcode.com/Cangjie/cangjie_stdx) for compiling `stdx` from source.
-    - Additionally, if developers want to use `stdx` dynamic libraries as binary dependencies, they can replace `static` with `dynamic` in the above path configuration. `cjpm` compiled this way cannot run independently; to enable standalone execution, the same `stdx` library path must be added to the system dynamic library environment variables.
-- `CMake` (minimum version `3.10`) and `make` (`mingw32-make` is required when building on `Windows`).
-- If using the `python` build script method, install `python3`.
-- To build artifacts for `Windows`, download the [`llvm-mingw` toolchain](https://github.com/mstorsjo/llvm-mingw/releases/tag/20220906) for the target platform based on the `msvcrt` library, and set the `MINGW_PATH` environment variable to its path.
-
-### Build Steps
-
-#### Build Method 1: Using `cjpm` for Compilation
-
-The `cjpm` source code itself is a `cjpm` module. Therefore, the `cjpm` in `cangjie SDK` can be used to compile `cjpm` source code. After configuring the `SDK` and `stdx`, developers can compile using the following command:
-
-```
-cd ${WORKDIR}/cangjie-tools/cjpm
-cjpm build -o cjpm
-```
-
-The compiled `cjpm` executable directory structure is as follows:
-
-```
-// Linux/macOS
-cjpm/target/release/bin
-`-- cjpm
-
-// Windows
-cjpm/target/release/bin
-`-- cjpm.exe
-```
-
-Currently, the `cjpm.toml` in the source repository supports compiling `cjpm` for the following platforms:
-- `Linux/macOS` with `x86/arm` architecture;
-- `Windows x86`.
-
-Additionally, to cross-compile `Windows` platform artifacts from a `Linux` system, use the following command:
-
-```
-cd ${WORKDIR}/cangjie-tools/cjpm
-cjpm build -o cjpm --target x86_64-w64-mingw32
-```
-
-The compiled `cjpm` executable directory structure is as follows:
-
-```
-cjpm/target/x86_64-w64-mingw32/release/bin
-`-- cjpm.exe
-```
-
-#### Build Method 2: Using Build Script for Compilation
-
-Developers can use the build script `build.py` in the `build` directory to compile `cjpm`. To use `build.py`, developers can either configure `cangjie SDK` and `stdx` libraries or use self-compiled `cangjie SDK` and `stdx`.
-
-The build process is as follows:
-
-1. Compile `cjpm` using the build script `build.py` in the `cjpm/build` directory:
-
-    ```shell
-    cd ${WORKDIR}/cangjie-tools/cjpm/build
-    python3 build.py build -t release [--target native]        (for Linux/Windows/macOS)
-    python3 build.py build -t release --target windows-x86_64  (for Linux-to-Windows)
-    ```
-
-    Developers must specify the build type with `-t, --build-type`, with options being `debug/release`.
-
-    After successful compilation, the `cjpm` executable will be generated in the `cjpm/dist/` directory.
-
-2. Modify environment variables:
-
-    ```shell
-    export PATH=${WORKDIR}/cangjie-tools/cjpm/dist:$PATH     (for Linux/macOS)
-    set PATH=${WORKDIR}/cangjie-tools/cjpm/dist;%PATH%       (for Windows)
-    ```
-
-3. Verify `cjpm` installation:
-
-    ```shell
-    cjpm -h
-    ```
-
-    If the help information for `cjpm` is displayed, the installation is successful.
-
-> **Note:**
->
-> On `Linux/macOS` systems, developers can configure the `runtime` dynamic library path in `rpath` so that the compiled `cjpm` can locate the `runtime` dynamic library without relying on system dynamic library environment variables:
-> - When using `cjpm` for compilation, add the `--set-runtime-rpath` compile option to `cjc` to ensure the compiled `cjpm` can locate the `runtime` dynamic library of the current `cangjie SDK`. Add this option to the `compile-option` field in `cjpm.toml` to apply it to the `cjc` compile command.
-> - When using the `build.py` script, specify the `rpath` path with the `--set-rpath RPATH` parameter.
-> - In `cangjie SDK`, the `runtime` dynamic library directory is located under `$CANGJIE_HOME/runtime/lib`, divided into subdirectories by platform. Use the corresponding platform's library directory for `rpath` configuration.
+See the [repository guide](../../../README.md) for setup and installation. The [package build script](../build/build.mjs) handles tool-specific options.
 
 ### Compiler launcher
 
@@ -144,19 +36,6 @@ each entry are literal, including in an executable path such as
 and compiler arguments after the launcher prefix. Version queries and
 dependency scans invoke the compiler directly. The compilation database
 continues to record the compiler path and its arguments.
-
-### Additional Build Options
-
-The `build` function of `build.py` provides the following additional options:
-- `--target TARGET`: Specifies the target platform for compilation (default: `native`). Currently, only cross-compiling `windows-x86_64` artifacts from `linux` is supported via `--target windows-x86_64`.
-- `--set-rpath RPATH`: Specifies the `rpath` path.
-- `-t, --build-type BUILD_TYPE`: Specifies the build type (`debug/release`).
-- `-h, --help`: Displays help information for the `build` function.
-
-Additionally, `build.py` provides the following extra functionalities:
-- `install [--prefix PREFIX]`: Installs build artifacts to the specified path (default: `cjpm/dist/`). Requires successful execution of `build` first.
-- `clean`: Cleans build artifacts in the default path.
-- `-h, --help`: Displays help information for `build.py`.
 
 ## API and Configuration Guide
 
@@ -366,15 +245,3 @@ Key configuration fields:
     [target.x86_64-unknown-linux-gnu.release]
         [target.x86_64-unknown-linux-gnu.release.bin-dependencies]
     ```
-
-### Additional Features
-
-In addition to the aforementioned commands and configuration items, `cjpm` also supports other features such as build scripts, command extensions, etc.
-
-For detailed information on all commands, configuration items, and additional features of `cjpm`, refer to the [Cangjie Project Manager User Guide](https://gitcode.com/Cangjie/cangjie_docs/blob/main/docs/tools/source_en/cmd-tools/cjpm_manual.md).
-
-## Related Repositories
-
-- [cangjie Repository](https://gitcode.com/Cangjie/cangjie_compiler)
-- [stdx Repository](https://gitcode.com/Cangjie/cangjie_stdx)
-- [cangjie SDK](https://gitcode.com/Cangjie/cangjie_build)

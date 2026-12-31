@@ -33,11 +33,6 @@ into `lib`, and documentation/build facts into `share/cjhead`. Repeating either
 command uses the same explicit inputs and destination. The manifest records facts;
 it is not an installation authority or authentication mechanism.
 
-CMake delegates to the same builder. Configure `CJHEAD_CJC`,
-`CJHEAD_FRONTEND_DIR`, `CJHEAD_FRONTEND_COMMIT`, `CJHEAD_LLVM_SHIM`,
-`CJHEAD_LLVM_LIBRARY`, `CJHEAD_RUNTIME_CONFIG` and `CJHEAD_RUNTIME_DIR`, then use `cmake --build` and
-`cmake --install`. No C++ tool build is available.
-
 For runtime source resolution, set `CANGJIE_HOME` to the matching compiler SDK.
 The binary loads its own installed LLVM/runtime libraries through its relative
 runtime path. Imported `.cjo` packages and macro libraries still come from the
@@ -82,12 +77,4 @@ zx tests/low-level.mjs /work/cjhead-install/bin/cjhead /work/low-level-results
 
 Tests exercise the installed CLI, inspect actual generated headers, and preserve
 child exit status/stdout/stderr. The same command accepts a freshly unpacked
-installation. Host development results and source-built target runtime
-qualification must be recorded separately; a successful host build does not
-qualify a different frontend, runtime, SDK or platform.
-
-Supply `--runtime-config` (`CJHEAD_RUNTIME_CONFIG` in CMake) when the chosen
-frontend requires its existing runtime configuration object. It remains a
-compiler infrastructure input alongside the LLVM bridge. Keep its producer
-identity with the frontend facts; changing frontend inputs requires a separate
-build and affected validation.
+installation.

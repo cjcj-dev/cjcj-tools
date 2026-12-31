@@ -1,33 +1,20 @@
 # cjprof
 
-`cjprof` analyzes Cangjie heap dumps and records CPU call chains. The command implementation, heap parser, graph analysis, snapshot API, HTTP service, ELF symbols, recorder and report generation are Cangjie source in `cangjie/`. The Java API retains its existing package and model classes.
+`cjprof` analyzes Cangjie heap dumps and records CPU call chains. The command implementation, heap parser, graph analysis, snapshot API, HTTP service, ELF symbols, recorder and report generation are Cangjie source in `src/`. The Java API retains its existing package and model classes.
 
-This producer targets Linux x86-64 and native Windows x64. Select a compiler SDK containing a **matching compiler, std and runtime**. A host development build does not qualify a different target SDK or runtime.
+Use a matching compiler, standard library and runtime for Linux x86-64 or Windows x64.
 
 ## Build and install
 
 On Windows select the native JDK (including win32 JNI headers), MinGW C compiler and x64 PE reader. The CLI analyzes saved heap files; Linux perf recording and live signal-based heap dumps return an error. Java loads cjprof-jni.dll from the installed lib directory; keep its dependent DLLs on the process DLL search path.
 
-Dependencies: CMake 3.16+, Node.js, `cjc`, a C compiler, Linux system libraries (`libatomic`, `libstdc++`, `libdl`), a JDK with JNI headers, and the selected Lombok annotation processor for the existing Java API. The C compiler builds only `build/jni-bootstrap.c`, which starts the Cangjie runtime before managed JNI exports can be entered. No C/C++ profiling algorithm is compiled.
+The build uses Node.js, `cjc`, a C compiler, a JDK with JNI headers and Lombok. The C compiler builds the runtime bootstrap in `native/jni-bootstrap.c`. On Linux the linker also needs `libatomic`, `libstdc++` and `libdl`. Run the following from the repository root.
 
 ```console
-cmake -S cjprof -B /absolute/build -G Ninja \
-  -DCJPROF_SDK=/absolute/matching-sdk \
-  -DCJPROF_JNI_HOME=/absolute/jdk \
-  -DCJPROF_RUNTIME_HEADER=/absolute/matching-runtime/Cangjie.h \
-  -DCJPROF_LOMBOK_JAR=/absolute/lombok.jar \
-  -DCMAKE_INSTALL_PREFIX=/absolute/install
-cmake --build /absolute/build -j 4
-cmake --install /absolute/build
-```
-
-`CANGJIE_HOME`, `JAVA_HOME` and `CJPROF_LOMBOK_JAR` provide defaults for the corresponding three CMake inputs. The public runtime header is always selected explicitly. The standalone producer is the same script CMake invokes:
-
-```console
-node cjprof/build/build.mjs build --sdk /absolute/matching-sdk \
+node packages/cjprof/build/build.mjs build --sdk /absolute/matching-sdk \
   --jni-home /absolute/jdk --runtime-header /absolute/matching-runtime/Cangjie.h \
   --lombok-jar /absolute/lombok.jar --build-dir /absolute/build/product
-node cjprof/build/build.mjs install --build-dir /absolute/build/product --prefix /absolute/install
+node packages/cjprof/build/build.mjs install --build-dir /absolute/build/product --prefix /absolute/install
 ```
 
 An installed directory contains `bin/cjprof`, `lib/libcjprof-cangjie.so`, `lib/libcjprof-jni.so`, `share/java/cjprof.jar`, `config/static/` and `build-facts.json`. Keep these paths together when archiving or moving it. The selected SDK runtime remains an external dependency:
@@ -59,6 +46,10 @@ For Java, compile against `share/java/cjprof.jar`, supply `-Djava.library.path=/
 
 ## Installed product tests
 
-Configure the same build with `-DBUILD_TESTING=ON -DCJPROF_TEST_PREFIX=/absolute/install`, build and install, then run `ctest --test-dir /absolute/build --output-on-failure`. All five registered tests consume the installed prefix: CLI, HTTP, Java/JNI, real runtime heap dump, and real CPU recording. The last two compile small Cangjie targets and require permission to signal/trace those owned processes and open perf events. They fail if those operations are unavailable; they do not report skipped work as a pass. Java/JNI selects the JDK `libjsig.so`, runs with `-Xcheck:jni`, exercises Java exceptions after runtime startup, and rejects native contract or signal handler diagnostics.
+Run the CLI tests before the HTTP and Java tests so they can reuse the generated heap dump.
 
-The migration map and exact scope are in [doc/cangjie-migration.md](doc/cangjie-migration.md). Public repository CI/SDK integration is maintained outside this cjprof-only producer.
+```sh
+node packages/cjprof/tests/cangjie-functional.mjs /absolute/install/bin/cjprof "$work/cli"
+node packages/cjprof/tests/cangjie-http.mjs /absolute/install "$work/cli/diamond-2-8.data" "$work/http"
+node packages/cjprof/tests/cangjie-jni.mjs /absolute/install "$JAVA_HOME" "$work/cli" "$work/jni"
+```

@@ -9,24 +9,22 @@
 - `build/prepare-demangler.mjs`：在构建目录复制上述同源文件，从 `MangleUtils.cj` 提取常量和无 AST 依赖的字符串/字符辅助函数，从 `Compression.cj` 提取 `StringRef` 和 `IntRef` 两个引用容器。这里没有第二份 demangle 语法实现。
 - `CMakeLists.txt`：将上述源码编译为仓颉静态模块并链接工具，不构建或链接旧 C++ demangler。
 
-同源模块由编译器仓库维护。当前固定输入为 `cjcj-dev/cjcj@d0eea54f75d1bf3975a7721ea9907d2c897b8b4b`。专属构建向生成目录应用 `build/mangle-bare-D.diff`：拒绝孤立 `D`，保留合法 `Dh`，与工具固定原生基线一致。补丁获本轮主控明确授权，公共模块后续归并；不修改输入原件。更换同源输入时须重新核对这个显式补丁。
-
-构建输入应固定到具体编译器提交，保存来源坐标；工具仓库不维护该模块的长期副本。共享 `third_party/demangler` 仍服务其它原生消费者，cjtrace 构建不使用它。测试中的 `native-oracle.cpp` 只适配固定原生参考，用于差分比较，不是产品依赖，不安装或打包。
+构建脚本在构建目录中准备 mangle 源码并应用 `build/` 下的补丁。若源文件已经包含相应修改，脚本会反向检查补丁。输入源码保持不变。
 
 ## 构建、安装和归档
 
-需要 Cangjie SDK、CMake 3.16.3+、Ninja、patch、Node.js 20+ 和 zx 8。构建机安装这些依赖；目标机器只需相应平台的系统库。
+需要 Cangjie SDK、CMake 3.16.3+、Ninja、patch、Node.js 20+。构建机安装这些依赖；目标机器只需相应平台的系统库。
 
 ```console
-zx build/build.mjs build -t release --cangjie-sdk /path/to/sdk \
+node build/build.mjs build -t release --cangjie-sdk /path/to/sdk \
   --mangle-source /path/to/compiler/packages/mangle/src \
   --build-dir /path/to/build --prefix /path/to/install
-zx build/build.mjs install --build-dir /path/to/build --prefix /path/to/install
+node build/build.mjs install --build-dir /path/to/build --prefix /path/to/install
 /path/to/install/bin/cjtrace-recover -m symbols.map -f trace.txt
 tar -czf cjtrace-recover.tar.gz -C /path/to/install .
 ```
 
-`CANGJIE_HOME` 和 `CANGJIE_MANGLE_SOURCE_DIR` 也可提供默认输入。已有 `build/build.py` 入口保留兼容，使用同一个 CMake 构建图，新增同源依赖通过上述环境变量传入。公共 SDK/CI 调用方应传固定编译器输入，具体组合由其所有者接线。
+`CANGJIE_HOME` 和 `CANGJIE_MANGLE_SOURCE_DIR` 也可提供默认输入。
 
 可直接使用 CMake：
 
@@ -42,7 +40,7 @@ cmake --install /path/to/build --prefix /path/to/install
 
 构建类型支持 `debug`、`release`、`minsizerel`、`relwithdebinfo`、`minsizerelwithdebinfo`。`build` 不隐式执行安装；`install --prefix` 可以覆盖配置时的安装目录。重复 `build` 复用实际依赖图，源码或 CJO 缺失会重新生成。`clean` 调用原生构建器清理产物。
 
-Windows 交叉构建保留 `--target windows-x86_64 --target-sysroot /path/to/mingw`；必须提供目标 SDK 库。Linux 宿主运行测试不授予 Windows、macOS、OHOS 或重编目标 runtime 后的 SDK 资格。
+Windows 交叉构建保留 `--target windows-x86_64 --target-sysroot /path/to/mingw`；必须提供目标 SDK 库。
 
 ## 功能和测试
 
@@ -55,7 +53,3 @@ Windows 交叉构建保留 `--target windows-x86_64 --target-sysroot /path/to/mi
 - `tests/public/recovery-contract.mjs`：CLI、错误退出、重复映射、CRLF、Windows 路径、过滤、文件行及完整语法分支矩阵；可传旧工具做有限差分。
 - `tests/public/symbol-corpus.mjs`：真实 cjc ELF 的全部适用符号，经公开 map/trace 入口，与固定原生语法参考逐符号比较。
 - `tests/public/demangler-probe.cj`：直接测试产品所用同一模块的类型 API，用既有 primitive-types 测试验证裸 D 拒绝及 Dh/i 独立控制。此装置不安装。
-
-构建、测试和安装的实际资格以当前固定输入的执行记录为准，不能以帮助输出或单个函数样例代替完整验收。
-
-Stage2 SDK 固定编译器 f15f9e04c97653f34c8b3371904e4b847707548c 已上收同一 bare D 拒绝逻辑。准备器在生成副本检查精确补丁：未上收则正常应用，已上收仅反向 dry-run 成功才接受，其它形态拒绝；不修改输入原件。`tests/public/prepare-source.mjs` 覆盖未上收、已上收与漂移拒绝，真实语义仍由正常产物及安装消费者验证。

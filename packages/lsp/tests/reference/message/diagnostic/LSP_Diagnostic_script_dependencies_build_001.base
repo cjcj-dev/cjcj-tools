@@ -1,1 +1,0 @@
-{"jsonrpc":"2.0","method":"textDocument/extendPublishDiagnostics","params":{"diagnostics":[],"uri":"file:///d%3A/sourceCode/IDETest/TestVscode/scriptDependencies/build.cj"}}

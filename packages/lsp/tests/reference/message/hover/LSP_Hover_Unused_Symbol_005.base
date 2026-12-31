@@ -1,1 +1,0 @@
-{"id":245,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"Declared in: unused\\_interface.cj  \nPackage info: testUnusedSymbol  \n\n```cangjie\nprivate interface UnusedPrivateInterface\n```\n"},"range":{"end":{"character":40,"line":9},"start":{"character":18,"line":9}}}}

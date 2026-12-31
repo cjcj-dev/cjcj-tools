@@ -1,39 +1,20 @@
-# Cangjie stdio LSP server
+# Cangjie language server
 
-The executable is built from `server/src/main.cj`, `cangjie_lsp_core`, and
-`cangjie_lsp_protocol`. It links the selected Cangjie frontend packages and
-normal stdx JSON targets. It does not launch or link the former C++ LSP backend.
+`cangjie-lsp` speaks the Language Server Protocol over standard input and output.
+Start it with the SDK whose modules the editor should use for analysis.
 
-`build.mjs --server stdio` builds the core and executable through CJPM. Supply
-`--sdk`, `--cjpm`, `--frontend-packages`, `--runtime-config`, `--json-build`,
-`--llvm-shim`, `--llvm-library`, `--build`, and `--install` explicitly. The JSON
-build directory must be the normal stdx CMake output for the same development
-host compiler, including targets `cangjieCJNATIVEJson`, `stdx.encoding.json`, and
-`stdx.serialization.serialization`. Host runtime dependencies are installed in
-`lib`; the binary uses an origin-relative linker RPATH. The analyzed target SDK
-is selected separately at runtime:
-
-```
+```sh
 bin/cangjie-lsp --sdk /absolute/target/sdk
 ```
 
-The current implemented protocol surface is initialize/initialized,
-shutdown/exit, incremental UTF-16 didOpen/didChange/didClose, definition,
-references, document highlights, document symbols, hover, prepareRename/rename,
-completion, plugin quick fixes, and published frontend diagnostics. Same-directory open documents
-are analyzed together using cached source buffers and declaration identity.
-Local absolute file URIs are decoded at the protocol boundary. The server
-advertises only its implemented semantic request capabilities; it does not
-claim the entire old server protocol. The supported
-same-directory and explicit CJPM project modes are described below.
+The [build script](build/build.mjs) builds the core, protocol and server packages.
+To build the executable, pass `--server yes` and select a host SDK, cjpm, compiled
+frontend packages, runtime configuration, LLVM shim, LLVM library and stdx JSON build.
+The [repository guide](../../README.md) explains how to pass package options.
 
-`tests/server-client.mjs EXE TARGET_SDK EVIDENCE_DIRECTORY` is a real framed
-stdio client. It checks fragmented initialization, fragmented non-BMP UTF-8,
-member definition, cross-file definition/references, type diagnostics, repair,
-close, unknown-method/JSON errors, orderly shutdown, early exit, and truncated
-frames. Run the same client against the independent installation and the fresh
-unpacked installation. The explicit target SDK remains an input; it is not
-silently replaced by the compiler's host SDK.
+```sh
+node build.mjs test --tool lsp --suite tests/server-client.mjs -- "$LSP_EXE" "$SDK" "$WORK"
+```
 
 ## Background analysis
 
@@ -124,12 +105,10 @@ Unknown standalone documents keep the invalid-params response.
 `server-client.mjs ... highlight` exercises shadowing, UTF-16 after a non-BMP
 character, unopened siblings, buffer/disk changes and error snapshot recovery
 through stdio. Mode `highlight-control` makes an independent definition query.
-The project modes and the remaining protocol/macro obligations above continue
-to apply. New source is not dynamic qualification by itself.
 
 ## Explicit CJPM projects
 
-Use the matching CJPM candidate's normal build to publish a standard arguments-based compilation database:
+Generate a compilation database with cjpm.
 
 ```text
 cjpm build -i --target-dir <selected-target> --export-compile-commands /absolute/project/compile_commands.json
@@ -142,8 +121,6 @@ Start the server with its explicit analysis prefix, then initialize with `initia
 Project mode indexes only files listed in the selected database. Open buffers override their disk files; close restores disk contents. Paths are resolved relative to each command's directory without changing the server process working directory or host environment. Target/cfg/import arguments pass to CompilerInvocation, while explicit --sdk remains the analysis modules selection. Ambiguous multiple commands for one source are rejected: select a single target/build configuration. Shell command-only databases and source response files are not supported.
 
 Cross-package source queries use the frontend's CJO export identities and actual source declarations, not pointer equality across CompilerInstances or name matching. Binary-only dependencies return no fabricated definition location. Imported type information still comes from the selected CJO: rebuild the normal project after changing a dependency's exported API and notify the server/configuration refresh. A source overlay does not silently manufacture a new CJO. Local declarations retain their own instance identity.
-
-This is Linux host development analysis with the fixed shared frontend and matching major1 analysis prefix. It does not establish macro, complete SDK, other-platform or all-protocol qualification. P/core/leaf fixtures are deliberately not a full SDK.
 
 ## Compiler plugins
 
@@ -178,7 +155,7 @@ node build.mjs test --tool lsp --suite tests/plugin-client.mjs -- \
 
 Damaged declarations, missing or invalid types and unresolved positions return null when no safe recovery is available. Unknown nonproject documents keep the existing invalid-params response. The snapshot owns all AST types; no cross-instance pointer or name matching is used. Source documentation extraction is not advertised.
 
-`node tests/hover-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTORY PROJECT [all|target|control|project]` uses real framed stdio. The project argument is an existing normal CJPM-generated database with direct/transitive/binary dependencies; it is not generated by this client. The default checks declared/inferred types, parameter/member references, generic instantiation, overload selection, shadowing, UTF-16 ranges, buffer changes, invalid snapshots, project refresh and natural shutdown. Target isolates hover's type pipeline and control makes an independent definition query. Run against the normal installation and the fresh unpacked installation with the original install hidden. Linux host finite evidence is recorded separately; other platforms, macros and full SDK qualification remain separate.
+`node tests/hover-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTORY PROJECT [all|target|control|project]` uses real framed stdio. The project argument is an existing normal CJPM-generated database with direct/transitive/binary dependencies; it is not generated by this client. The default checks declared/inferred types, parameter/member references, generic instantiation, overload selection, shadowing, UTF-16 ranges, buffer changes, invalid snapshots, project refresh and natural shutdown. Target isolates hover's type pipeline and control makes an independent definition query.
 
 ## Semantic rename
 
@@ -186,9 +163,9 @@ The client must advertise workspace.workspaceEdit.documentChanges. prepareRename
 
 The candidate is compiled through normal SEMA. In a selected source project, each successfully analyzed candidate package is exported through the existing AST writer to a request-local CJO directory before its dependents are analyzed. Those files are removed after validation and never replace the project's build artifacts. Every collected reference and declaration is compared before and after, using source anchors and export identities across instances; successful compilation alone does not establish absence of capture. Failed semantics, ambiguous or unavailable source bindings, illegal identifiers, changed source/version/database, or changed reference relationships reject the whole edit. Binary-only definitions, macros and unknown external dependents are outside the editable source graph.
 
-After applying a cross-package edit, the client must rebuild through the same normal CJPM graph and refresh the server's project inputs. The request's temporary semantic CJO is not an installed library or a replacement for the normal build. The explicit analysis prefix and execution host remain separate.
+After applying a cross-package edit, the client must rebuild through the same normal CJPM graph and refresh the server's project inputs. The request's temporary semantic CJO is not an installed library or a replacement for the normal build.
 
-The real stdio test is tests/rename-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTORY PROJECT MODE. Modes local, target, control, members, workspace, capability, and project isolate their respective contracts. Project mode consumes a normal compilation database and a recorded normal CJPM build recipe, applies edits, rebuilds and runs the resulting program. Cut mode is supplied by the external isolated product-source experiment, not a server switch. Tests record original wire and process status; a failed client may terminate its server for cleanup, which is recorded separately from natural shutdown. Source support does not grant unexecuted platform, macro, full LSP or SDK qualification.
+The real stdio test is tests/rename-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTORY PROJECT MODE. Modes local, target, control, members, workspace, capability, and project isolate their respective contracts. Project mode consumes a normal compilation database and a recorded normal CJPM build recipe, applies edits, rebuilds and runs the resulting program.
 
 ## Semantic completion
 
@@ -205,5 +182,3 @@ An item describes a visible symbol and does not guarantee that the entire
 program will compile after insertion. Edits carry no protocol version and
 should be applied only to the buffer used for the request. Notify the server
 of changes to closed files and project artifacts through watched-file events.
-
-The real consumer is tests/completion-client.mjs EXE ANALYSIS_SDK EVIDENCE_DIRECTORY PROJECT MODE. Named modes isolate actual member, shadowing, generic, import, package-access and error cases; project mode applies edits and invokes the normal CJPM build/loader/program recipe. Wire and natural/cleanup exit statuses are retained. Linux host evidence is recorded per product and test revision: already completed subsets are not represented as one final-ELF full matrix. Exact product cuts and final unpacked consumption remain required before this feature's complete finite handoff; macro, other-platform, full LSP and full SDK qualifications remain separate.

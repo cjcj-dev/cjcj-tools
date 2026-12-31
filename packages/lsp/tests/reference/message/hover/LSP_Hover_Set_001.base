@@ -1,1 +1,0 @@
-{"id":7,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"```cangjie\nlet intSet: Invalid\n```\n"},"range":{"end":{"character":23,"line":10},"start":{"character":17,"line":10}}}}

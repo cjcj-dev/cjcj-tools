@@ -1,43 +1,65 @@
 # cjcj-tools
 
-仓颉工具源码集合，保留原 Cangjie tools 的 Git 历史、作者及 Apache-2.0 with Runtime Library Exception 许可。所有工具业务实现位于 `packages/<tool>/src`，公共构建入口为根目录 `build.mjs`。
+[简体中文](README_zh.md)
 
-| 包 | 正常生产图 | 额外输入 |
-|---|---|---|
-| cjpm | Cangjie 包按依赖序编译；正常 CJPM manifest 保留 | 匹配的 SDK/stdx；仓颉 watcher |
-| cjfmt | `build/cjpm.toml.in` → CJPM | 同源六包 frontend CJO/archive/native |
-| lsp | core + protocol + server，正常 CJPM 图 | 同次完整 frontend、JSON、LLVM shim；analysis SDK 单列 |
-| cjlint | `cjpm.toml.in` → CJPM | frontend/LLVM；显式 analysis SDK，与执行 H 分离 |
-| cjcompat、cjhead | 正常 Cangjie compiler/frontend link | 同源 CJO/archive/runtime_config/shim/LLVM |
-| cjprof | 仓颉 CLI/shared/JNI 业务 | JDK/Lombok/runtime 头；`native/jni-bootstrap.c` 仅启动 runtime，`java/` 是公共 Java API |
-| cjtrace-recover | Cangjie 模块和 mangle 图 | 固定 mangle 源与批准补丁；CMake 仅承载既有 CJ 依赖图 |
-| cjcov、hle | 正常 Cangjie 包图 | 匹配的 SDK/stdx；HLE 另需 Node/npm/cjbind |
+This repository contains ten Cangjie development tools. Run `node build.mjs list` to see their names. Each tool has its own source, build script and tests under `packages/<tool>/`.
 
-不建立一个跨不同 SDK 版本的虚假公共 workspace。实际 CJPM manifest/template 保留包边界；需要不同 host 的工具通过逐工具输入选择。直接 compiler 图不提供没有真实依赖的装饰性 manifest。LSP 的 `src/`、`protocol/`、`server/src/` 分别保留原 core、protocol 和 server 模块。业务测试位于各包 `tests/`，旧上游参考样例标为 `tests/reference/`。
+| Tool | Purpose | Additional build inputs |
+| --- | --- | --- |
+| [cjpm](packages/cjpm/doc/developer_guide.md) | Manage packages, builds and tests | Matching stdx libraries |
+| [cjfmt](packages/cjfmt/doc/developer_guide.md) | Format Cangjie source | Compiler frontend modules, archives and runtime configuration |
+| [cjlint](packages/cjlint/tests/README.md) | Check source against lint rules | Compiler frontend, LLVM and an analysis SDK |
+| [lsp](packages/lsp/SERVER.md) | Provide language services over stdio | Compiler frontend, LLVM and stdx JSON |
+| [hle](packages/hle/doc/user_guide.md) | Generate Cangjie bindings | stdx, plus Node.js, npm modules and cjbind for installation |
+| [cjcov](packages/cjcov/doc/developer_guide_zh.md) | Report code coverage | Matching stdx libraries |
+| [cjcompat](packages/cjcompat/doc/developer_guide.md) | Compare library APIs and ABIs | Compiler frontend and LLVM |
+| [cjhead](packages/cjhead/README.md) | Generate declaration files | Compiler frontend and LLVM |
+| [cjprof](packages/cjprof/README.md) | Analyze heap dumps and CPU profiles | JDK, Lombok, C compiler and runtime headers |
+| [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | Recover stack traces from symbol maps | Compiler mangle sources, CMake, Ninja and patch |
 
-## 命令
+## Build and install cjpm
 
-```console
-node build.mjs list
-node build.mjs build --tool cjpm --build-root /work/build -- -t release --jobs 4
-node build.mjs install --tool cjpm --build-root /work/build --prefix /work/install/cjpm
-node build.mjs build --inputs /work/inputs.json --build-root /work/build
-node build.mjs install --inputs /work/inputs.json --build-root /work/build --prefix /work/install
-node build.mjs test --tool lsp --suite tests/completion-client.mjs -- <原消费者参数>
-node build.mjs package --prefix /work/install --archive /work/cjcj-tools.tar.gz
+The examples use Node.js 22 or later. On Linux, load the SDK environment and set `CANGJIE_STDX_PATH` to the directory containing the matching stdx modules and static libraries. Run these commands from the repository root.
+
+```sh
+source /path/to/sdk/envsetup.sh
+export CANGJIE_STDX_PATH=/path/to/stdx/linux_x86_64_cjnative/static/stdx
+work="$PWD/target"
+node build.mjs build --tool cjpm --build-root "$work" -- -t release --jobs 4
+node build.mjs install --tool cjpm --build-root "$work" --prefix "$work/install"
+"$work/install/bin/cjpm" --version
 ```
 
-逐工具的 compiler/stdx/frontend/JDK 等参数沿各包 `build/build.mjs` 的真实接口传递。`inputs.json` 只把这些已有参数分配到工具，不增加另一套依赖选择：
+Arguments after `--` go to the selected tool's `build/build.mjs`. Each build writes to `<build-root>/<tool>`. A single tool installs directly under `--prefix`.
+
+## Test
+
+```sh
+node tests/public-entry.mjs
+node --test tests/native-host.test.mjs packages/build/native-host.test.mjs
+(cd packages/cjpm && cjpm test --target-dir "$work/cjpm-tests")
+node build.mjs test --tool cjpm --suite tests/public/i18n.mjs -- "$work/install/bin/cjpm" "$work/i18n"
+```
+
+The first two commands check the dispatcher and host setup. The unit tests use the SDK's cjpm. The last command tests the newly installed binary. Suite paths are relative to the package directory. Some integration tests import the `zx` npm package.
+
+## Build multiple tools
+
+Select a comma-separated list or `all` and supply one JSON entry per selected tool. For example, save the following as `inputs.json` after setting the SDK and stdx environment above.
 
 ```json
 {
-  "cjpm": {
-    "env": {"CANGJIE_HOME": "/fixed/H", "CANGJIE_STDX_PATH": "/fixed/S/static/stdx"},
-    "build": ["-t", "release", "--jobs", "4"]
-  }
+  "cjpm": { "build": ["-t", "release", "--jobs", "4"] },
+  "hle": { "install": ["--dependencies", "/path/to/hle-dependencies.json"] }
 }
 ```
 
-`all` 构建需要全部十项明确输入；单工具可使用已设定的正常环境。构建输出只进 `--build-root/<tool>`，多工具安装进 `--prefix/<tool>`；单工具安装以指定 prefix 为根。打包消费已经安装的目录，缺工具主体即失败，不在打包中隐式补建。测试必须选真实消费者，dispatcher 的 fixture 门只证明调用、布局及错误传播，不能冒工具功能验收。
+```sh
+node build.mjs build --tool cjpm,hle --inputs inputs.json --build-root "$work"
+node build.mjs install --tool cjpm,hle --inputs inputs.json --build-root "$work" --prefix "$work/tools"
+node build.mjs package --tool cjpm,hle --prefix "$work/tools" --archive "$work/tools.tar.gz"
+```
 
-HLE 的外部 cjbind 并非本仓重写，Node/npm/cjbind 依赖及 TS/OHOS 未成范围仍单列。Linux host 开发产物不自动获得 target SDK、其它平台、宏或完整语言资格。新仓远端当前未获创建权限；本地候选可用于受控固定 Git 输入，不能称远端可取或正式发行。
+Each entry inherits the shell environment and can override it with `env`. Multiple tools install into separate `<prefix>/<tool>` directories. Packaging checks for the installed executables and archives the prefix. Keep the archive outside that directory.
+
+[Apache License 2.0 with Runtime Library Exception](LICENSE)

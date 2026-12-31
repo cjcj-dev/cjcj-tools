@@ -20,126 +20,20 @@
 
 - 输出模块：处理格式化源码的输出，支持覆写输入文件或输出到新的目录或文件。
 
-## 目录
+## 构建
 
-` cjfmt ` 源码目录如下图所示，其主要功能如注释中所描述。
-```
-cjfmt/
-|-- build                   # 构建脚本
-|-- config                  # 配置文件
-|-- doc                     # 介绍文档
-|-- include                 # 源码相关头文件
-|-- src
-    |-- Format
-        |-- DocProcessor    # Doc结构体转化为源码
-        `-- NodeFormatter    # AST节点转化为Doc结构体
-```
+环境配置和安装步骤见[仓库说明](../../../README_zh.md)。工具专用参数由 [build.mjs](../build/build.mjs) 解析。
 
-## 安装和使用指导
+在仓库根目录指定同一编译器前端的模块、静态库和运行时配置对象。
 
-`cjfmt` 需要以下工具来构建：
-
-- `clang` 或者 `gcc`编译器
-
-### 构建准备
-
-`cjfmt` 构建依赖 `cjc`, 构建方式参见[SDK 构建](https://gitcode.com/Cangjie/cangjie_build/blob/dev/README_zh.md)
-
-### 构建步骤
-
-本地构建流程如下：
-
-1. 通过 `git clone` 命令获取 `cjfmt` 的最新源码：
-
-    ```shell
-    cd ${WORKDIR}
-    git clone https://gitcode.com/Cangjie/cangjie_tools.git
-    ```
-
-2. 配置环境变量：
-
-    ```shell
-    export CANGJIE_HOME=${WORKDIR}/cangjie    (for Linux/macOS)
-    set CANGJIE_HOME=${WORKDIR}/cangjie       (for Windows)
-    ```
-
-    `cjfmt` 的编译依赖 `cangjie` 仓的编译产物, 因此需要配置环境变量 `CANGJIE_HOME` 指定 `SDK` 的位置。上述 `${WORKDIR}/cangjie` 仅作为示意，请根据 `SDK` 的实际位置进行调整。
-
-   > **注意：**
-   >
-   > - `Windows` 的环境变量配置需要正确使用目录分隔符，并确认路径中的中文字符被正确识别和处理。
-
-3. 通过 `cjfmt/build` 目录下的构建脚本编译 `cjfmt`：
-
-    ```shell
-    cd cangjie_tools/cjfmt/build
-    python3 build.py build -t release
-    ```
-
-    当前支持 `debug`、`release` 两种编译类型，开发者需要通过 `-t` 或者 `--build-type` 指定。
-
-4. 安装到指定目录：
-
-    ```shell
-    python3 build.py install
-    ```
-
-    默认安装到 `cjfmt/dist` 目录下，支持开发者通过 `install` 命令的参数 `--prefix` 指定安装目录：
-
-    ```shell
-    python3 build.py install --prefix ./output
-    ```
-
-    编译产物目录结构为:
-
-    ```
-    dist/
-    |-- bin
-        `-- cjfmt                   # 可执行文件，Windows 中为 cjfmt.exe
-    |-- config
-        `-- cangjie-format.toml     # 格式化工具配置文件
-    ```
-
-5. 验证 `cjfmt` 是否安装成功：
-
-    ```shell
-    ./cjfmt -h
-    ```
-
-    开发者进入安装路径的 `bin` 目录下执行上述操作，如果输出 `cjfmt` 的帮助信息，则表示安装成功。注意，可执行文件 `cjfmt` 依赖 `cangjie-lsp` 动态库，请将库路径配置到系统动态库环境变量中。以 `Linux` 环境为例：
-
-    ```shell
-    export LD_LIBRARY_PATH=$CANGJIE_HOME/tools/lib:$LD_LIBRARY_PATH
-    ./cjfmt -h
-    ```
-
-6. 清理编译中间产物：
-
-   ```shell
-   python3 build.py clean
-   ```
-
-当前同样支持 `Linux` 平台交叉编译 `Windows` 下运行的 `cjfmt` 产物，构建指令如下：
-
-```shell
-export CANGJIE_HOME=${WORKDIR}/cangjie
-python3 build.py build -t release --target windows-x86_64
-python3 build.py install
-```
-
-执行该命令后，构建产物默认位于 `cjfmt/dist` 目录下。请注意从 `Linux` 平台交叉编译获取 `Windows` 平台的产物，则需要的 `SDK` 为 `Windows` 版本。
-
-### 更多构建选项
-
-`python3 build.py build` 命令也支持其它参数设置，具体可通过如下命令来查询：
-
-```shell
-python3 build.py build -h
+```sh
+node build.mjs build --tool cjfmt --build-root "$work" -- \
+  --frontend-cjo "$frontend/target/release" --frontend-lib "$frontend/target/release" \
+  --frontend-native "$frontend/runtime_shim/cjc_runtime_config.o"
+node build.mjs install --tool cjfmt --build-root "$work" --prefix "$work/formatter"
 ```
 
 ## API 和配置说明
-
-`cjfmt` 提供以下主要命令，用于项目构建和配置管理。
 
 ### 命令介绍
 
@@ -237,8 +131,3 @@ cjfmt -f a.cj -c ./cangjie-format.toml
 ```shell
 cjfmt -f a.cj -o .cj -l 10:25 // 仅格式化第10行至第25行
 ```
-
-## 相关仓
-
-- [cangjie 仓](https://gitcode.com/Cangjie/cangjie_compiler)
-- [SDK 构建](https://gitcode.com/Cangjie/cangjie_build)

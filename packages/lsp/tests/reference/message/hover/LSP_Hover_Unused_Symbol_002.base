@@ -1,1 +1,0 @@
-{"id":227,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"Declared in: unused\\_param.cj  \nPackage info: testUnusedSymbol  \n\n```cangjie\nlet c: Int64\n```\n"},"range":{"end":{"character":51,"line":13},"start":{"character":50,"line":13}}}}

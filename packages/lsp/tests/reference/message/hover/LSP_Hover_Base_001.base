@@ -1,1 +1,0 @@
-{"id":9,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"Declared in: Base.cj  \nPackage info: default  \n\n```cangjie\ninternal let Int8One: Int8 = 24\n```\n"},"range":{"end":{"character":11,"line":7},"start":{"character":4,"line":7}}}}

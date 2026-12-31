@@ -1,1 +1,0 @@
-{"id":9,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"Declared in: a.cj  \nPackage info: default  \n\n```cangjie\ninternal class aaaaas\n```\n"},"range":{"end":{"character":12,"line":21},"start":{"character":6,"line":21}}}}

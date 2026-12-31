@@ -7,7 +7,7 @@ and export rules are documented in [the user guide](user_guide.md).
 ## Production call chain
 
 `build/build.mjs` compiles `src/*.cj` against the compiler's matching Cangjie
-frontend packages. `CMakeLists.txt` delegates to that same build/install interface.
+frontend packages.
 The installed `bin/cjhead` directly enters `main.cj`; there is no C++ launcher,
 legacy executable fallback or FFI wrapper around `libcangjie-lsp`.
 
@@ -34,19 +34,3 @@ of regular expressions in the tool.
 Package mode deduplicates imports and merges source declarations once per package.
 The optional executable-relative copyright resource is applied at the write
 boundary for both modes.
-
-## Ownership and integration
-
-The dedicated builder accepts fixed frontend archives and the existing compiler
-LLVM boundary object. These dependencies must be built with the selected host or
-target compiler and runtime. Native LLVM, runtime and system libraries are build
-infrastructure; no former cjhead C++ algorithm is part of the target.
-
-Common SDK/CI packaging consumes the independent installation directory. This
-subproject does not edit shared SDKs or implement its own installation authority.
-The installation can be archived and unpacked directly, preserving `bin`, `lib`
-and `share/cjhead`. Run the same public tests against the unpacked executable.
-
-Cross-platform validation requires matching platform frontend packages, LLVM and
-runtime inputs, followed by execution on that platform. A Linux host result cannot
-establish Windows, macOS, AArch64 or OpenHarmony qualification.
