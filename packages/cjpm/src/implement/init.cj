@@ -204,10 +204,9 @@ func initTomlFile(rootPkgName: String, configFileName: String, outputType: Outpu
 
 func createTomlFile(configFileName: String, tomlInfo: TomlInfo): Bool {
     try {
-        var f = File(configFileName, Write)
-        let enc = EncoderToml(f)
-        enc.encode(tomlInfo.serialize())
-        f.close()
+        try (f = File(configFileName, Write)) {
+            EncoderToml(f).encode(tomlInfo.serialize())
+        }
     } catch (e: Exception) {
         eprintln(tr("Error: generate the '${CONFIG_FILE_NAME}' file failed",
             "错误：生成文件 '${CONFIG_FILE_NAME}' 失败"))

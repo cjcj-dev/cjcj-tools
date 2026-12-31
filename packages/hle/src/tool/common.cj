@@ -686,7 +686,7 @@ public class MethodType <: Serializable<MethodType> & Equatable < MethodType > {
     }
 
     public func isStatic(): Bool {
-        modifiers.contains("static")
+        modifiers.contains("StaticKeyword")
     }
 
     //暂时用不着

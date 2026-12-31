@@ -624,39 +624,33 @@ public class Parser {
         if (split.size < 1) {
             return s
         }
-        var escNL = false
+        var folding = false
         for (i in 0..split.size) {
-            var line = split[i]
-            line = line.stripRight(" \t\r")
-            if (line.size == 0 || line[line.size - 1] != b'\\') {
-                split[i] = split[i].stripRight("\r")
-                if (!escNL && i != split.size - 1) {
-                    split[i] += "\n"
+            var line = split[i].stripRight("\r")
+            if (folding) {
+                line = line.stripLeft(" \t\r")
+                if (line.isEmpty()) {
+                    split[i] = ""
+                    continue
                 }
-                continue
+                folding = false
             }
 
-            var escBS = true
-            for (j in line.size - 1..=0 : -1) {
-                if (line[j] == b'\\') {
-                    escBS = !escBS
-                }
+            // An odd run of trailing backslashes escapes the newline.
+            let content = line.stripRight(" \t\r")
+            var runStart = content.size
+            while (runStart > 0 && content[runStart - 1] == b'\\') {
+                runStart--
             }
-            if (escNL) {
-                line = line.stripLeft(" \t\r")
-            }
-            escNL = !escBS
-            if (escBS) {
-                split[i] += "\n"
+            if ((content.size - runStart) % 2 == 0) {
+                split[i] = if (i == split.size - 1) { line } else { line + "\n" }
                 continue
             }
             if (i == split.size - 1) {
                 throw ParseException(tr("invalid escape: '\\ '", "无效的转义：'\\ '"))
             }
-            split[i] = line[0..line.size - 1]
-            if (split.size - 1 > i) {
-                split[i + 1] = split[i + 1].stripLeft(" \t\r")
-            }
+            split[i] = content[..content.size - 1]
+            folding = true
         }
         return String.join(split, delimiter: "")
     }

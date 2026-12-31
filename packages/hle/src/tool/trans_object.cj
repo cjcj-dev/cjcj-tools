@@ -235,9 +235,8 @@ public class TransObject {
                 let tm = TransMethod(arkMethod, arkName, gconfig)
                 if (arkMethod.isConstructor) {
                     genConstructor(tm, constructorToken)
-                } else if (arkMethod.isStatic()) {
-                    methodToken.append(tm.generateFunc())
                 } else {
+                    // generateMemberFunc emits both static and instance members.
                     methodToken.append(tm.generateMemberFunc())
                 }
             }

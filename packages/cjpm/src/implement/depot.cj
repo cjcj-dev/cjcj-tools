@@ -39,6 +39,20 @@ private func registryCacheName(key: String, baseUrl: String): String {
     return "${key}-${hash}"
 }
 
+// The index directories use the first two bytes and the next one or two bytes of a module name.
+private func indexLevels(name: String): Option<(String, String)> {
+    if (name.size < 3) {
+        return None
+    }
+    let end = min(name.size, 4)
+    for (i in 0..end) {
+        if (name[i] >= 0x80) {
+            return None
+        }
+    }
+    return (name[..2], name[2..end])
+}
+
 public class Depot {
     public var baseUrl: String = ""
     public var token: String = ""
@@ -256,8 +270,11 @@ public class Depot {
 
     // update local index for one module with output
     public func updateIndexWithOutput(name: String, org: String): (Bool, String) {
-        let firstLevel = name[..2]
-        let secondLevel = if (name.size > 3) { name[2..4] } else { name[2..3] }
+        let (firstLevel, secondLevel) = match (indexLevels(name)) {
+            case Some(levels) => levels
+            case None => return (false, tr("module name '${name}' cannot be located in the registry index",
+                "无法在注册表索引中定位模块名 '${name}'"))
+        }
         var indexUrl = baseUrl + "/index/${firstLevel}/${secondLevel}/${name}"
         var orgStr = ""
         if (!org.isEmpty()) {
@@ -371,8 +388,10 @@ public class Depot {
 
     // get index file
     public func getIndex(name: String, org: String): String {
-        let firstLevel = name[..2]
-        let secondLevel = if (name.size > 3) { name[2..4] } else { name[2..3] }
+        let (firstLevel, secondLevel) = match (indexLevels(name)) {
+            case Some(levels) => levels
+            case None => return ""
+        }
         let indexPath = Path(this.localRepo).join("index").
             join(if (org.isEmpty()) { "default" } else { org }).
             join(firstLevel).

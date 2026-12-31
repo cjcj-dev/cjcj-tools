@@ -58,6 +58,8 @@ func parseCli(args: Array<String>, specs: Array<CliSpec>): CliArgs {
         } else {
             var at: Int64=1
             while(at<arg.size) {
+                if(arg[at]>=0x80) { throw IllegalArgumentException(tr("unsupported option -${arg[at..]}",
+                    "不支持的选项 -${arg[at..]}")) }
                 let letter=arg[at..at+1]; var selected: Option<CliSpec>=None
                 for(spec in specs where spec.abbrev==letter) { selected=spec; break }
                 let spec=selected ?? throw IllegalArgumentException(tr("unsupported option -${letter}",

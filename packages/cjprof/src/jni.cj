@@ -34,14 +34,20 @@ class Jni {
         finally { unsafe { LibC.free(c) } }
     }
     func method(cls: JObject, name: String, signature: String): JObject {
-        let n = unsafe { LibC.mallocCString(name) }; let s = unsafe { LibC.mallocCString(signature) }
-        try { checked(unsafe { CFunc<(JEnv,JObject,CString,CString)->JObject>(slot(33))(env,cls,n,s) }) }
-        finally { unsafe { LibC.free(n) }; unsafe { LibC.free(s) } }
+        let n = unsafe { LibC.mallocCString(name) }
+        try {
+            let s = unsafe { LibC.mallocCString(signature) }
+            try { checked(unsafe { CFunc<(JEnv,JObject,CString,CString)->JObject>(slot(33))(env,cls,n,s) }) }
+            finally { unsafe { LibC.free(s) } }
+        } finally { unsafe { LibC.free(n) } }
     }
     func field(cls: JObject, name: String, signature: String): JObject {
-        let n = unsafe { LibC.mallocCString(name) }; let s = unsafe { LibC.mallocCString(signature) }
-        try { checked(unsafe { CFunc<(JEnv,JObject,CString,CString)->JObject>(slot(94))(env,cls,n,s) }) }
-        finally { unsafe { LibC.free(n) }; unsafe { LibC.free(s) } }
+        let n = unsafe { LibC.mallocCString(name) }
+        try {
+            let s = unsafe { LibC.mallocCString(signature) }
+            try { checked(unsafe { CFunc<(JEnv,JObject,CString,CString)->JObject>(slot(94))(env,cls,n,s) }) }
+            finally { unsafe { LibC.free(s) } }
+        } finally { unsafe { LibC.free(n) } }
     }
     func drop(obj: JObject): Unit { if (!obj.isNull()) { unsafe { CFunc<(JEnv,JObject)->Unit>(slot(23))(env,obj) } } }
     func allocate(name: String): JObject {

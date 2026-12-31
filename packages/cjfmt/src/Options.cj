@@ -37,7 +37,8 @@ func parseArguments(args: Array<String>): Arguments {
             break
         }
         if (arg.size < 2 || !arg.startsWith("-")) { invalid = Some(arg); i++; continue }
-        let option = arg[..2]
+        // A non-ASCII letter spans several bytes and never names an option.
+        let option = if (arg[1] < 0x80) { arg[..2] } else { "" }
         if (option == "-h") { result.help = true; return result }
         if (option == "-v") { result.version = true; return result }
         if (!["-f", "-d", "-o", "-c", "-l"].contains(option) || (arg.size == 2 && i + 1 >= args.size)) {

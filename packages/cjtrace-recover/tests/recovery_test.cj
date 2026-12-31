@@ -34,3 +34,27 @@ func exactSymbolWinsBeforeUnderscoreFallback(): Unit {
         remove(dir, recursive: true)
     }
 }
+
+@Test
+func emptyFileIsReportedAsUnreadable(): Unit {
+    let dir = Directory.createTemp(getTempDirectory())
+    try {
+        let path = dir.join("empty").toString()
+        File.writeTo(path, Array<Byte>())
+        let (bytes, success) = getFileContent(path)
+        @Expect(success, false)
+        @Expect(bytes.size, 0)
+    } finally {
+        remove(dir, recursive: true)
+    }
+}
+
+// sysfs reports a page-sized file but returns only the short attribute value.
+@When[os == "Linux"]
+@Test
+func shortReadHasNoZeroTail(): Unit {
+    let (bytes, success) = getFileContent("/sys/class/net/lo/mtu")
+    @Expect(success, true)
+    @Expect(bytes.size > 0, true)
+    @Expect(bytes.contains(0), false)
+}

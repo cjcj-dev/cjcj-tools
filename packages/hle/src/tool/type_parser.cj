@@ -77,20 +77,28 @@ class Scanner {
                 let start = pos
                 do {
                     pos++
-                } while (isAlpha(s[pos]) || isDigit(s[pos]) || s[pos] == r'_' || s[pos] == r'.')
-                Identifier(input[start..pos])
+                } while (pos < s.size && (isAlpha(s[pos]) || isDigit(s[pos]) || s[pos] == r'_' || s[pos] == r'.'))
+                // Positions index runes, not the UTF-8 bytes of input.
+                Identifier(String(s[start..pos]))
             case isDigit(c) =>
                 var num = 0
                 do {
-                    num = num * 10 + Int64(UInt32(s[pos]) - UInt32(r'0'))
+                    let digit = Int64(UInt32(s[pos]) - UInt32(r'0'))
+                    if (num > (Int64.Max - digit) / 10) {
+                        throw IllegalArgumentException("Numeric literal is out of range")
+                    }
+                    num = num * 10 + digit
                     pos++
-                } while (isDigit(s[pos])) // todo: floating numbers?
+                } while (pos < s.size && isDigit(s[pos])) // todo: floating numbers?
                 Num(num)
             case c == r'"' =>
                 let start = pos
                 do {
                     pos++
-                } while (s[pos] != r'"')
+                } while (pos < s.size && s[pos] != r'"')
+                if (pos >= s.size) {
+                    throw IllegalArgumentException("Unterminated string literal")
+                }
                 pos++
                 Str(String(s[start + 1..pos - 1]))
             case _ => throw IllegalArgumentException("Unexpected token: ${c}")

@@ -103,8 +103,10 @@ public func subprocessCallWithOutput(exeTool: String, arguments: ArrayList<Strin
     try {
         let subProcess = launch(exeTool, arguments.toArray(), workingDirectory: workingDirectory, stdOut: ProcessRedirect.Pipe,
             stdErr: ProcessRedirect.Pipe)
+        // Drain both pipes concurrently so the child cannot block on a full stderr pipe.
+        let errInfoFuture = spawn {StringReader(subProcess.stdErrPipe).readToEnd()}
         outInfo = StringReader(subProcess.stdOutPipe).readToEnd()
-        errInfo = StringReader(subProcess.stdErrPipe).readToEnd()
+        errInfo = errInfoFuture.get()
         returnCode = subProcess.wait()
         return (returnCode == 0, outInfo, errInfo)
     } catch (e: Exception) {

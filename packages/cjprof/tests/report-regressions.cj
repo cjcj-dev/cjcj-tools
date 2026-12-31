@@ -73,6 +73,17 @@ main(args: Array<String>) {
     check(view.cutoffCount == 51 && cut.depth == 1 && cut.objects.size == 51, "nested cutoff count")
     check(cut.retained == 5100 && cut.shallow == 5100, "cutoff retains descendants once")
 
+    // Non-ASCII short options are diagnosed as whole text, including inside a cluster.
+    for ((option, rejected) in [("-é", "-é"), ("-hé", "-é")]) {
+        var message = ""
+        try {
+            parseCli(["heap", option], [CliSpec("help", "h", 0)])
+        } catch (e: IllegalArgumentException) {
+            message = e.message
+        }
+        check(message == tr("unsupported option ${rejected}", "不支持的选项 ${rejected}"), "diagnose option ${option}")
+    }
+
     // 1. Non-NUL framing byte at header offset 21 must be rejected.
     let badHeader = BinaryWriter()
     badHeader.raw("CANGJIE PROFILE 1.0.2".toArray()); badHeader.big(1, 1); badHeader.big(4, 4); badHeader.big(0, 8)

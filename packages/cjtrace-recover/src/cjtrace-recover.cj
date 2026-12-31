@@ -145,13 +145,11 @@ func getDemangle(name: String) {
 
 func getFileContent(fileName: String): (Array<Byte>, Bool) {
 	try {
-		let filePath: Path = Path(fileName)
-		let file = File(filePath, Read)
-		let fileLength = file.info.size
-		let bytesBuf: Array<Byte> = Array<Byte>(fileLength, repeat: 0)
-		file.read(bytesBuf)
-		file.close()
-		return (bytesBuf, true)
+		let bytes = File.readFrom(fileName)
+		if (bytes.isEmpty()) {
+			throw IllegalArgumentException("The file is empty.")
+		}
+		return (bytes, true)
 	}  catch (e: Exception) {
 		eprintln(e.message)
 		eprintln(tr("Error: failed to read file '${fileName}'", "错误：读取文件 '${fileName}' 失败"))

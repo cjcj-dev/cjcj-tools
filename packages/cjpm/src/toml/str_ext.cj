@@ -36,13 +36,13 @@ extend String {
             }
         }
         if (start >= 0) {
-            spans.add(Span(start, this.size))
+            spans.add(Span(start, rarr.size))
         }
 
         let a = Array<String>(spans.size, repeat: unsafe { zeroValue<String>() })
         for (i in 0..spans.size) {
             let span = spans[i]
-            a[i] = this[span.start..span.end]
+            a[i] = String(rarr[span.start..span.end])
         }
         return a
     }
@@ -52,13 +52,6 @@ extend String {
     }
 
     func stripRight(sufix: String): String {
-        var s = this
-        while (s.size > 0) {
-            if (!sufix.contains(s[s.size - 1..])) {
-                break
-            }
-            s = s[..s.size - 1]
-        }
-        return s
+        this.trimEnd(sufix)
     }
 }

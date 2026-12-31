@@ -427,10 +427,9 @@ public func loadInstallList(root: String): Option<HashMap<String, InstallBinary>
 public func saveInstallList(root: String): Bool {
     let path: String = getPath(root, INSTALL_LIST)
     try {
-        var f = File(path, Write)
-        let enc = Encoder(f)
-        enc.encode(DataModelStruct().add(field<HashMap<String, InstallBinary>>("install", installedBinList)))
-        f.close()
+        try (f = File(path, Write)) {
+            Encoder(f).encode(DataModelStruct().add(field<HashMap<String, InstallBinary>>("install", installedBinList)))
+        }
         return true
     } catch (e: Exception) {
         eprintln(e.message)
