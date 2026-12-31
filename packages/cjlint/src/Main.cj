@@ -29,6 +29,8 @@ Usage: cjlint [options]
    --target-features <f> Target feature list (repeatable)
    --freestanding        Analyze without the implicit runtime/prelude
    --compile-option <o>  Pass an additional compiler option through
+   --ratchet-diff <file> Compare findings against baseline JSON; fail only on new findings
+   --baseline <file>     Alias for --ratchet-diff
    --lang <auto|zh|en>   Select diagnostic language
 "#, #"
 用法：cjlint [选项]
@@ -46,6 +48,8 @@ Usage: cjlint [options]
    --target-features <f> 目标特性列表（可重复）
    --freestanding        在没有隐式运行时和前导库的情况下分析
    --compile-option <o>  额外传递给编译器的选项
+   --ratchet-diff <文件> 与基线 JSON 报告对比；仅在出现新问题时返回非零
+   --baseline <文件>     --ratchet-diff 的别名
    --lang <auto|zh|en>   选择诊断语言
 "#)
 }
@@ -85,6 +89,7 @@ class Options {
     var modules = ""
     var importPath = ""
     var exclusions = ""
+    var ratchetBaseline = ""
     let frontendOptions = ArrayList<String>()
     var freestanding = false
     var executable = ""
@@ -105,8 +110,23 @@ class Options {
                 index++
                 continue
             }
+            if (name.startsWith("--ratchet-diff=")) {
+                let value = name[15..]
+                if (value.isEmpty()) { fail(tr("Option requires an argument: --ratchet-diff", "选项需要参数：--ratchet-diff")) }
+                ratchetBaseline = value
+                index++
+                continue
+            }
+            if (name.startsWith("--baseline=")) {
+                let value = name[11..]
+                if (value.isEmpty()) { fail(tr("Option requires an argument: --baseline", "选项需要参数：--baseline")) }
+                ratchetBaseline = value
+                index++
+                continue
+            }
             let valueOptions = ["-f", "-o", "-r", "-c", "-m", "-e", "--import-path",
-                "--target", "--cfg", "--target-features", "--compile-option"]
+                "--target", "--cfg", "--target-features", "--compile-option",
+                "--ratchet-diff", "--baseline"]
             if (!valueOptions.contains(name)) { fail(tr("Illegal option: " + name, "非法选项：" + name)) }
             if (index + 1 >= args.size || valueOptions.contains(args[index + 1])) {
                 fail(tr("Option requires an argument: " + name, "选项需要参数：" + name))
@@ -120,6 +140,7 @@ class Options {
                 case "-m" => modules = value
                 case "-e" => exclusions = value
                 case "--import-path" => importPath = value
+                case "--ratchet-diff" | "--baseline" => ratchetBaseline = value
                 case "--target" | "--cfg" | "--target-features" =>
                     frontendOptions.add(name); frontendOptions.add(value)
                 case "--compile-option" => frontendOptions.add(value)
@@ -238,7 +259,15 @@ func run(options: Options): Int64 {
     }
     var frontendSucceeded = true
     if (!inputs.isEmpty()) { frontendSucceeded = analyzeWithFrontend(options, selected, inputs, findings, controls) }
-    let outputFindings = normalizeFindings(findings)
+    var outputFindings = normalizeFindings(findings)
+    var ratchetFailed = false
+    if (!options.ratchetBaseline.isEmpty()) {
+        let ratchet = computeRatchetDiff(options.ratchetBaseline, outputFindings, options.sources)
+        outputFindings = ratchet.newFindings
+        ratchetFailed = !ratchet.newFindings.isEmpty()
+        errorln(tr("cjlint ratchet-diff: baseline=${ratchet.baselineTotal}, current=${ratchet.currentTotal}, new=${ratchet.newFindings.size}, resolved=${ratchet.resolvedCount}",
+            "cjlint ratchet-diff：基线=${ratchet.baselineTotal}，当前=${ratchet.currentTotal}，新增=${ratchet.newFindings.size}，已消除=${ratchet.resolvedCount}"))
+    }
     // Do not append to a previous JSON array: a second invocation replaces it.
     if (!options.output.isEmpty()) {
         var output = options.output
@@ -252,7 +281,7 @@ func run(options: Options): Int64 {
             println(finding.console())
         }
     }
-    return if (invalidEncoding || !frontendSucceeded) { 1 } else { 0 }
+    return if (invalidEncoding || !frontendSucceeded || ratchetFailed) { 1 } else { 0 }
 }
 
 main(args: Array<String>): Int64 {

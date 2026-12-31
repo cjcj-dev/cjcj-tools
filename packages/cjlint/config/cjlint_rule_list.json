@@ -55,6 +55,9 @@
     "G.VAR.01",
     "G.VAR.02",
     "G.TYP.03",
-    "FFI.C.7"
+    "FFI.C.7",
+    "G.TST.01",
+    "G.TST.02",
+    "G.TST.03"
   ]
 }

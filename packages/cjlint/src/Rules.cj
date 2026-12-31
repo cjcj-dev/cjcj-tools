@@ -7,7 +7,8 @@ import std.collection.*
 // These are executable ports, not the reference obligation list. Rules enter this
 // list only with a real implementation; the CLI rejects every missing rule.
 let portedRuleIds: Array<String> = ["G.DCL.02", "G.NAM.04", "G.NAM.05", "G.VAR.03", "G.PKG.01",
-    "G.ERR.04", "G.NAM.01", "G.NAM.02", "G.FMT.13", "G.FUN.01", "G.EXP.05", "G.FUN.02", "G.FMT.01", "G.ERR.01"]
+    "G.ERR.04", "G.NAM.01", "G.NAM.02", "G.FMT.13", "G.FUN.01", "G.EXP.05", "G.FUN.02", "G.FMT.01", "G.ERR.01",
+    "G.TST.01", "G.TST.02", "G.TST.03"]
 
 func hasModifier(decl: Decl, modifier: TokenKind): Bool {
     for (item in decl.modifiers) { if (item.modifier == modifier) { return true } }

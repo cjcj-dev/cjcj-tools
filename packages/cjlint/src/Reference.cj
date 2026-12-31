@@ -3,7 +3,7 @@ package cjlint
 
 import cjcj::basic.tr
 
-let allRuleIds: Array<String> = ["G.CHK.01", "G.FIO.01", "G.OTH.01", "G.SER.03", "P.02", "G.VAR.01", "G.CHK.03", "G.ENU.01", "G.EXP.01", "G.EXP.02", "G.ENU.02", "G.EXP.03", "G.DCL.01", "G.DCL.02", "G.EXP.04", "G.FMT.01", "G.FMT.13", "G.FMT.15", "G.OTH.02", "G.OTH.03", "G.OTH.04", "G.CON.01", "G.CON.03", "G.FUN.01", "G.FUN.02", "G.FUN.03", "G.NAM.01", "G.NAM.02", "G.NAM.03", "G.NAM.04", "G.NAM.05", "G.NAM.06", "G.SEC.01", "G.SER.01", "G.SER.02", "G.CHK.02", "G.CHK.04", "G.ERR.01", "G.ERR.02", "G.ERR.04", "G.CON.02", "P.01", "P.03", "G.VAR.02", "G.VAR.03", "G.PKG.01", "G.ERR.03", "G.EXP.05", "G.EXP.06", "G.EXP.07", "G.OPR.01", "G.OPR.02", "G.ITF.01", "G.ITF.02", "G.CLS.01", "G.ITF.03", "G.ITF.04", "G.SYN.01", "G.TYP.03", "FFI.C.7"]
+let allRuleIds: Array<String> = ["G.CHK.01", "G.FIO.01", "G.OTH.01", "G.SER.03", "P.02", "G.VAR.01", "G.CHK.03", "G.ENU.01", "G.EXP.01", "G.EXP.02", "G.ENU.02", "G.EXP.03", "G.DCL.01", "G.DCL.02", "G.EXP.04", "G.FMT.01", "G.FMT.13", "G.FMT.15", "G.OTH.02", "G.OTH.03", "G.OTH.04", "G.CON.01", "G.CON.03", "G.FUN.01", "G.FUN.02", "G.FUN.03", "G.NAM.01", "G.NAM.02", "G.NAM.03", "G.NAM.04", "G.NAM.05", "G.NAM.06", "G.SEC.01", "G.SER.01", "G.SER.02", "G.CHK.02", "G.CHK.04", "G.ERR.01", "G.ERR.02", "G.ERR.04", "G.CON.02", "P.01", "P.03", "G.VAR.02", "G.VAR.03", "G.PKG.01", "G.ERR.03", "G.EXP.05", "G.EXP.06", "G.EXP.07", "G.OPR.01", "G.OPR.02", "G.ITF.01", "G.ITF.02", "G.CLS.01", "G.ITF.03", "G.ITF.04", "G.SYN.01", "G.TYP.03", "FFI.C.7", "G.TST.01", "G.TST.02", "G.TST.03"]
 
 func diagnosticMessage(kind: String): String {
     return match (kind) {
@@ -118,6 +118,9 @@ func diagnosticMessage(kind: String): String {
         case "G_VAR_02_min_scope" => tr("G.VAR.02: Prefer variable '%s' to follow the principle of minimizing scope.", "G.VAR.02：变量 '%s' 应遵循最小作用域原则。")
         case "G_FMT_15_leading_zero_before_decimal" => tr("G.FMT.15: Leading zeros before a decimal should not be omitted in '%s'.", "G.FMT.15：'%s' 的小数点前不应省略前导零。")
         case "FFI_C_7_avoid_truncation_error" => tr("FFI.C.7: Avoid truncation errors when performing forced pointer type conversions.", "FFI.C.7：执行强制指针类型转换时应避免截断错误。")
+        case "G_TST_01_assertless_test" => tr("G.TST.01: Test function '%s' executes no assertion (@Assert/@Expect/@Fail/@FailExpect).", "G.TST.01：测试函数 '%s' 未执行任何断言（@Assert/@Expect/@Fail/@FailExpect）。")
+        case "G_TST_02_sleep_in_test" => tr("G.TST.02: Avoid calling 'sleep' inside test function '%s' (flaky timing hazard).", "G.TST.02：避免在测试函数 '%s' 中调用 'sleep'（存在不稳定的时序风险）。")
+        case "G_TST_03_conditional_assert" => tr("G.TST.03: Assertions in test function '%s' are only reachable inside conditional branches without an unconditional check.", "G.TST.03：测试函数 '%s' 中的断言仅在条件分支内可达，缺少无条件断言检查。")
         case _ => throw Exception("Unknown diagnostic kind: " + kind)
     }
 }

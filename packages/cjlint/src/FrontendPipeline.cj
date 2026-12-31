@@ -150,9 +150,14 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
         requireFrontendStage(compiler.PerformParse(), "parse", diagnostics)
         for (pkg in compiler.GetSourcePackages()) {
             for (file in pkg.files) { RuleEngine(selected, collected, file.filePath, compiler.sm, configRoot: options.config, fileID: file.begin.fileID).runParse(file) }
+            checkTestQualityPackage(selected, collected, pkg)
         }
         var semantic = false
-        for (id in selected) { if (id != "G.DCL.02" && id != "G.FMT.01") { semantic = true } }
+        for (id in selected) {
+            if (id != "G.DCL.02" && id != "G.FMT.01" && id != "G.TST.01" && id != "G.TST.02" && id != "G.TST.03") {
+                semantic = true
+            }
+        }
         if (semantic) {
             requireFrontendStage(compiler.PerformConditionCompile(), "conditional compilation", diagnostics)
             for (pkg in compiler.GetSourcePackages()) {
