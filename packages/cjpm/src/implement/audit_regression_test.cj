@@ -7,6 +7,7 @@
 package cjpm.implement
 
 import std.collection.*
+import std.env.getTempDirectory
 import std.fs.*
 import std.sync.*
 import std.time.*
@@ -15,12 +16,6 @@ import std.unittest.testmacro.*
 import stdx.encoding.json.*
 import stdx.serialization.serialization.*
 import cjpm.config.*
-
-private func makeAuditScratchDir(prefix: String): Path {
-    let dir = Path("/tmp/${prefix}_${DateTime.now().toUnixTimeStamp().toNanoseconds()}")
-    Directory.create(dir, recursive: true)
-    dir
-}
 
 private func writeMockIndex(localRepo: Path, name: String, entries: Array<String>): Unit {
     let firstLevel = name[..2]
@@ -37,7 +32,7 @@ private func makeDepRecordFromIndex(depot: Depot, indexMap: HashMap<String, Hash
 
 @Test
 func replacedModuleSetRollsBackOnResetStateAndBackjump(): Unit {
-    let scratch = makeAuditScratchDir("cjpm_dep_rec")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         // modA@2.0.0 requires replaced modX and unsatisfiable modB [9.0.0,); modA@1.0.0 has no deps.
         writeMockIndex(scratch, "modA", [
@@ -223,7 +218,7 @@ func duplicateBinaryProvidersMergeInDeclaredOrderNotCompletionOrder(): Unit {
 
 @Test
 func externalDependencyCacheFingerprintsPrebuiltBinariesAndFfiLibs(): Unit {
-    let scratch = makeAuditScratchDir("cjpm_ext_fp")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         let binDir = scratch.join("bindep")
         let ffiDir = scratch.join("ffi")
@@ -319,7 +314,7 @@ func printSuperPkgWarnIsSafeUnderParallelWorkers(): Unit {
 
 @Test
 func parallelProfilingPreservesAllSourceSetMappings(): Unit {
-    let scratch = makeAuditScratchDir("cjpm_prof_map")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         let count = 8
         let futures = ArrayList<Future<String>>()
@@ -363,7 +358,7 @@ func parallelProfilingPreservesAllSourceSetMappings(): Unit {
 
 @Test
 func scanCjoCacheInvalidatesOnSameSecondReplacementAndTestModeToggle(): Unit {
-    let scratch = makeAuditScratchDir("cjpm_cjo_cache")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         let pkgDir = scratch.join("demo")
         Directory.create(pkgDir, recursive: true)
@@ -410,7 +405,7 @@ func scanCjoCacheInvalidatesOnSameSecondReplacementAndTestModeToggle(): Unit {
 
 @Test
 func missingArtifactHashRemovesStaleCacheEntry(): Unit {
-    let scratch = makeAuditScratchDir("cjpm_missing_hash")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         @Assert(verifyMissingArtifactHashInvalidatesStaleCache(scratch))
     } finally {
@@ -420,7 +415,7 @@ func missingArtifactHashRemovesStaleCacheEntry(): Unit {
 
 @Test
 func dependencyFingerprintsPreserveTaskIdentityAcrossTraversalOrders(): Unit {
-    let scratch = makeAuditScratchDir("cjpm_dependency_hash")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         @Assert(verifyDependencyFingerprints(scratch))
     } finally {
@@ -430,7 +425,7 @@ func dependencyFingerprintsPreserveTaskIdentityAcrossTraversalOrders(): Unit {
 
 @Test
 func nativeExeAndDynamicVerifyContentsAndRebuildOnCorruption(): Unit {
-    let scratch = makeAuditScratchDir("cjpm_native_contents")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         @Assert(verifyNativeExeAndDynamicCheckContentsAndCorruptionRebuild(scratch))
     } finally {
@@ -472,7 +467,7 @@ func collectDepMapTargetVsModePriorityIsOrderIndependent(): Unit {
 
 @Test
 func updateDepModuleDoesNotOverwriteFinalDepMapOnConflict(): Unit {
-    let scratch = makeAuditScratchDir("cjpm_update_conflict")
+    let scratch = Directory.createTemp(getTempDirectory())
     let key = "dup_update_conflict_test"
     try {
         let depDirA = scratch.join("depA")
@@ -518,7 +513,7 @@ func wasmCrossCompileRejectsArrayFormCompileTargetMacros(): Unit {
 @Test
 func workspaceExternalDepModuleCheckRegistersScriptOnce(): Unit {
     let prevCommon = COMMON_INFO
-    let scratch = makeAuditScratchDir("cjpm_ws_script_once")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         COMMON_INFO = CommonInfo()
         COMMON_INFO.inWorkspace = true
@@ -550,7 +545,7 @@ func workspaceExternalDepModuleCheckRegistersScriptOnce(): Unit {
 
 @Test
 func processDependencyModulePropagatesModelGitStackToPathDep(): Unit {
-    let scratch = makeAuditScratchDir("cjpm_git_path_dep")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         let subDep = scratch.join("subdep")
         Directory.create(subDep.join("src"), recursive: true)
@@ -576,7 +571,7 @@ func processDependencyModulePropagatesModelGitStackToPathDep(): Unit {
 @Test
 func scriptDepLinkUsesHostTargetNotRestoredCrossCompileTarget(): Unit {
     let prevCross = crossCompileTarget
-    let scratch = makeAuditScratchDir("cjpm_script_host_link")
+    let scratch = Directory.createTemp(getTempDirectory())
     try {
         crossCompileTarget = WASM_WASI_TARGET
         File.writeTo(scratch.join("build.cj"), "import helper.*\nmain(): Int64 { 0 }\n".toArray())

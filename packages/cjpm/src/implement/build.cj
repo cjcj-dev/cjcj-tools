@@ -1171,7 +1171,7 @@ func getOutput(compileTask: CompileTask): Option<String> {
             }
         case Dynamic => makeTargetDylibName(compileTask.filename, compileTask.target)
         case Exe => makeTargetExeName(compileTask.filename, compileTask.target)
-        case Obj => "${swapOrgName(compileTask.filename)}.o"
+        case Obj => compileTask.objectFileName
         case _ => None
     }
 }

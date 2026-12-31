@@ -7,6 +7,7 @@
 package cjpm.implement
 
 import std.collection.*
+import std.env.getTempDirectory
 import std.fs.*
 import std.unittest.*
 import std.unittest.testmacro.*
@@ -126,7 +127,7 @@ public const MAX_ITEMS: Int64 = 16
 
 @Test
 func buildMapReportWorkspaceGraphCyclesHotspotsAndJson(): Unit {
-    let tempDir = Directory.createTemp(Path("/tmp")).toString()
+    let tempDir = Directory.createTemp(getTempDirectory()).toString()
     try {
         let pkgA = Path(tempDir).join("mod_a")
         let pkgB = Path(tempDir).join("mod_b")

@@ -49,6 +49,17 @@ private func pipelineTasks(dep: ResolveItem, root: ResolveItem, tests!: Bool = f
 }
 
 @Test
+func splitObjectNameMatchesCompilerArtifactAndLinkInput(): Unit {
+    let (tasks, _) = pipelineTasks(pipelinePackage("org::lib", Dynamic), pipelinePackage("app", Exe))
+    @Assert(tasks.size, 2)
+    let compile = tasks[0]
+    let expectedPath = Path(compile.targetPath).join("lib@org.o").toString()
+    @Assert(getOutput(compile), Some("lib@org.o"))
+    @Assert(createArtifactGroup(compile).primary.path, expectedPath)
+    @Assert(tasks[1].prevStageObj, Some(expectedPath))
+}
+
+@Test
 func packageCompileOptionWithLtoKeepsOtherPackagesSplit(): Unit {
     let leaf = pipelinePackage("dep", Dynamic)
     leaf.compileOption = "--lto=thin"
