@@ -893,7 +893,7 @@ var wasmTestRunner: ?WasmRunner = None
 
 func mkExecTestPackageCommand(testConfig: TestConfig, pkgFullName: String): TestPackageExecuteCommand {
     let output = getOutput(getCanonicalPath(testConfig.globalConfig.targetDir), pkgFullName, testConfig.isCrossCompile)
-    let unittestArgs = mkUnittestArgs(testConfig, includeJson: false)
+    let unittestArgs = mkUnittestArgs(testConfig, includeJson: isWasmCrossCompile())
     if (let Some(runner) <- wasmTestRunner) {
         let (command, args) = runner.command(output, unittestArgs)
         return TestPackageExecuteCommand(command, args, HashMap<String, String>())
@@ -1316,6 +1316,23 @@ main() { testRunnerEntryMain() }"""
     }
 
     static func exec(testConfig: TestConfig, tests: ExecutableTestProject): Bool {
+        // Wasm guests cannot participate in the native runner's file-based protocol.
+        // Run each validated package through its Node runner with the same test options.
+        if (isWasmCrossCompile()) {
+            let envBuilder = EnvironmentBuilder.fromEnvConfig(testConfig.envConfig)
+            envBuilder.prepend(LD_PATH, testConfig.globalConfig.ldPath)
+            let env = getVariables()
+            var success = true
+            for (testModule in tests.testModules) {
+                for (pkg in testModule.testPackages) {
+                    let cmd = pkg.executeCommand
+                    if (!execAndToTerminal(cmd.command, cmd.args, envBuilder: envBuilder, originalEnv: env)) {
+                        success = false
+                    }
+                }
+            }
+            return success
+        }
         let path = Path(testConfig.globalConfig.targetDir).join(UNITTEST_BIN)
         if (!directoryExists(path.toString())) {
             Directory.create(path, recursive: true)

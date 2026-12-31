@@ -112,8 +112,17 @@ console.log('reactor initialized and returned 34');
 `);
 run('initialize-reactor', 'reactor', [node, ...NODE_FLAGS, 'embed.mjs'], {expectRc: 0, expect: /reactor initialized and returned 34/});
 fs.writeFileSync(libToml, libOriginal);
-run('runtime-exception-explicit', 'athrow', [cjpm, 'run', '--target', 'wasm32-wasi'], {expectRc: 1, expect: /throwing an exception/});
-run('runtime-exception-status', 'athrow', [node, ...NODE_FLAGS, `${REL}/cjpm-wasi-runner.mjs`, `${REL}/bin/main.wasm`], {expectRc: 134, expect: /throwing an exception/});
+// Newer WASI runtimes report uncaught exceptions and exit 1. Older runtimes trap.
+const uncaught = /An exception has occurred:\s*Exception: boom/;
+run('runtime-exception-explicit', 'athrow', [cjpm, 'run', '--target', 'wasm32-wasi'], {expectRc: 1, expect: /throwing an exception|An exception has occurred:\s*Exception: boom/});
+const reported = uncaught.test(results.at(-1).tail);
+run('runtime-exception-status', 'athrow', [node, ...NODE_FLAGS, `${REL}/cjpm-wasi-runner.mjs`, `${REL}/bin/main.wasm`], {expectRc: reported ? 1 : 134, expect: reported ? uncaught : /throwing an exception/});
+
+// Exercise the trap contract independently of the language runtime.
+// (module (memory (export "memory") 1) (func (export "_start") unreachable))
+write(path.join(work, 'athrow', 'trap.wasm'), Buffer.from(
+  '0061736d01000000010401600000030201000503010001071302066d656d6f72790200065f737461727400000a05010300000b', 'hex'));
+run('wasm-trap-status', 'athrow', [node, ...NODE_FLAGS, `${REL}/cjpm-wasi-runner.mjs`, 'trap.wasm'], {expectRc: 134, expect: /wasm trap: unreachable/});
 // workspace: members build into one target dir; like native workspaces, `run` needs --name.
 write(path.join(work, 'ws', 'cjpm.toml'), '[workspace]\n  members = ["app", "mathlib"]\n');
 const noTarget = root => f => !path.relative(root, f).split(path.sep).includes('target');
@@ -131,7 +140,8 @@ run('build-script-run', 'scripted', [cjpm, 'run', '--target', 'wasm32-wasi'], {e
 const marker = path.join(work, 'scripted', 'script-target.txt');
 const seen = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : 'MISSING';
 results.push({name: 'build-script-sees-canonical-target', rc: seen === 'wasm32-unknown-wasi' ? 0 : 1, expectRc: 0, expect: 'script-target.txt == wasm32-unknown-wasi', pass: seen === 'wasm32-unknown-wasi', tail: seen});
-const macroBuilt = fs.existsSync(path.join(wasiStd, 'std.ast.cjo'));
+const macroBuilt = fs.existsSync(path.join(wasiStd, 'std.ast.cjo')) ||
+  (process.env.CANGJIE_PATH ?? '').split(path.delimiter).some(dir => dir && fs.existsSync(path.join(dir, 'std/std.ast.cjo')));
 run('macro-compiles-for-host', 'appm', [cjpm, 'build', '-V', '--target', 'wasm32-wasi'], {
   expectRc: macroBuilt ? 0 : 1,
   expect: /(?=[\s\S]*Compiling package .twice.:(?:(?!--target)[^\n])*--compile-macro)(?=[\s\S]*Compiling package .appm.:[^\n]*--target=wasm32-unknown-wasi)/,
