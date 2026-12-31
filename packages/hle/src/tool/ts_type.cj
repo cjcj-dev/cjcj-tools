@@ -70,7 +70,7 @@ extend TsType <: ToString {
                 let tp = generics.map {it => it.toString()} |> collectString<String>(delimiter: ", ")
                 "${if (tp.isEmpty()) { tp } else { "<${tp}>" }}(${params.map {it => it.toString()} |> collectString<String>(delimiter: ", ")}) => ${ret.toString()}"
             case TsArray(t) => match (t) {
-                case TsUnion(_) => "(${t.toString()})[]"
+                case TsUnion(_) | TsIntersection(_) => "(${t.toString()})[]"
                 case _ => "${t.toString()}[]"
             }
             case TsOptional(t) => "${t.toString()}?"

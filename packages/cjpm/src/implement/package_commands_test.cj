@@ -6,6 +6,22 @@ import std.fs.*
 import std.unittest.*
 import std.unittest.testmacro.*
 import cjpm.config.makeExeName
+import cjpm.config.TomlInfo
+
+@Test
+func bundleRulesMatchUnicodeLiteralsAndCharacterClasses(): Unit {
+    @Expect(isPathIncluded("é", "é"))
+    @Expect(isPathIncluded("é.cj", "?.cj"))
+    @Expect(!isPathIncluded("é.cj", "??.cj"))
+    @Expect(isPathIncluded("src/子/猫.cj", "src/**/[猫犬].cj"))
+    @Expect(!isPathIncluded("src/子/鳥.cj", "src/**/[猫犬].cj"))
+
+    let toml = TomlInfo()
+    toml.pkg.includeRules = ["文档/*.txt"]
+    toml.pkg.excludeRules = ["文档/秘密.txt"]
+    @Expect(shouldBundlePath("文档/公开.txt", toml))
+    @Expect(!shouldBundlePath("文档/秘密.txt", toml))
+}
 
 @Test
 func publishReportsExactSizeLimit(): Unit {

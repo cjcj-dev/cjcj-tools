@@ -180,98 +180,16 @@ public class GlobalConfig {
                 continue
             }
 
-            // Scan properties in classes
-            for ((_, c) in cns.classes) {
-                let result = HashSet<String>()
-                c.typeParameters |> map {it => it.name.replace(" ", "")} |> forEach {item =>
-                    result.add(item)
-                }
-                for (p in c.properties) {
-                    if (let Some(v) <- scanTypeForAnonymousInterface(p.typeNode, genericParameters: result)) {
-                        p.typeNode = v
-                    }
-                    if (let Some(v) <- scanTypeForUnions(p.typeNode, result)) {
-                        p.typeNode = v
-                    }
-                }
-                // Scan methods in classes
-                for (m in c.methods) {
-                    for (param in m.parameters) {
-                        if (let Some(v) <- scanTypeForAnonymousInterface(param.ty)) {
-                            param.ty = v
-                        }
-                    }
-                    if (let Some(v) <- scanTypeForAnonymousInterface(m.returnTypeNode)) {
-                        m.returnTypeNode = v
-                    }
-                    m.typeParameters |> map {it => it.name.replace(" ", "")} |> forEach {item =>
-                        result.add(item)
-                    }
-                    if (let Some(v) <- scanTypeForUnions(m.returnTypeNode, result)) {
-                        m.returnTypeNode = v
-                    }
-                }
+            for ((_, owner) in cns.classes) {
+                scanObjectTypes(owner)
             }
-
-            // Scan properties in interfaces
-            for ((_, iface) in cns.interfaces) {
-                let result = HashSet<String>()
-                iface.typeParameters |> map {it => it.name.replace(" ", "")} |> forEach {item =>
-                    result.add(item)
-                }
-                for (p in iface.properties) {
-                    if (let Some(v) <- scanTypeForAnonymousInterface(p.typeNode, genericParameters: result)) {
-                        p.typeNode = v
-                    }
-                    if (let Some(v) <- scanTypeForUnions(p.typeNode, result)) {
-                        p.typeNode = v
-                    }
-                }
-                // Scan methods in interfaces
-                for (m in iface.methods) {
-                    for (param in m.parameters) {
-                        if (let Some(v) <- scanTypeForAnonymousInterface(param.ty)) {
-                            param.ty = v
-                        }
-                    }
-                    if (let Some(v) <- scanTypeForAnonymousInterface(m.returnTypeNode)) {
-                        m.returnTypeNode = v
-                    }
-                    m.typeParameters |> map {it => it.name.replace(" ", "")} |> forEach {item =>
-                        result.add(item)
-                    }
-                    if (let Some(v) <- scanTypeForUnions(m.returnTypeNode, result)) {
-                        m.returnTypeNode = v
-                    }
-                }
+            for ((_, owner) in cns.interfaces) {
+                scanObjectTypes(owner)
             }
+            scanMethodTypes(cns.methods, HashSet<String>())
 
-            // Scan global methods
-            for (m in cns.methods) {
-                for (param in m.parameters) {
-                    if (let Some(v) <- scanTypeForAnonymousInterface(param.ty)) {
-                            param.ty = v
-                    }
-                }
-                if (let Some(v) <- scanTypeForAnonymousInterface(m.returnTypeNode)) {
-                        m.returnTypeNode = v
-                }
-
-                /* Consider the following example, where generic parameters need to be collected.
-
-                    declare function testGeneric<T>(t:T): T | string
-                */
-                let result = HashSet<String>()
-                m.typeParameters |> map {it => it.name.replace(" ", "")} |> forEach {item =>
-                    result.add(item)
-                }
-                if (let Some(v) <- scanTypeForUnions(m.returnTypeNode, result)) {
-                        m.returnTypeNode = v
-                }
-            }
-
-             // Scan global types
-             for (i in 0..cns.types.size) {
+            // Scan global types
+            for (i in 0..cns.types.size) {
                 let ty = cns.types[i].tsType
                 match (ty) {
                     case TsUnion(_) =>
@@ -281,7 +199,43 @@ public class GlobalConfig {
                             cns.types[i].tsType = v
                         }
                 }
-             }
+            }
+        }
+    }
+
+    private func scanObjectTypes(owner: ObjectType): Unit {
+        let ownerParameters = HashSet<String>()
+        for (param in owner.typeParameters) {
+            ownerParameters.add(param.name.replace(" ", ""))
+        }
+        for (p in owner.properties) {
+            if (let Some(v) <- scanTypeForAnonymousInterface(p.typeNode, genericParameters: ownerParameters)) {
+                p.typeNode = v
+            }
+            if (let Some(v) <- scanTypeForUnions(p.typeNode, ownerParameters)) {
+                p.typeNode = v
+            }
+        }
+        scanMethodTypes(owner.methods, ownerParameters)
+    }
+
+    private func scanMethodTypes(methods: ArrayList<MethodType>, ownerParameters: HashSet<String>): Unit {
+        for (m in methods) {
+            for (param in m.parameters) {
+                if (let Some(v) <- scanTypeForAnonymousInterface(param.ty)) {
+                    param.ty = v
+                }
+            }
+            if (let Some(v) <- scanTypeForAnonymousInterface(m.returnTypeNode)) {
+                m.returnTypeNode = v
+            }
+            let methodParameters = HashSet<String>(ownerParameters)
+            for (param in m.typeParameters) {
+                methodParameters.add(param.name.replace(" ", ""))
+            }
+            if (let Some(v) <- scanTypeForUnions(m.returnTypeNode, methodParameters)) {
+                m.returnTypeNode = v
+            }
         }
     }
 
@@ -359,10 +313,11 @@ public class GlobalConfig {
                     result.add(e.toString())
                 }
             }
-            if (cacheUnions.contains(ty.toString().replace(" ", ""))) {
-                return Some(cacheUnions[ty.toString().replace(" ", "")])
+            // Identical union text can refer to a type parameter in one scope and a concrete type in another.
+            let cacheKey = String.join(result.toArray(), delimiter: ",") + ":" + ty.toString().replace(" ", "")
+            if (let Some(cached) <- cacheUnions.get(cacheKey)) {
+                return Some(cached)
             }
-            let tempName = ty.toString().replace(" ", "")
             let paramIndex = count.fetchAdd(1)
             let paramName = "AutoGenType${paramIndex}In${sanitizeIdentifierPart(fileName)}"
             if (!isTopLevelTSUnion) {
@@ -373,8 +328,9 @@ public class GlobalConfig {
                 tp.name = item
                 tp
             } |> collectArrayList
-            cacheUnions[tempName] = TsTypeRef(paramName + getTypeParametersToken(temp).toString())
-            return Some(TsTypeRef(paramName + getTypeParametersToken(temp).toString()))
+            let reference = TsTypeRef(paramName + getTypeParametersToken(temp).toString())
+            cacheUnions[cacheKey] = reference
+            return Some(reference)
         }
         return TsUnion(elements)
     }

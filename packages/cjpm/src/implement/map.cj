@@ -250,6 +250,7 @@ private func tokenizeCangjieSource(content: String): ArrayList<ScanToken> {
                         break
                     }
                     if (bytes[i] == b'\\' && i + 1 < n) {
+                        if (bytes[i + 1] == b'\n') { line++ }
                         i += 2
                         continue
                     }

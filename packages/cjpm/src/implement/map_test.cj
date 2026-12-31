@@ -44,6 +44,17 @@ func tarjanDetectsAcyclicCyclesAndSelfLoops(): Unit {
 }
 
 @Test
+func scanCangjieSourceCountsEscapedLineFeedsInQuotedStrings(): Unit {
+    for (quoteChar in ["\"", "'"]) {
+        let source = quoteChar + "a\\\n" + quoteChar + " func x() {}"
+        let scanned = scanCangjieSource("example.cj", "demo", source)
+        @Assert(scanned.symbols.size, 1)
+        @Expect(scanned.symbols[0].name, "x")
+        @Expect(scanned.symbols[0].line, 2)
+    }
+}
+
+@Test
 func scanCangjieSourceExtractsImportsSymbolsVisibilityAndCc(): Unit {
     let source = """
 package demo.core

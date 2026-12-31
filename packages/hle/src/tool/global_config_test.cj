@@ -10,6 +10,54 @@ import std.collection.*
 import std.unittest.*
 import std.unittest.testmacro.*
 
+@Test
+func unionScansKeepMethodTypeParametersLocal(): Unit {
+    for (isClass in [true, false]) {
+        let ns = NameSpace()
+        ns.interfaces["T"] = ObjectType()
+        let service = ObjectType()
+        if (isClass) {
+            ns.classes["Service"] = service
+        } else {
+            ns.interfaces["Service"] = service
+        }
+        let ownerParam = TypeParameter()
+        ownerParam.name = "U"
+        service.typeParameters.add(ownerParam)
+        let methodParam = TypeParameter()
+        methodParam.name = "T"
+        let first = MethodType()
+        first.typeParameters.add(methodParam)
+        first.returnTypeNode = TsUnion(ArrayList<TsType>([TsTypeRef("T"), TsTypeRef("U")]))
+        let second = MethodType()
+        second.returnTypeNode = TsUnion(ArrayList<TsType>([TsTypeRef("T"), TsString]))
+        let third = MethodType()
+        third.typeParameters.add(methodParam)
+        third.returnTypeNode = TsUnion(ArrayList<TsType>([TsTypeRef("T"), TsString]))
+        service.methods.add(all: [first, second, third])
+
+        let config = GlobalConfig("demo", false)
+        config.moduleMeta.namespaces.add(ns)
+        config.collectRequiredUnionMemberCounts()
+        // The same union text uses the module's T in second and a type parameter in third.
+        let unions = config.requiredUnionMembers
+        @Assert(unions.size, 3)
+        @Expect(unions[0][2].toArray(), ["T", "U"])
+        @Expect(unions[1][2].isEmpty())
+        @Expect(unions[2][2].toArray(), ["T"])
+        @Expect(second.returnTypeNode.toString(), unions[1][0])
+    }
+}
+
+@Test
+func arrayRenderingPreservesIntersectionGrouping(): Unit {
+    let a = TsTypeRef("A")
+    let b = TsTypeRef("B")
+    @Expect(TsArray(TsIntersection([a, b])).toString(), "(A & B)[]")
+    @Expect(TsIntersection([a, TsArray(b)]).toString(), "A & B[]")
+    @Expect(TsArray(TsUnion(ArrayList<TsType>([a, b]))).toString(), "(A | B)[]")
+}
+
 // Generates the class of an anonymous object type with a single property, the way hle.entry does it.
 func generateAnonymousObject(propertyName: String): (Property, String) {
     let holder = ObjectType()

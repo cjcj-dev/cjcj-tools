@@ -393,16 +393,16 @@ func isPathIncluded(path: String, rule: String): Bool {
         return Regex("^.*$").matches(path)
     }
 
-    // start running pattern-process
+    let pattern = processedpattern.toRuneArray()
     var i = 0
-    while (i < processedpattern.size) {
-        let ch = Rune(processedpattern[i])
+    while (i < pattern.size) {
+        let ch = pattern[i]
 
         match (ch) {
             case r'*' =>
-                if ((i + 1 < processedpattern.size) && (Rune(processedpattern[i + 1]) == r'*')) {
+                if (i + 1 < pattern.size && pattern[i + 1] == r'*') {
                     // deal with '**'
-                    if ((i + 2 < processedpattern.size) && (Rune(processedpattern[i + 2]) == r'/')) {
+                    if (i + 2 < pattern.size && pattern[i + 2] == r'/') {
                         // deal with '/**/'
                         regexRule += "(.*/)?"
                         i += 2
@@ -417,12 +417,12 @@ func isPathIncluded(path: String, rule: String): Bool {
             case r'?' =>
                 regexRule += "[^/]"
             case r'[' =>
-                while ((i < processedpattern.size) && Rune(processedpattern[i]) != r']') {
-                    regexRule += "${Rune(processedpattern[i])}"
+                while (i < pattern.size && pattern[i] != r']') {
+                    regexRule += "${pattern[i]}"
                     i += 1
                 }
-                if (i < processedpattern.size) {
-                    regexRule += "${Rune(processedpattern[i])}"
+                if (i < pattern.size) {
+                    regexRule += "]"
                 }
             case r'.' => regexRule += "\\${ch}"
             case r'+' => regexRule += "\\${ch}"
@@ -447,7 +447,7 @@ func isPathIncluded(path: String, rule: String): Bool {
         regexRule += "(/.*)?$"
     }
 
-    return Regex(regexRule).matches(path)
+    return Regex(regexRule, [RegexFlag.Unicode]).matches(path)
 }
 
 func printBundle(logStr: String, isVerbose: Bool): Unit {
