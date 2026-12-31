@@ -18,7 +18,8 @@ const formatted=await fs.readFile(project+'/src/main.cj','utf8');
 await check('formatter-comment-consumed',formatted.includes('/* cross\n     * component\n     */'));
 await run('format-again',[install+'/bin/cjfmt','-f',project+'/src/main.cj','-o',work+'/twice.cj']);
 await check('formatter-idempotent',await fs.readFile(work+'/twice.cj','utf8')===formatted);
-await write(project+'/cjpm.toml','\uFEFF[package]\nname = "consumer"\nversion = "1.0.0"\ncjc-version = "1.0.0"\noutput-type = "executable"\ncompile-option = "--save-temps '+temps+'"\n');
+// The nm checks below need the executable's symbol table, stripped in release builds.
+await write(project+'/cjpm.toml','\uFEFF[package]\nname = "consumer"\nversion = "1.0.0"\ncjc-version = "1.0.0"\noutput-type = "executable"\ncompile-option = "-g --save-temps '+temps+'"\n');
 await write(project+'/cjpm.lock','version = 0 # existing legal lock\n[requires] # dependencies\n');
 await run('cjpm-first-build',[install+'/bin/cjpm','build','-V','-j','16'],project);
 const elf=project+'/target/release/bin/main';

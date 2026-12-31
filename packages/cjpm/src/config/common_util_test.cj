@@ -10,7 +10,7 @@ import std.collection.*
 import std.unittest.*
 import std.unittest.testmacro.*
 
-const PIPE_DRAIN_FIXTURE: String = "test/fixtures/exec_with_output_helper.py"
+const PIPE_DRAIN_FIXTURE: String = "tests/reference/fixtures/exec_with_output_helper.py"
 const LARGE_STDERR_BYTES: Int64 = 204800
 const SMALL_STDERR_BYTES: Int64 = 32768
 const EXPECTED_STDOUT: String = "OUT-0001\nOUT-0002\n"

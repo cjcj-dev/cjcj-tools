@@ -110,7 +110,11 @@ async function registry() {
     }
     const correctBytes = artifacts.a.bytes;
     artifacts.a.bytes = artifacts.b.bytes;
-    await fs.rm(path.join(dir, 'cache/repository/source'), { recursive: true, force: true });
+    // Each registry now owns its source and index under a separate cache root.
+    const repository = path.join(dir, 'cache/repository');
+    const homes = (await fs.readdir(repository)).filter(name => name.startsWith('home-'));
+    assert.equal(homes.length, 1);
+    await fs.rm(path.join(repository, homes[0], 'source'), { recursive: true });
     const brokenArtifact = await run('artifact-checksum', [cjpm, 'build', '-j', '2'], dir, false);
     await check('artifact-locked-digest-reached', async () => {
       assert.match(brokenArtifact.stderr, /package does not match locked checksum/);

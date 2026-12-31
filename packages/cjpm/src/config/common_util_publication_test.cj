@@ -45,7 +45,7 @@ public func execWithOutputPreservesScriptEnvironmentAndWorkingDirectory(): Unit 
         PUBLICATION_PIPE_PROGRAM
     let (success, outInfo, errInfo) = execWithOutput("python3",
         ArrayList<String>(["-c", program, PUBLICATION_PIPE_BYTES.toString(), "0"]),
-        envBuilder: env, workingDirectory: Path("test/fixtures"))
+        envBuilder: env, workingDirectory: Path("tests/reference/fixtures"))
     assertPublicationPipeResult(success, outInfo, errInfo, true)
 }
 
