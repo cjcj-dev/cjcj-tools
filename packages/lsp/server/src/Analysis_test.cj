@@ -349,6 +349,17 @@ func staleIdentifierQualificationDetectsTokenAndReceiverChanges(): Unit {
 }
 
 @Test
+func staleCallQualifiersIgnoreParenthesesInLiteralsAndComments(): Unit {
+    for (call in ['f(")").bar', 'g(")").bar', 'f("(").bar']) {
+        @Assert(qualifiedTokenAt(call, ProtocolPosition(0, 8)), call)
+    }
+    for (call in ['a.f(inner("\\")")).g("(")?.bar', "f(')').bar", "f(\n /* ) */ 1\n).bar"]) {
+        @Assert(qualifiedTokenAt(call, ProtocolPositionAt(call, call.size - 1)), call)
+    }
+    @Assert(qualifiedTokenAt("f).bar", ProtocolPosition(0, 4)), "")
+}
+
+@Test
 func uncommittedOpenCloseRecordsClosedPathAndJoinSynchronizesCurrent(): Unit {
     let worker = AnalysisWorker()
     let gate = AtomicBool(true)

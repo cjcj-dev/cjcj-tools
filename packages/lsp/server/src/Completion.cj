@@ -4,8 +4,8 @@ import std.sort.*
 import stdx.encoding.json.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*
-import cjcj::basic.DiagKindRefactor
-import cjcj::basic.tr
+import cjcj::basic.{DiagKindRefactor, DiagnosticEngine, Position, Source, tr}
+import cjcj::lex.{Lexer, TokenKind}
 
 // Equal offsets alone do not establish the same token or lexical context.
 func samePrefix(text: String, saved: String, point: ProtocolPosition): Bool {
@@ -17,6 +17,28 @@ func samePrefix(text: String, saved: String, point: ProtocolPosition): Bool {
 
 private func isIdentByte(b: UInt8): Bool {
     (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b >= 128
+}
+
+// Match only delimiter tokens. Parentheses in literals and comments are
+// part of the call text, but must not change which callee qualifies a member.
+private func callOpenings(prefix: String): HashMap<Int64, Int64> {
+    let source = Source(0, "", prefix)
+    let lexer = Lexer(prefix, DiagnosticEngine(), source, Position(1, 1))
+    let stack = ArrayList<Int64>()
+    let openings = HashMap<Int64, Int64>()
+    while (true) {
+        let token = lexer.NextView()
+        if (token.kind == TokenKind.END) { break }
+        if (token.kind != TokenKind.LPAREN && token.kind != TokenKind.RPAREN) { continue }
+        let pos = token.Begin()
+        let offset = source.lineOffsets[pos.line - 1] + pos.column - 1
+        if (token.kind == TokenKind.LPAREN) {
+            stack.add(offset)
+        } else if (!stack.isEmpty()) {
+            openings[offset] = stack.remove(at: stack.size - 1)
+        }
+    }
+    return openings
 }
 
 // Extract the identifier and any immediately preceding member/module qualifier
@@ -35,6 +57,7 @@ func qualifiedTokenAt(text: String, point: ProtocolPosition): String {
     var end = probe + 1
     while (end < bytes.size && isIdentByte(bytes[end])) { end++ }
     let parts = ArrayList<String>([text[start..end]])
+    var openings: Option<HashMap<Int64, Int64>> = None
     var cursor = start
     while (cursor > 0) {
         var ws = cursor
@@ -49,19 +72,12 @@ func qualifiedTokenAt(text: String, point: ProtocolPosition): String {
         } else { break }
         while (ws > 0 && (bytes[ws - 1] == 32 || bytes[ws - 1] == 9)) { ws-- }
         var callSuffix = ""
-        if (ws > 0 && bytes[ws - 1] == 41) {
+        if (ws > 0 && bytes[ws - 1] == b')') {
             let closeEnd = ws
-            var depth: Int64 = 1
-            ws--
-            while (ws > 0 && depth > 0) {
-                ws--
-                if (bytes[ws] == 41) { depth++ }
-                else if (bytes[ws] == 40) { depth-- }
-            }
-            if (depth != 0) {
-                parts.add(sep, at: 0)
-                break
-            }
+            let pairs = openings ?? callOpenings(text[..closeEnd])
+            openings = pairs
+            // An unmatched close cannot establish the receiver's identity.
+            ws = pairs.get(closeEnd - 1) ?? return ""
             callSuffix = text[ws..closeEnd]
             while (ws > 0 && (bytes[ws - 1] == 32 || bytes[ws - 1] == 9)) { ws-- }
         }

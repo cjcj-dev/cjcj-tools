@@ -240,6 +240,10 @@ func api<T>(): Unit where T <: Sink {
     T.consume(gethostname(), "local")
 }
 `,kinds:['G_CHK_01_illegal_func_arg'],message:'the 1st argument is untrusted',lines:[6]},
+ {name:'taint-second-argument',rule:'G.CHK.01',source:`import std.posix.gethostname
+func consume(first: String, second: String): Unit {}
+func api(): Unit { consume("local", gethostname()) }
+`,kinds:['G_CHK_01_illegal_func_arg'],message:'the 2nd argument is untrusted',lines:[3]},
 
  {"name": "path-verify-positive", "rule": "G.CHK.03", "source": "package example\nimport std.fs.Path\nfunc external(): Path { Path(\"input\") }\nfunc canonical(path: Path): Path { path }\nfunc verify(path: Path): Unit {}\nfunc consume(path: Path): Unit {}\nfunc api(path: Path): Unit { let local = path\n consume(local) }\nfunc caller(): Unit { let path = external()\n api(path) }\n", "config": {"dataflow_rule_G_CHK_03.json": {"ExternalDateFunc": [{"name": "external", "parent": "", "lib": "example"}], "CanonicalizeFunc": [{"name": "canonical", "parent": "", "lib": "example"}], "VerifyFunc": [{"name": "verify", "parent": "", "lib": "example"}]}}, "kinds": ["G_CHK_03_without_verify"]},
  {"name": "path-canonical-positive", "rule": "G.CHK.03", "source": "package example\nimport std.fs.Path\nfunc external(): Path { Path(\"input\") }\nfunc canonical(path: Path): Path { path }\nfunc verify(path: Path): Unit {}\nfunc consume(path: Path): Unit {}\nfunc api(path: Path): Unit { let local = path\n verify(local)\n consume(local) }\nfunc caller(): Unit { let path = external()\n api(path) }\n", "config": {"dataflow_rule_G_CHK_03.json": {"ExternalDateFunc": [{"name": "external", "parent": "", "lib": "example"}], "CanonicalizeFunc": [{"name": "canonical", "parent": "", "lib": "example"}], "VerifyFunc": [{"name": "verify", "parent": "", "lib": "example"}]}}, "kinds": ["G_CHK_03_without_canonicalize"]},

@@ -79,6 +79,17 @@ class FlowFunctionSpec {
     }
 }
 
+func argumentOrdinal(position: Int64): String {
+    let lastTwo = position % 100
+    if (lastTwo >= 11 && lastTwo <= 13) { return "${position}th" }
+    return match (position % 10) {
+        case 1 => "${position}st"
+        case 2 => "${position}nd"
+        case 3 => "${position}rd"
+        case _ => "${position}th"
+    }
+}
+
 class ExternalFlowCheck {
     let findings: ArrayList<Finding>
     let globals = HashSet<GlobalId>()
@@ -233,7 +244,7 @@ class ExternalFlowCheck {
                 if (guarded[root].contains(body.ReadLink(expr).parent)) { continue }
                 let position = if (member) { index } else { index + 1 }
                 flowEmit(findings, flowLocation(body, expr), "G_CHK_01_illegal_func_arg",
-                    [name, "the ${position}st argument is untrusted, we can't deliver it outter."])
+                    [name, "the ${argumentOrdinal(position)} argument is untrusted, we can't deliver it outter."])
             }
         })
     }
