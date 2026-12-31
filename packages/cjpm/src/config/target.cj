@@ -253,7 +253,11 @@ func resolveTargetInfo(path: String, targetConfigMap: HashMap<String, TargetConf
     }
 
     let targetConfig = targetConfigMap[targetName]
-    let targetInfo = targetConfig.commonTargetInfo
+    // Resolve into a fresh merge destination so retries never reapply a profile to its own input.
+    let targetInfo = TargetInfo()
+    if (!replaceTargetInfo(path, targetInfo, targetConfig.commonTargetInfo, targetName, true)) {
+        return (false, None)
+    }
     let profileTargetInfo = if (isDebug) {
         targetConfig.debugTargetInfo
     } else {

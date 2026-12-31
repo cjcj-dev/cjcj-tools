@@ -173,7 +173,7 @@ class TypeParser {
                 if (let Identifier(right) <- tok) {
                     name.append(".")
                     name.append(right)
-                    scanner.peek()
+                    tok = scanner.peek()
                 } else {
                     syntaxError("identifier", tok)
                 }

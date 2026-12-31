@@ -46,8 +46,6 @@ public class A2CJ {
     }
 
     public func transfer(): Unit {
-        let file = createDirAndFile()
-
         // First, collect all required union member counts
         gconfig.collectRequiredUnionMemberCounts()
 
@@ -58,8 +56,11 @@ public class A2CJ {
             parseNamespaces(i, outToken)
         }
 
+        // Finish translation before replacing a previous binding.
+        let content = outToken.toString().toArray()
+        let file = createDirAndFile()
         try {
-            file.write(outToken.toString().toArray())
+            file.write(content)
         } finally {
             file.close()
         }

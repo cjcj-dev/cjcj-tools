@@ -35,6 +35,30 @@ extend TsType {
     }
 }
 
+// In a union, void denotes absence just like null and undefined. Standalone void remains Unit.
+func unionValueTypes(elements: ArrayList<TsType>): ArrayList<TsType> {
+    let values = ArrayList<TsType>()
+    for (element in elements) {
+        match (element) {
+            case TsNull | TsUndefined | TsVoid => ()
+            case _ => values.add(element)
+        }
+    }
+    return values
+}
+
+private func checkTypeArity(name: String, count: Int64): Unit {
+    let expected = match (name) {
+        case "HashMap" | "Record" => 2
+        case "Callback" | "AsyncCallback" => 1
+        case _ => return
+    }
+    if (count != expected) {
+        let noun = if (expected == 1) { "type argument" } else { "type arguments" }
+        throw IllegalArgumentException("Cannot translate ${name}: expected ${expected} ${noun}, got ${count}")
+    }
+}
+
 // preprocess the original type to reveal its real structure
 private func normalize(ty: TsType): TsType {
     match (ty) {
@@ -44,21 +68,24 @@ private func normalize(ty: TsType): TsType {
         case TsTypeRef("BaseContext") => TsTypeRef("BaseContext")
         case TsTypeRef("common.Context") => TsTypeRef("Context")
 
-        // ts data structures
-        case TsTypeRef("Record", arr) => normalize(TsTypeRef("HashMap", arr))
-
         // js data structures
         case TsTypeRef("Uint8Array") | TsTypeRef("ArrayBuffer") => TsArray(TsTypeRef("UInt8"))
         case TsTypeRef("Float32Array") => TsArray(TsTypeRef("Float32"))
 
         // general case
-        case TsTypeRef(x, arr) => TsTypeRef(x, arr.map(normalize))
+        case TsTypeRef(x) =>
+            checkTypeArity(x, 0)
+            ty
+        case TsTypeRef(x, arr) =>
+            checkTypeArity(x, arr.size)
+            TsTypeRef(if (x == "Record") { "HashMap" } else { x }, arr.map(normalize))
         case TsUnion(arr) => TsUnion(arr.map(normalize))
         case TsIntersection(arr) => TsIntersection(arr.map(normalize))
         case TsTuple(arr) => TsTuple(arr.map(normalize))
         case TsFunction(r, params, t) => TsFunction(normalize(r),
             params.map {p => TsParameter(p.name, normalize(p.ty), p.optional)}, t)
         case TsArray(t) => TsArray(normalize(t))
+        case TsOptional(t) => TsOptional(normalize(t))
         case _ => ty
     }
 }
@@ -95,13 +122,7 @@ private func toCJType(ty: TsType): String {
         case TsOptional(elemTy) => "Option<${toCJType(elemTy)}>"
         case TsTuple(elems) => "(${elems.map(toCJType) |> collectString<String>(delimiter: ", ")})"
         case TsUnion(elems) =>
-            let nonNullTypes: ArrayList<TsType> = ArrayList<TsType>()
-            for (e in elems) {
-                match (e) {
-                    case TsNull | TsUndefined => ()
-                    case _ => nonNullTypes.add(e)
-                }
-            }
+            let nonNullTypes = unionValueTypes(elems)
             if (nonNullTypes.size == 1) {
                 return "Option<${toCJType(nonNullTypes[0])}>"
             }
@@ -128,7 +149,7 @@ private func toCJType(ty: TsType): String {
 }
 
 private func genTo(tsType: TsType, gconfig: GlobalConfig, targetObj: Tokens, ctxParam: Tokens, typeName: ?String,
-    isOptional: Bool, arr!: ?Array<TsType> = None): Tokens {
+    isOptional: Bool, arr!: Array<TsType> = []): Tokens {
     var isEnum = false
     var isHashMap = false
     var isAsyncCallback = false
@@ -145,8 +166,8 @@ private func genTo(tsType: TsType, gconfig: GlobalConfig, targetObj: Tokens, ctx
         quote()
     }
     if (isHashMap) {
-        let firstParam = toCJType(arr.getOrThrow()[0])
-        let secondParam = toCJType(arr.getOrThrow()[1])
+        let firstParam = toCJType(arr[0])
+        let secondParam = toCJType(arr[1])
         let res = Token(TokenKind.IDENTIFIER, "hashmap2Record<${firstParam}, ${secondParam}>")
         if (secondParam.startsWith("JSValue")) {
             quote($(res)($(ctxParam), $(targetObj)$(get), {context, i => i}))
@@ -155,10 +176,10 @@ private func genTo(tsType: TsType, gconfig: GlobalConfig, targetObj: Tokens, ctx
         }
     } else if (isCallback) {
         // Callback<T> = (arg: T) -> Unit
-        let tsFunction = TsFunction(TsVoid, [TsParameter("arg", arr.getOrThrow()[0], false)], [TsGeneric(arr.getOrThrow()[0].toString())])
+        let tsFunction = TsFunction(TsVoid, [TsParameter("arg", arr[0], false)], [TsGeneric(arr[0].toString())])
         return tsFunction.toJSValue(gconfig, quote($(targetObj)), quote($(ctxParam)), isOptional: isOptional)
     } else if (isAsyncCallback) {
-        let genericParameter = Token(TokenKind.IDENTIFIER, toCJType(arr.getOrThrow()[0]))
+        let genericParameter = Token(TokenKind.IDENTIFIER, toCJType(arr[0]))
         let getOrThrow = if (isOptional) {
             quote(.getOrThrow())
         } else {
@@ -247,13 +268,7 @@ private func toJSValue(tsType: TsType, gconfig: GlobalConfig, targetObj: Tokens,
         case TsTypeRef(typeName, array) => genTo(tsType, gconfig, targetObj, ctxParam, Some(typeName), optional,
             arr: array)
         case TsUnion(elems) =>
-            let nonNullTypes: ArrayList<TsType> = ArrayList<TsType>()
-            for (e in elems) {
-                match (e) {
-                    case TsNull | TsUndefined => ()
-                    case _ => nonNullTypes.add(e)
-                }
-            }
+            let nonNullTypes = unionValueTypes(elems)
             if (nonNullTypes.size == 1) {
                 return toJSValue(nonNullTypes[0], gconfig, targetObj, ctxParam, isOptional: true)
             }
@@ -458,13 +473,7 @@ private func fromJSValue(tsType: TsType, gconfig: GlobalConfig, targetObj: Token
             let tsFunction = TsFunction(TsVoid, [TsParameter("arg", array[0], false)], [TsGeneric(array[0].toString())])
             tsFunction.fromJSValue(gconfig, quote($(targetObj)), quote($(ctxParam)))
         case TsUnion(elems) =>
-            let nonNullTypes: ArrayList<TsType> = ArrayList<TsType>()
-            for (e in elems) {
-                match (e) {
-                    case TsNull | TsUndefined => ()
-                    case _ => nonNullTypes.add(e)
-                }
-            }
+            let nonNullTypes = unionValueTypes(elems)
             if (nonNullTypes.size == 1) {
                 return fromJSValue(nonNullTypes[0], gconfig, targetObj, ctxParam, isOptional: true)
             }

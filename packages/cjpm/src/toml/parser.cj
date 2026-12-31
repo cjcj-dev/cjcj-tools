@@ -327,14 +327,13 @@ public class Parser {
             val = "nan"
         }
 
-        try {
-            let num = Float64.parse(val)
-            return (num, this.typeOfPrimitive(it))
-        } catch (e: Exception) {
-            eprintln(e.message)
-            throw ParseException(tr("Invalid integer ${it.val}: out of Float64 range",
-                "无效的数值 ${it.val}：超出 Float64 范围"), it.pos, current())
+        let num = Float64.tryParse(val) ?? throw ParseException(
+            tr("Invalid float ${it.val}: malformed number", "无效的浮点数 ${it.val}：格式错误"), it.pos, current())
+        if (num.isInf() && !["inf", "+inf", "-inf"].contains(val)) {
+            throw ParseException(tr("Invalid float ${it.val}: out of Float64 range",
+                "无效的浮点数 ${it.val}：超出 Float64 范围"), it.pos, current())
         }
+        return (num, this.typeOfPrimitive(it))
     }
 
     func checkTimeFormats(regex: String, val: String): ?DateTime {
@@ -478,6 +477,16 @@ public class Parser {
         return (topHash, TOML_INLINE_TABLE)
     }
 
+    private func contextTable(value: TomlValue, key: Key, pos: Position): TomlObject {
+        if (let Some(table) <- (value as TomlObject)) { return table }
+        if (let Some(tables) <- (value as TomlArray)) {
+            if (tables.isTableArray && tables.size > 0) {
+                if (let Some(last) <- (tables[tables.size - 1] as TomlObject)) { return last }
+            }
+        }
+        throw ParseException(tr("Key '${key}' is not a table.", "键 '${key}' 不是表。"), pos)
+    }
+
     func addContext(key: Key, array: Bool, pos: Position): Unit {
         let myKey = key.clone()
 
@@ -500,34 +509,21 @@ public class Parser {
                 addImplicit(keyContext)
                 hashContext.put(k, TomlObject())
             }
-            match (hashContext.get(k)) {
-                case Some(v) => match (v) {
-                    case jo: TomlObject => hashContext = jo
-                    case ja: TomlArray =>
-                        let jv = ja[ja.size - 1]
-                        hashContext = jv.asObject()
-                    case _ => throw ParseException(tr("Key '${keyContext}' was already created as a hash.",
-                        "键 '${keyContext}' 已创建为表。"))
-                }
-                case _ => ()
-            }
+            hashContext = contextTable(hashContext[k], keyContext, pos)
         }
         this.context = keyContext
         if (array) {
             let k = myKey[myKey.size - 1]
             if (!hashContext.contains(k)) {
-                hashContext.put(k, TomlArray())
+                let tables = TomlArray()
+                tables.isTableArray = true
+                hashContext.put(k, tables)
             }
-            match (hashContext.get(k)) {
-                case Some(v) => match (v) {
-                    case hash: TomlArray => hash.append(TomlObject())
-                    case _ => throw ParseException(
-                        tr("Key '${keyContext}' was already created and cannot be used as an array.",
-                            "键 '${keyContext}' 已创建，不能用作数组。"))
-                }
-                case _ => throw ParseException(
-                    tr("Key '${keyContext}' was already created and cannot be used as an array.",
-                        "键 '${keyContext}' 已创建，不能用作数组。"))
+            if (let Some(tables) <- (hashContext[k] as TomlArray) && tables.isTableArray) {
+                tables.append(TomlObject())
+            } else {
+                throw ParseException(tr("Key '${myKey}' cannot be used as an array of tables.",
+                    "键 '${myKey}' 不能用作表数组。"), pos)
             }
         } else {
             setValue(myKey[myKey.size - 1], TomlObject(), pos)
@@ -545,34 +541,23 @@ public class Parser {
             value.comment.append(comments)
             comments.clear()
         }
-        var tmpHash: TomlValue
         var hash = this.mapping
         var keyContext = Key()
 
         for (k in this.context) {
             keyContext.append(k)
-            match (hash.get(k)) {
-                case None => throw ParseException(tr("Context for key '${keyContext}' has not been established.",
-                    "键 '${keyContext}' 的上下文尚未建立。"), pos)
-                case Some(v) => tmpHash = v
-            }
-            match (tmpHash) {
-                // TomlArray is ArrayList<TomlObject>
-                case ja: TomlArray =>
-                    let jv = ja[ja.size - 1]
-                    let jo = jv.asObject()
-                    hash = jo
-
-                // TomlObject is HashMap<String, TomlValue>
-                case ha: TomlObject => hash = ha
-                case _ => throw ParseException(tr("Key '${keyContext}' has already been defined.",
-                    "键 '${keyContext}' 重复定义。"), pos)
-            }
+            let entry = hash.get(k) ?? throw ParseException(tr("Context for key '${keyContext}' has not been established.",
+                "键 '${keyContext}' 的上下文尚未建立。"), pos)
+            hash = contextTable(entry, keyContext, pos)
         }
         keyContext.append(key)
         if (hash.contains(key)) {
             if (isImplicit(keyContext)) {
                 removeImplicit(keyContext)
+                // Inline tables use a temporary table context while parsing their array literal.
+                if ((value as TomlArray).isSome() && (hash[key] as TomlArray).isSome()) {
+                    hash.put(key, value)
+                }
                 return
             }
             throw ParseException(tr("Key '${keyContext}' has already been defined.", "键 '${keyContext}' 重复定义。"), pos)

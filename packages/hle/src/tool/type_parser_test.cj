@@ -69,3 +69,9 @@ func staticMethodUsesSyntaxKindName(): Unit {
     method.modifiers.add("StaticKeyword")
     @Expect(method.isStatic(), true)
 }
+
+@Test
+func qualifiedTypeConsumesAllSegmentsBeforeArguments(): Unit {
+    let parsed = TypeParser("(ref A . B . C (number))").parse()
+    @Expect(parsed.toString(), TsTypeRef("A.B.C", [TsNumber]).toString())
+}

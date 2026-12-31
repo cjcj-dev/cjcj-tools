@@ -378,13 +378,7 @@ public func splitUnionParams(params: ArrayList<TsParameter>): Array<ArrayList<Ts
         let p = params[i]
         if (let TsUnion(types) <- p.ty) {
             // Do not split union type which pattern is "T|null" or "T|undefined" or "T|void"
-            let nonNullTypes: ArrayList<TsType> = ArrayList<TsType>()
-            for (e in types) {
-                match (e) {
-                    case TsNull | TsUndefined | TsVoid => ()
-                    case _ => nonNullTypes.add(e)
-                }
-            }
+            let nonNullTypes = unionValueTypes(types)
             if (nonNullTypes.size == 1) {
                 continue
             }

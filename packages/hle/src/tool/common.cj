@@ -826,14 +826,7 @@ public class TypeType <: Serializable<TypeType> {
         }
         match (tsType) {
             case TsUnion(arr) =>
-                // filt option type
-                let nonNullTypes: ArrayList<TsType> = ArrayList<TsType>()
-                for (e in arr) {
-                    match (e) {
-                        case TsNull | TsUndefined | TsVoid => ()
-                        case _ => nonNullTypes.add(e)
-                    }
-                }
+                let nonNullTypes = unionValueTypes(arr)
                 if (nonNullTypes.size != 1) {
                     // handle union type, convert it to enum
                     let ut = UnionType(name, tsType, ArrayList<String>(), gconfig)

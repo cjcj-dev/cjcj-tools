@@ -134,3 +134,46 @@ func versionRequirementsValidateEveryEndpointBeforeDecoding(): Unit {
     @Expect(!union.isMatchWith("1.0.0"))
     @Expect(union.isMatchWith("2.0.0"))
 }
+
+@Test
+func requirementWhitespaceMatchesManifestGrammar(): Unit {
+    let spec = "\t[1.0.0,2.0.0]"
+    @Assert(isValidRequirement(spec))
+    @Expect(RequireVersion("pkg", spec).isMatchWith("1.5.0"))
+    let union = RequireVersion("pkg", "\t1.0.0\t,\t[\t2.0.0\t,\t3.0.0\t)\t")
+    @Expect(union.isMatchWith("1.0.0"))
+    @Expect(union.isMatchWith("2.0.0"))
+    @Expect(!union.isMatchWith("3.0.0"))
+}
+
+@Test
+func failedWorkspaceMergeCanBeRetriedWithoutPartialChanges(): Unit {
+    let workspace = CommonInfo()
+    let target = TargetConfig()
+    workspace.targetConfigMap["native"] = target
+    target.releaseTargetInfo.compileOption = "-O2"
+    let added = DepInfo()
+    added.version = "1.0.0"
+    target.releaseTargetInfo.dependencies["added"] = added
+    let local = DepInfo()
+    local.path = "./local"
+    let remote = DepInfo()
+    remote.git = "https://example.com/repo.git"
+    workspace.scriptDependencies["conflict"] = local
+    target.commonTargetInfo.scriptDependencies["conflict"] = remote
+
+    for (_ in 0..2) {
+        @Expect(!workspace.replaceTargetInfo(".", "native"))
+        @Expect(!workspace.isReplaced)
+        @Expect(workspace.dependencies.isEmpty())
+        @Expect(workspace.compileOption, "")
+        @Expect(target.commonTargetInfo.compileOption, "")
+    }
+    target.commonTargetInfo.scriptDependencies.remove("conflict")
+    @Assert(workspace.replaceTargetInfo(".", "native"))
+    @Expect(workspace.isReplaced)
+    @Expect(workspace.dependencies.contains("added"))
+    @Expect(workspace.compileOption, "-O2")
+    @Expect(workspace.replaceTargetInfo(".", "native"))
+    @Expect(workspace.compileOption, "-O2")
+}

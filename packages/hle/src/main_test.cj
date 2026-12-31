@@ -1,5 +1,7 @@
 package hle
 
+import hle.entry.A2CJ
+import hle.tool.*
 import std.env.getTempDirectory
 import std.fs.*
 import std.unittest.*
@@ -23,6 +25,31 @@ func declarationFileUsesExactPackageProperties(): Unit {
             File.writeTo(dir.join("oh-package.json5"), manifest.toArray())
             @Expect(getTypeDeclFile(file), expected)
         }
+    } finally {
+        remove(dir, recursive: true)
+    }
+}
+
+@Test
+func invalidMapTranslationPreservesExistingBinding(): Unit {
+    let dir = Directory.createTemp(getTempDirectory())
+    try {
+        let path = dir.join("api.cj")
+        File.writeTo(path, "previous binding".toArray())
+        let config = GlobalConfig("demo", true)
+        config.module = "api.d.ts"
+        config.outPath = dir.toString()
+        let ns = NameSpace()
+        ns.types.add(TypeType("Broken", "", "", TsTypeRef("HashMap", [TsString])))
+        config.moduleMeta.namespaces.add(ns)
+        var diagnosed = false
+        try {
+            A2CJ(config).transfer()
+        } catch (e: IllegalArgumentException) {
+            diagnosed = e.message.contains("HashMap")
+        }
+        @Expect(diagnosed)
+        @Expect(String.fromUtf8(File.readFrom(path)), "previous binding")
     } finally {
         remove(dir, recursive: true)
     }

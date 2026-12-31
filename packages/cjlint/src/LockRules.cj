@@ -28,64 +28,76 @@ func referenceLockVariable(variable: VarDecl): Bool {
 class TryLockRecord {
     let member: MemberAccess
     let variable: VarDecl
-    var released = false
     init(member: MemberAccess, variable: VarDecl) { this.member = member; this.variable = variable }
 }
 
-func checkTryLocks(engine: RuleEngine, root: Node): Unit {
-    let variables = HashSet<Decl>()
-    let checked = HashSet<String>()
-    Walker(root, visitPre: { node: Node =>
-        if (let Some(variable) <- (node as VarDecl)) {
-            if (referenceLockVariable(variable)) { variables.add(variable) }
+private class TryLockCheck {
+    let acquired = HashMap<String, TryLockRecord>()
+    var depths = HashMap<String, Int64>()
+
+    private func update(member: MemberAccess, acquiring: Bool): Unit {
+        let base = member.baseExpr ?? return
+        let variable = lockVariable(base) ?? return
+        let identity = lockOrderIdentity(base) ?? return
+        let depth = depths.get(identity) ?? 0
+        if (acquiring && member.field == "lock" && referenceLockVariable(variable)) {
+            if (!acquired.contains(identity)) { acquired[identity] = TryLockRecord(member, variable) }
+            depths[identity] = depth + 1
+        } else if (!acquiring && member.field == "unlock" && depth > 0) {
+            depths[identity] = depth - 1
         }
+    }
+
+    // Branches share the same entry state. A release must cover every path.
+    private func alternatives(branches: ArrayList<Option<Expr>>, acquiring: Bool): Unit {
+        if (branches.isEmpty()) { return }
+        let entry = depths
+        let merged = HashMap<String, Int64>()
+        for (branch in branches) {
+            depths = entry.clone()
+            if (let Some(body) <- branch) { scan(body, acquiring) }
+            for ((identity, depth) in depths) {
+                if (depth > (merged.get(identity) ?? 0)) { merged[identity] = depth }
+            }
+        }
+        depths = merged
+    }
+
+    func scan(root: Node, acquiring: Bool): Unit {
+        Walker(root, visitPre: { node: Node =>
+            if (let Some(member) <- (node as MemberAccess)) {
+                update(member, acquiring)
+            } else if (let Some(branch) <- (node as IfExpr)) {
+                if (let Some(cond) <- branch.condExpr) { scan(cond, acquiring) }
+                let thenBody: Option<Expr> = if (let Some(body) <- branch.thenBody) { Some(body) } else { None }
+                alternatives(ArrayList<Option<Expr>>([thenBody, branch.elseBody]), acquiring)
+                return VisitAction.SKIP_CHILDREN
+            } else if (let Some(choice) <- (node as MatchExpr)) {
+                if (let Some(selector) <- choice.selector) { scan(selector, acquiring) }
+                let arms = ArrayList<Option<Expr>>()
+                for (arm in choice.matchCases) { if (let Some(body) <- arm.exprOrDecls) { arms.add(body) } }
+                for (arm in choice.matchCaseOthers) { if (let Some(body) <- arm.exprOrDecls) { arms.add(body) } }
+                alternatives(arms, acquiring)
+                return VisitAction.SKIP_CHILDREN
+            } else if (!acquiring && ((node as WhileExpr).isSome() || (node as ForInExpr).isSome())) {
+                // A loop in finally may execute zero times.
+                return VisitAction.SKIP_CHILDREN
+            }
+            return VisitAction.WALK_CHILDREN
+        }).Walk()
+    }
+}
+
+func checkTryLocks(engine: RuleEngine, root: Node): Unit {
+    let checked = HashSet<Node>()
+    Walker(root, visitPre: { node: Node =>
         if (let Some(attempt) <- (node as TryExpr)) {
-            let key = "${attempt.begin.fileID}:${attempt.begin.line}"
-            if (checked.contains(key)) { return VisitAction.SKIP_CHILDREN }
-            checked.add(key)
-            let acquired = HashMap<String, TryLockRecord>()
-            if (let Some(block) <- attempt.tryBlock) {
-                Walker(block, visitPre: { nested: Node =>
-                    if (let Some(variable) <- (nested as VarDecl)) {
-                        if (referenceLockVariable(variable)) { variables.add(variable) }
-                    }
-                    if (let Some(member) <- (nested as MemberAccess)) {
-                        if (member.field == "lock") {
-                            if (let Some(variable) <- lockVariable(member.baseExpr)) {
-                                if (let Some(base) <- member.baseExpr) {
-                                    if (let Some(identity) <- lockOrderIdentity(base)) {
-                                        if (variables.contains(variable) && !acquired.contains(identity)) {
-                                            acquired[identity] = TryLockRecord(member, variable)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    return VisitAction.WALK_CHILDREN
-                }).Walk()
-            }
-            if (let Some(block) <- attempt.finallyBlock) {
-                Walker(block, visitPre: { nested: Node =>
-                    if (let Some(variable) <- (nested as VarDecl)) {
-                        if (referenceLockVariable(variable)) { variables.add(variable) }
-                    }
-                    if (let Some(member) <- (nested as MemberAccess)) {
-                        if (member.field == "unlock") {
-                            if (let Some(variable) <- lockVariable(member.baseExpr)) {
-                                if (let Some(base) <- member.baseExpr) {
-                                    if (let Some(identity) <- lockOrderIdentity(base)) {
-                                        if (let Some(record) <- acquired.get(identity)) { record.released = true }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    return VisitAction.WALK_CHILDREN
-                }).Walk()
-            }
-            for ((_, record) in acquired) {
-                if (record.released) { continue }
+            if (!checked.add(attempt)) { return VisitAction.SKIP_CHILDREN }
+            let check = TryLockCheck()
+            if (let Some(body) <- attempt.tryBlock) { check.scan(body, true) }
+            if (let Some(body) <- attempt.finallyBlock) { check.scan(body, false) }
+            for ((identity, record) in check.acquired) {
+                if ((check.depths.get(identity) ?? 0) == 0) { continue }
                 var prefix = ""
                 if (let Some(base) <- record.member.baseExpr) {
                     if (let Some(member) <- (base as MemberAccess)) {
@@ -104,8 +116,10 @@ func checkTryLocks(engine: RuleEngine, root: Node): Unit {
 }
 
 class ThreadSafetyCheck {
-    let checked = HashSet<Node>()
-    let safe = HashSet<Node>()
+    private let active = HashSet<Node>()
+    private let completed = HashMap<Node, Bool>()
+    private let pending = HashSet<Node>()
+
     func assignmentSafe(assignment: AssignExpr): Bool {
         if (let Some(left) <- assignment.leftValue) {
             if (let Some(reference) <- (left as RefExpr)) {
@@ -152,6 +166,24 @@ class ThreadSafetyCheck {
         return true
     }
     func blockSafe(block: Block): Bool {
+        if (let Some(result) <- completed.get(block)) { return result }
+        if (pending.contains(block) || !active.add(block)) { return true }
+        try {
+            let result = scanBlock(block)
+            // A nested success can depend on an active caller that later fails.
+            // Unprotected failures propagate immediately to every caller.
+            if (result) { pending.add(block) } else { completed[block] = false }
+            if (active.size == 1 && result) {
+                for (visited in pending) { completed[visited] = true }
+            }
+            return result
+        } finally {
+            active.remove(block)
+            if (active.isEmpty()) { pending.clear() }
+        }
+    }
+
+    private func scanBlock(block: Block): Bool {
         var locked = false
         for (node in block.body) {
             if (let Some(assignment) <- (node as AssignExpr)) {
@@ -163,12 +195,9 @@ class ThreadSafetyCheck {
                     }
                 }
             } else if (let Some(call) <- (node as CallExpr)) {
-                if (safe.contains(call) || checked.contains(call)) { continue }
-                checked.add(call)
                 let state = mutexState(call)
                 if (state == 1) { locked = true } else if (state == -1) { locked = false }
-                if (!callSafe(call) && !locked) { return false }
-                safe.add(call)
+                if (!locked && !callSafe(call)) { return false }
             }
         }
         return true

@@ -212,6 +212,8 @@ public class TomlLocalTime <: TomlValue {
 }
 
 public class TomlArray <: TomlValue {
+    // Only arrays created for table contexts can accept more tables.
+    var isTableArray = false
     private var value_: ArrayList<TomlValue>
 
     public init() {

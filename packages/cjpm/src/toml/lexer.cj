@@ -191,9 +191,11 @@ class Lexer {
 
     func errorPrevLine(e: LexException): LEXSTATE {
         var pos = getPos()
-        pos.line--
-        pos.len = 1
-        pos.start = this.pos - contentOffset - 1
+        if (this.pos > contentOffset) {
+            if (input[this.pos - 1] == b'\n') { pos.line-- }
+            pos.len = 1
+            pos.start = this.pos - contentOffset - 1
+        }
         let item = Item(ITEMTYPE.ERROR, pos, "", e)
         items.add(item)
         return LEXNIL
@@ -209,18 +211,7 @@ class Lexer {
     }
 
     func errorf(errStr: String): LEXSTATE {
-        let item: Item
-        if (atEOF) {
-            var pos = getPos()
-            pos.line--
-            pos.len = 1
-            pos.start = this.pos - contentOffset - 1
-            item = Item(ITEMTYPE.ERROR, pos, "", LexException(errStr))
-        } else {
-            item = Item(ITEMTYPE.ERROR, getPos(), "", LexException(errStr))
-        }
-        items.add(item)
-        return LEXNIL
+        return error(LexException(errStr))
     }
 
     func errorControlChar(c: Rune): LEXSTATE {

@@ -290,7 +290,7 @@ public class GlobalConfig {
         return None
     }
 
-    // Process TsUnion elements: recursively scan for nested unions, filter null/undefined,
+    // Process TsUnion elements: recursively scan for nested unions, filter absent values,
     // collect generic parameter names, and register auto-generated union types.
     private func processTsUnionElementsForScan(elements: ArrayList<TsType>, ty: TsType, genericParameters: HashSet<String>, isTopLevelTSUnion: Bool): Option<TsType> {
         for (i in 0..elements.size) {
@@ -298,13 +298,7 @@ public class GlobalConfig {
                 elements[i] = v
             }
         }
-        let nonNullTypes = ArrayList<TsType>()
-        for (e in elements) {
-            match (e) {
-                case TsNull | TsUndefined => ()
-                case _ => nonNullTypes.add(e)
-            }
-        }
+        let nonNullTypes = unionValueTypes(elements)
         // Only count primitive unions with 2+ members
         if (nonNullTypes.size > 1) {
             let result = ArrayList<String>()

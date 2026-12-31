@@ -56,27 +56,31 @@ public class CommonInfo {
         if (this.isReplaced) {
             return true
         }
-        this.isReplaced = true
 
-        // Adapt the aggregated workspace configuration to TargetInfo for the shared merge path.
-        // Dependency maps are shared objects; merged string options are copied back after success.
+        // A conflict in a later dependency group must leave the workspace retryable.
         let currentInfo = TargetInfo()
         currentInfo.compileOption = this.compileOption
         currentInfo.overrideCompileOption = this.overrideCompileOption
         currentInfo.linkOption = this.linkOption
-        currentInfo.dependencies = this.dependencies
-        currentInfo.testDependencies = this.testDependencies
-        currentInfo.scriptDependencies = this.scriptDependencies
-        currentInfo.replaceDeps = this.replaceDeps
+        currentInfo.dependencies = this.dependencies.clone()
+        currentInfo.testDependencies = this.testDependencies.clone()
+        currentInfo.scriptDependencies = this.scriptDependencies.clone()
+        currentInfo.replaceDeps = this.replaceDeps.clone()
 
         // Preserve workspace behavior: carry target test dependencies even for a non-test build.
         if (!mergeTargetConfig(path, currentInfo, this.targetConfigMap, targetName, isDebug, isTest, true)) {
             return false
         }
 
+        // Preserve references to the workspace maps held by other consumers.
+        this.dependencies.add(all: currentInfo.dependencies)
+        this.testDependencies.add(all: currentInfo.testDependencies)
+        this.scriptDependencies.add(all: currentInfo.scriptDependencies)
+        this.replaceDeps.add(all: currentInfo.replaceDeps)
         this.compileOption = currentInfo.compileOption
         this.overrideCompileOption = currentInfo.overrideCompileOption
         this.linkOption = currentInfo.linkOption
+        this.isReplaced = true
         return true
     }
 }

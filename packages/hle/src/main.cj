@@ -204,7 +204,7 @@ main(arguments: Array<String>): Int64 {
                 moduleNameTemp = dir[dir.size - 2]
             }
         }
-        parseOneFiles(moduleNameTemp)
+        if (!parseOneFiles(moduleNameTemp)) { return 1 }
     }
 
     // Parse multiple files under a directory
@@ -337,30 +337,34 @@ func parseMultipleFiles(moduleNameTemp: String): Bool {
         gconfig.collectParentPropertiesAndMethods()
     }
 
-    // generate cj files
-    futureList.clear()
+    let generated = ArrayList<Future<Bool>>()
     for (gconfig in gconfigArray) {
-        let future = spawn {
-            let a2cj = A2CJ(gconfig)
-            a2cj.transfer()
-        }
-        futureList.add(future)
+        generated.add(spawn { generateBindings(gconfig) })
     }
-    for (f in futureList) {
-        f.get()
+    var success = true
+    for (result in generated) {
+        if (!result.get()) { success = false }
     }
-
-    return true
+    return success
 }
 
-func parseOneFiles(moduleNameTemp: String): Unit {
+func generateBindings(gconfig: GlobalConfig): Bool {
+    try {
+        A2CJ(gconfig).transfer()
+        return true
+    } catch (e: IllegalArgumentException) {
+        eprintln(tr("Error: ${gconfig.module}: ${e.message}", "错误：${gconfig.module}：${e.message}"))
+        return false
+    }
+}
+
+func parseOneFiles(moduleNameTemp: String): Bool {
     let gconfig: GlobalConfig = GlobalConfig(cla.cjModuleName, cla.is3rd)
     parseFile(cla.arkpath, cla.outDir, cla.jsASTPath, gconfig, moduleNameTemp: moduleNameTemp,
         tsPath: cla.tsPath)
     gconfig.gconfigArray = ArrayList<GlobalConfig>([gconfig])
     gconfig.collectParentPropertiesAndMethods()
-    let a2cj = A2CJ(gconfig)
-    a2cj.transfer()
+    return generateBindings(gconfig)
 }
 
 func parseFilesSpawn(f: FileInfo, dir: Path, name: String, gconfigList: ConcurrentLinkedQueue<GlobalConfig>): Unit {
