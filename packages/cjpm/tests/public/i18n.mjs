@@ -25,12 +25,12 @@ const check=(ok,what,r)=>{if(!ok) throw Error(`${what}; rc=${r.rc} signal=${r.si
 const han=/\p{Script=Han}/u
 const zhHelp=r=>check(r.rc===0&&/用法：/.test(r.out)&&!/Usage:/.test(r.out),'expected Chinese help',r)
 const enHelp=r=>check(r.rc===0&&/Usage:/.test(r.out)&&!han.test(r.out),'expected English help',r)
-const subcommands=['init','check','update','tree','build','run','test','bench','clean','bundle','publish','install','uninstall']
+const subcommands=['init','check','update','tree','map','show','build','run','test','bench','clean','bundle','publish','install','uninstall']
 
 test('LANG=zh_CN.UTF-8 selects Chinese help',()=>zhHelp(run(['--help'],{LANG:'zh_CN.UTF-8'})))
 test('--lang=en overrides LANG=zh_CN.UTF-8',()=>enHelp(run(['--lang=en','--help'],{LANG:'zh_CN.UTF-8'})))
 test('CJCJ_LANG=zh selects Chinese subcommand help',()=>zhHelp(run(['build','--help'],{CJCJ_LANG:'zh'})))
-test('all 14 help texts exist in both languages',()=>{
+test('all subcommand help texts exist in both languages',()=>{
     for(const args of [[],...subcommands.map(x=>[x])]){
         zhHelp(run([...args,'--help'],{CJCJ_LANG:'zh'}))
         enHelp(run([...args,'--help'],{CJCJ_LANG:'en'}))

@@ -24,6 +24,7 @@ public class CommandFactory {
             case "run" => RunCommand(args)
             case "tree" => TreeCommand(args)
             case "map" => MapCommand(args)
+            case "show" => ShowCommand(args)
             case "install" => InstallCommand(args)
             case "uninstall" => UninstallCommand(args)
             case "bundle" => BundleCommand(args)

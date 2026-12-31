@@ -22,6 +22,7 @@ Available subcommands:
   update           Update cjpm.lock
   tree             Display the package dependencies in the source code
   map              Generate an agent-first codebase map (graph, cycles, symbols, hotspots)
+  show             Show symbol definitions, signatures and callers
   build            Compile the current module
   run              Compile and run an executable product
   test             Unittest a local package or module
@@ -51,6 +52,7 @@ public let CJPM_USAGE_ZH: String = """
   update           更新 cjpm.lock
   tree             显示源码中的包依赖关系
   map              生成面向智能体的代码库拓扑图（依赖图、循环检测、符号索引与热点）
+  show             显示符号定义、签名和调用位置
   build            编译当前模块
   run              编译并运行可执行产物
   test             对本地包或模块执行单元测试

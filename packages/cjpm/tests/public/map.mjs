@@ -143,6 +143,9 @@ func testLeaf(): Unit {}
   const data = JSON.parse(jsonRun.stdout);
   assert.equal(data.summary.packages, 3);
   assert.equal(data.summary.files, 3);
+  assert.equal(data.files.length, 3);
+  assert.deepEqual(data.files[0].imports, ['mod_b.b.stepB', 'mod_c.c.leafC']);
+  assert.equal(data.files[0].symbols, 1);
   assert.equal(data.summary.cycles, 1);
   assert.deepEqual(data.cycles, [['mod_a.a', 'mod_b.b']]);
   assert.equal(data.hotspots.complexSymbols[0].name, 'entryA');
@@ -153,6 +156,24 @@ func testLeaf(): Unit {}
   assert.match(textRun.stdout, /hotspots\.largest_symbols:/);
   assert.match(textRun.stdout, /hotspots\.coupled_packages:/);
   assert.doesNotMatch(textRun.stdout, /cjpm map success/);
+});
+
+test('show supports qualified names, signatures, callers and test exclusion', () => {
+  const ws = path.join(work, 'cyclic_ws');
+  const sig = run(['show', 'mod_b.b.stepB', '--sig'], ws);
+  assert.equal(sig.status, 0, sig.stderr);
+  assert.equal(sig.stdout.trim(), 'public func stepB(n: Int64): Int64');
+  const result = run(['show', '--json', 'stepB', '--callers'], ws);
+  assert.equal(result.status, 0, result.stderr);
+  const {definitions, callers} = JSON.parse(result.stdout);
+  assert.equal(definitions[0].signature, sig.stdout.trim());
+  assert.equal(definitions[0].line, 4);
+  assert.deepEqual(callers.map(c => [c.qualified, c.line]), [['mod_a.a.entryA', 7]]);
+  assert.match(run(['show', 'stepB', '--callers'], ws).stdout, /a.cj:7 mod_a.a.entryA/);
+  assert.equal(run(['show', 'testLeaf'], ws).status, 0);
+  for (const args of [[], ['testLeaf', '--no-tests'], ['missing'], ['a', 'b'], ['--bogus']]) {
+    assert.equal(run(['show', ...args], ws).status, 1);
+  }
 });
 
 test('map rejects invalid options cleanly', () => {

@@ -76,6 +76,7 @@ public class MapPackageSummary {
 
 public class MapReport {
     public let workspace: String
+    public let files = ArrayList<ScannedFile>()
     public let packages: ArrayList<MapPackageSummary> = ArrayList<MapPackageSummary>()
     public let edges: ArrayList<MapEdge> = ArrayList<MapEdge>()
     public let cycles: ArrayList<ArrayList<String>> = ArrayList<ArrayList<String>>()
@@ -107,17 +108,19 @@ public class ScannedFile {
     }
 }
 
-private enum ScanTokKind {
+enum ScanTokKind {
     | Ident
     | Symbol
     | Newline
 }
 
-private struct ScanToken {
+struct ScanToken {
     let kind: ScanTokKind
     let text: String
     let line: Int64
-    init(kind: ScanTokKind, text: String, line: Int64) {
+    let offset: Int64
+    init(kind: ScanTokKind, text: String, line: Int64, offset: Int64) {
+        this.offset = offset
         this.kind = kind
         this.text = text
         this.line = line
@@ -158,7 +161,7 @@ private func tokenizeCangjieSource(content: String): ArrayList<ScanToken> {
             continue
         }
         if (c == b'\n') {
-            tokens.add(ScanToken(Newline, "\n", line))
+            tokens.add(ScanToken(Newline, "\n", line, i))
             line++
             i++
             continue
@@ -266,7 +269,7 @@ private func tokenizeCangjieSource(content: String): ArrayList<ScanToken> {
             while (i < n && bytes[i] != b'`' && bytes[i] != b'\n') { i++ }
             let text = String.fromUtf8(bytes[start..i])
             if (i < n && bytes[i] == b'`') { i++ }
-            tokens.add(ScanToken(Ident, text, line))
+            tokens.add(ScanToken(Ident, text, line, start - 1))
             continue
         }
         // Identifier or keyword
@@ -275,29 +278,29 @@ private func tokenizeCangjieSource(content: String): ArrayList<ScanToken> {
             i++
             while (i < n && isIdentContinue(bytes[i])) { i++ }
             let text = String.fromUtf8(bytes[start..i])
-            tokens.add(ScanToken(Ident, text, line))
+            tokens.add(ScanToken(Ident, text, line, start))
             continue
         }
         // Two-character operators relevant to imports / CC / declarations
         if (i + 1 < n) {
             let d = bytes[i + 1]
             if (c == b'&' && d == b'&') {
-                tokens.add(ScanToken(Symbol, "&&", line))
+                tokens.add(ScanToken(Symbol, "&&", line, i))
                 i += 2
                 continue
             }
             if (c == b'|' && d == b'|') {
-                tokens.add(ScanToken(Symbol, "||", line))
+                tokens.add(ScanToken(Symbol, "||", line, i))
                 i += 2
                 continue
             }
             if (c == b':' && d == b':') {
-                tokens.add(ScanToken(Symbol, "::", line))
+                tokens.add(ScanToken(Symbol, "::", line, i))
                 i += 2
                 continue
             }
             if (c == b'<' && d == b':') {
-                tokens.add(ScanToken(Symbol, "<:", line))
+                tokens.add(ScanToken(Symbol, "<:", line, i))
                 i += 2
                 continue
             }
@@ -305,7 +308,7 @@ private func tokenizeCangjieSource(content: String): ArrayList<ScanToken> {
         // Single-character punctuation
         match (c) {
             case b'{' | b'}' | b'(' | b')' | b'[' | b']' | b'.' | b',' | b';' | b':' | b'*' | b'=' | b'@' | b'<' | b'>' =>
-                tokens.add(ScanToken(Symbol, String.fromUtf8([c]), line))
+                tokens.add(ScanToken(Symbol, String.fromUtf8([c]), line, i))
             case _ => ()
         }
         i++
@@ -353,7 +356,7 @@ private func isCcDecisionToken(tok: ScanToken): Bool {
     return t == "if" || t == "while" || t == "for" || t == "case" || t == "catch" || t == "&&" || t == "||"
 }
 
-private func skipBalanced(tokens: ArrayList<ScanToken>, start: Int64, openSym: String, closeSym: String): Int64 {
+func skipBalanced(tokens: ArrayList<ScanToken>, start: Int64, openSym: String, closeSym: String): Int64 {
     let n = tokens.size
     if (start >= n || !tokIs(tokens[start], openSym)) { return start }
     var depth: Int64 = 1
@@ -441,14 +444,23 @@ private func parseImportStatement(tokens: ArrayList<ScanToken>, start: Int64, im
 }
 
 public func scanCangjieSource(relFile: String, defaultPkg: String, content: String): ScannedFile {
-    let totalLines = countLines(content)
+    return scanFile(relFile, defaultPkg, content, None)
+}
+
+func scanFile(relFile: String, defaultPkg: String, content: String, query: ?SymbolQuery): ScannedFile {
     let tokens = tokenizeCangjieSource(content)
-    let n = tokens.size
+    return scanDeclarations(relFile, defaultPkg, content, tokens, 0, tokens.size, "", query)
+}
+
+private func scanDeclarations(relFile: String, defaultPkg: String, content: String, tokens: ArrayList<ScanToken>,
+    start: Int64, n: Int64, owner: String, query: ?SymbolQuery): ScannedFile {
+    let totalLines = if (owner.isEmpty()) { countLines(content) } else { 0 }
     var pkg = defaultPkg
     let imports = ArrayList<String>()
     let symbols = ArrayList<MapSymbol>()
 
-    var i: Int64 = 0
+    var i = start
+    var declStart = start
     var visibility = "internal"
     var hasConst = false
     var declStartLine: Int64 = 0
@@ -462,7 +474,8 @@ public func scanCangjieSource(relFile: String, defaultPkg: String, content: Stri
         // Skip leading annotations / macros like @Test, @Derive[Eq], @When[os == "Linux"]
         if (tokIs(tok, "@")) {
             i++
-            while (i < n && (tokIsIdent(tokens[i]) || tokIs(tokens[i], "."))) { i++ }
+            if (i < n && tokIsIdent(tokens[i])) { i++ }
+            while (i + 1 < n && tokIs(tokens[i], ".") && tokIsIdent(tokens[i + 1])) { i += 2 }
             if (i < n && tokIs(tokens[i], "[")) { i = skipBalanced(tokens, i, "[", "]") }
             if (i < n && tokIs(tokens[i], "(")) { i = skipBalanced(tokens, i, "(", ")") }
             continue
@@ -500,13 +513,16 @@ public func scanCangjieSource(relFile: String, defaultPkg: String, content: Stri
         // Collect modifiers preceding a top-level declaration
         if (isDeclModifier(tok.text) && !(tok.text == "const" && i + 1 < n && tokIsIdent(tokens[i + 1]) && !isDeclKeyword(tokens[i + 1].text) && !isDeclModifier(tokens[i + 1].text)) &&
             !(tok.text == "macro" && i + 1 < n && !tokIs(tokens[i + 1], "package") && tokIsIdent(tokens[i + 1]) && !isDeclKeyword(tokens[i + 1].text))) {
-            if (declStartLine == 0) { declStartLine = tok.line }
+            if (declStartLine == 0) { declStartLine = tok.line; declStart = i }
             if (isVisibilityKeyword(tok.text)) { visibility = tok.text }
             if (tok.text == "const") { hasConst = true }
             i++
             continue
         }
         if (isDeclKeyword(tok.text)) {
+            if (declStartLine == 0) { declStart = i }
+            var headerEnd = n
+            var bodyStart = n
             let startLine = if (declStartLine > 0) { declStartLine } else { tok.line }
             let kind = if (tok.text == "const" || (hasConst && (tok.text == "let" || tok.text == "var"))) {
                 "const"
@@ -561,6 +577,8 @@ public func scanCangjieSource(relFile: String, defaultPkg: String, content: Stri
                     if (tokIs(cur, "]")) { if (bracketDepth > 0) { bracketDepth-- }; cursor++; continue }
                     if (parenDepth == 0 && bracketDepth == 0 && tokIs(cur, "{")) {
                         foundBody = true
+                        headerEnd = cursor
+                        bodyStart = cursor + 1
                         var braceDepth: Int64 = 1
                         endLine = cur.line
                         cursor++
@@ -582,6 +600,7 @@ public func scanCangjieSource(relFile: String, defaultPkg: String, content: Stri
                             cursor = look
                             continue
                         }
+                        headerEnd = cursor
                         endLine = cur.line
                         cursor++
                         break
@@ -597,6 +616,10 @@ public func scanCangjieSource(relFile: String, defaultPkg: String, content: Stri
                 var bracketDepth: Int64 = 0
                 while (cursor < n) {
                     let cur = tokens[cursor]
+                    if (tokIs(cur, "=") && bodyStart == n && kind != "type") {
+                        headerEnd = cursor
+                        bodyStart = cursor + 1
+                    }
                     if (tokIs(cur, "{")) { braceDepth++ }
                     else if (tokIs(cur, "}")) { if (braceDepth > 0) { braceDepth-- } }
                     else if (tokIs(cur, "(")) { parenDepth++ }
@@ -606,6 +629,7 @@ public func scanCangjieSource(relFile: String, defaultPkg: String, content: Stri
                     else if (isCcDecisionToken(cur)) { cc++ }
                     if (braceDepth == 0 && parenDepth == 0 && bracketDepth == 0 &&
                         (tokIsNewline(cur) || tokIs(cur, ";"))) {
+                        if (headerEnd == n) { headerEnd = cursor }
                         cursor++
                         break
                     }
@@ -615,7 +639,21 @@ public func scanCangjieSource(relFile: String, defaultPkg: String, content: Stri
             }
 
             if (!name.isEmpty()) {
-                symbols.add(MapSymbol(relFile, pkg, kind, name, visibility, startLine, endLine, cc))
+                let symbol = MapSymbol(relFile, pkg, kind, name, visibility, startLine, endLine, cc)
+                symbols.add(symbol)
+                if (let Some(search) <- query) {
+                    let endOffset = if (headerEnd < tokens.size) { tokens[headerEnd].offset } else { content.size }
+                    search.definition(symbol, owner, content, tokens[declStart].offset, endOffset)
+                    if (bodyStart < cursor) {
+                        if (kind == "class" || kind == "struct" || kind == "interface" ||
+                            kind == "enum" || kind == "extend") {
+                            // Keep map's top-level symbol counts stable. Show also indexes members.
+                            scanDeclarations(relFile, pkg, content, tokens, bodyStart, cursor - 1, memberName(owner, name), query)
+                        } else {
+                            search.calls(symbol, owner, tokens, bodyStart, cursor)
+                        }
+                    }
+                }
             }
             visibility = "internal"
             hasConst = false
@@ -875,15 +913,14 @@ private func matchesPkgFilter(pkg: String, filter: String): Bool {
     return pkg == filter || pkg.startsWith(filter + ".")
 }
 
-public func buildMapReport(config: MapConfig): ?MapReport {
+func scanWorkspace(config: MapConfig, importTargets: HashMap<String, String>, query: ?SymbolQuery): ?MapReport {
     let tomlInfo: TomlInfo = loadModuleFile(config.rootDir) ?? return None
     let rootCanon = getCanonicalPath(config.rootDir)
     let (workspaceName, moduleRoots) = discoverModuleRoots(rootCanon, tomlInfo)
     let report = MapReport(workspaceName)
 
-    let scannedFiles = ArrayList<ScannedFile>()
+    let scannedFiles = report.files
     let seenFiles = HashSet<String>()
-    let importTargets = HashMap<String, String>()
     for ((modName, organization, srcAbs) in moduleRoots) {
         let cjFiles = ArrayList<(String, String)>()
         collectCjFilesUnder(srcAbs, modName, srcAbs, config.noTests, cjFiles)
@@ -897,7 +934,7 @@ public func buildMapReport(config: MapConfig): ?MapReport {
                 continue
             }
             let relFile = relativeToRoot(rootCanon, canonFile)
-            let sf = scanCangjieSource(relFile, defaultPkg, content)
+            let sf = scanFile(relFile, defaultPkg, content, query)
             if (!matchesPkgFilter(sf.pkg, config.filterPkg)) { continue }
             scannedFiles.add(sf)
             // Only the owning module can give an unqualified package an org:: alias.
@@ -909,6 +946,13 @@ public func buildMapReport(config: MapConfig): ?MapReport {
 
     sort(scannedFiles, by: { a: ScannedFile, b: ScannedFile => a.file.compare(b.file) }, stable: true)
 
+    return report
+}
+
+public func buildMapReport(config: MapConfig): ?MapReport {
+    let importTargets = HashMap<String, String>()
+    let report = scanWorkspace(config, importTargets, None) ?? return None
+    let scannedFiles = report.files
     // First pass: register all discovered packages.
     let pkgMap = HashMap<String, MapPackageSummary>()
     for (sf in scannedFiles) {
@@ -1035,7 +1079,7 @@ public func buildMapReport(config: MapConfig): ?MapReport {
     return Some(report)
 }
 
-private func mapJsonQuote(text: String): String {
+func mapJsonQuote(text: String): String {
     let out = ArrayList<UInt8>()
     out.add(b'"')
     let hex = "0123456789abcdef".toArray()
@@ -1089,6 +1133,17 @@ public func renderMapJson(report: MapReport): String {
         sb.append("\n    ${renderPackageJson(report.packages[i])}")
     }
     sb.append(if (report.packages.isEmpty()) { "],\n" } else { "\n  ],\n" })
+
+    sb.append("  \"files\": [")
+    for (i in 0..report.files.size) {
+        if (i > 0) { sb.append(",") }
+        let file = report.files[i]
+        let imports = file.imports.toArray().map { name => mapJsonQuote(name) }
+        sb.append("\n    {\"file\":${mapJsonQuote(file.file)},\"pkg\":${mapJsonQuote(file.pkg)}," +
+            "\"lines\":${file.lines},\"symbols\":${file.symbols.size},\"imports\":[" +
+            String.join(imports, delimiter: ",") + "]}")
+    }
+    sb.append(if (report.files.isEmpty()) { "],\n" } else { "\n  ],\n" })
 
     sb.append("  \"edges\": [")
     for (i in 0..report.edges.size) {

@@ -198,6 +198,21 @@ Use "cjpm [subcommand] --help" for more information about a command.
 
     `clean` 命令会清除当前仓颉项目的编译产物。
 
+### 查看工作区
+
+在项目根目录运行以下命令即可扫描源码，无需构建项目。两个命令均可通过 `--no-tests` 排除 `*_test.cj` 文件。
+
+```sh
+cjpm map --cycles --hotspots --limit 5
+cjpm map --json
+cjpm show Box.read --sig
+cjpm show lib.Box.read --callers --json
+```
+
+`map` 汇总包、导入和顶层符号，使用 Tarjan 算法查找循环依赖，并按代码规模、分支复杂度和包耦合度列出热点。JSON 输出包含文件列表、依赖边、循环、符号和热点排行。
+
+`show` 接受简单名称、成员名或包限定名，列出匹配的重载。文本模式下 `--sig` 隐藏文件位置。JSON 的 `definitions` 包含签名。指定 `--callers` 后，`callers` 按简单名称列出可能的调用位置。扫描器跳过注释和字符串，不解析接收者类型或重载。
+
 ### 编译器插件
 
 请使用支持编译器插件的 SDK。原生插件在宿主编译器进程内运行，请仅加载可信的动态库。工作空间成员继承工作空间的插件配置，可通过同名条目覆盖。相对路径以声明该条目的配置文件所在目录为基准。

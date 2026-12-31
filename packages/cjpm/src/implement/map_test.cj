@@ -180,6 +180,8 @@ public func fromBeta(x: Int64): Int64 {
         let report = buildMapReport(cfg).getOrThrow()
         @Assert(report.packages.size, 2)
         @Assert(report.totalFiles, 2)
+        @Assert(report.files.size, 2)
+        @Assert(report.files[0].imports[0], "mod_b.beta.fromBeta")
         @Assert(report.edges.size, 2)
         @Assert(report.cycles.size, 1)
         @Assert(String.join(report.cycles[0].toArray(), delimiter: ","), "mod_a.alpha,mod_b.beta")
@@ -202,4 +204,37 @@ public func fromBeta(x: Int64): Int64 {
     } finally {
         remove(tempDir, recursive: true)
     }
+}
+
+@Test
+func showFindsMemberOverloadsAndRealCalls(): Unit {
+    let query = SymbolQuery("lib.Box.read", true)
+    let file = scanFile("src/lib.cj", "lib", """
+package lib
+public class Box {
+    public func read<T>(value: T): T { value }
+    public func read(): Int64 { 1 }
+    func use(): Int64 {
+        // read()
+        let text = "read(10)"
+        this.read<Int64>(3) + read()
+    }
+}
+func read(): Unit {}
+""", query)
+    @Assert(file.symbols.size, 2)
+    @Assert(query.definitions.size, 2)
+    @Assert(query.definitions[0].signature, "public func read<T>(value: T): T")
+    @Assert(query.callers.size, 2)
+    @Assert(query.callers[0].qualified, "lib.Box.use")
+    @Assert(JsonValue.fromStr(query.json()).asObject().get("definitions").getOrThrow().asArray().size(), 2)
+}
+
+@Test
+func showSignatureStopsBeforeInitializer(): Unit {
+    let query = SymbolQuery("value", false)
+    scanFile("value.cj", "lib", "public let value: String = \"你好\"\nfunc use() { value() }", query)
+    @Assert(query.definitions.size, 1)
+    @Assert(query.definitions[0].signature, "public let value: String")
+    @Assert(query.callers.isEmpty())
 }

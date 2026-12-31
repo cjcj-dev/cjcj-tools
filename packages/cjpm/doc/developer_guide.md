@@ -208,6 +208,21 @@ Key commands are described below:
 4. `clean` command:
     - Cleans build artifacts of the current Cangjie project.
 
+### Inspect a workspace
+
+Run these commands at the project root. Both scan source files without building the project. Add `--no-tests` to omit `*_test.cj` files.
+
+```sh
+cjpm map --cycles --hotspots --limit 5
+cjpm map --json
+cjpm show Box.read --sig
+cjpm show lib.Box.read --callers --json
+```
+
+`map` summarizes packages, imports and top-level symbols. It uses Tarjan's algorithm to group dependency cycles and ranks hotspots by size, branching complexity and package coupling. JSON includes the file list, edges, cycles, symbols and rankings.
+
+`show` accepts a simple name, a member name or a package-qualified name. It lists matching overloads. In text output, `--sig` hides file locations. JSON includes signatures in `definitions`. With `--callers`, the `callers` array lists possible call sites by simple name. The scanner skips comments and strings and does not resolve receiver types or overloads.
+
 ### Compiler plugins
 
 Use a plugin-capable SDK. Native plugins execute inside the host compiler, so load only trusted libraries. A workspace member inherits each plugin unless it defines an entry with the same name. Relative paths start at the directory containing the declaration.
