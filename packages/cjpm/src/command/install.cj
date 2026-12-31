@@ -84,6 +84,10 @@ let INSTALL_LONG_OPTION: Array<String> = ["verbose", "member=", "path=", "root="
 let INVALID_BINARY_NAME_CHAR = Regex("(*UTF)[/\\\\:：\\p{Zs}\\p{Han}]")
 
 func isInstallBinaryName(name: String): Bool {
+    // Workspace builds on Unix publish organization-qualified binaries.
+    if (PATH_SPLIT_CHAR == "/" && name.contains("::")) {
+        return isValidExecutableName(name)
+    }
     if (name.isEmpty() || name == "." || name == ".." || INVALID_BINARY_NAME_CHAR.find(name).isSome()) {
         return false
     }

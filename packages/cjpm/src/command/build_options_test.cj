@@ -95,4 +95,7 @@ func installAndUninstallRejectInvalidBinaryNames(): Unit {
         @Assert(!UninstallCommand(["uninstall"]).handleUnparseArgs([name]))
     }
     @Assert(isInstallBinaryName("my-tool.1"))
+    @Assert(!isInstallBinaryName("org::../app"))
+    @Assert(!isInstallBinaryName("org::app::bin"))
+    @Assert(isInstallBinaryName("org::app.sub") == (PATH_SPLIT_CHAR == "/"))
 }
