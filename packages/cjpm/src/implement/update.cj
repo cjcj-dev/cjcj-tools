@@ -177,6 +177,7 @@ func updateDepModule(requires: HashMap<String, DepInfo>, prePath: String, preNam
                     "错误：依赖树中名为 '${name}' 的模块存在冲突。如果在 cjpm.toml 中更新过已有依赖，请执行 `cjpm update`"))
                 eprintln(errInfo)
                 updateCheckFlag = false
+                continue
             }
             if (!errInfo.isEmpty() && isGitLocalDep) {
                 continue

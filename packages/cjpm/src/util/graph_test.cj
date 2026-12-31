@@ -39,3 +39,21 @@ func traverseReverseVisitsEachVertexOnceOnDeepDiamondDag(): Unit {
     let closure = dag.incomingClosure(["root", prevLeft, prevRight])
     @Assert(closure.toposort.size, expectedCount)
 }
+
+@Test
+func filterGraphRecomputesNewlyExposedRoots(): Unit {
+    let builder = DAG<String, Int64>.builder()
+    builder.add("A", data: 1)
+    builder.add("B", incoming: ["A"], data: 2)
+    builder.add("C", incoming: ["B"], data: 3)
+    builder.add("D", incoming: ["A"], data: 4)
+    let dag = builder.finish()
+
+    // Filtering out original root A exposes B and D as zero-indegree roots.
+    let sub = dag.filterGraph { id, _ => id != "A" }
+    let subRoots = HashSet<String>(sub.roots)
+    @Assert(subRoots.size, 2)
+    @Assert(subRoots.contains("B"))
+    @Assert(subRoots.contains("D"))
+    @Assert(!subRoots.contains("C"))
+}

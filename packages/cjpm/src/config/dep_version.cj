@@ -139,22 +139,31 @@ public class RequireVersion {
             }
             // a version range, broken by ','
             // create a RequireRange and make it an closed interval
+            var valid = true
             let floorSign = brokenRequireArr[index][..1]
             let floorStr = brokenRequireArr[index].removePrefix(floorSign)
             let floor = if (floorStr.isEmpty()) { SingleVersion.minVersion() } else { SingleVersion(floorStr) }
             if (!floorStr.isEmpty() && (floorSign == "(")) {
-                floor.upgrade()
+                if (floor == SingleVersion.maxVersion()) {
+                    valid = false
+                } else {
+                    floor.upgrade()
+                }
             }
 
             let ceilSign = brokenRequireArr[index + 1][brokenRequireArr[index + 1].size - 1..]
             let ceilStr = brokenRequireArr[index + 1].removeSuffix(ceilSign)
             let ceil = if (ceilStr.isEmpty()) { SingleVersion.maxVersion() } else { SingleVersion(ceilStr) }
             if (!ceilStr.isEmpty() && (ceilSign == ")")) {
-                ceil.downgrade()
+                if (ceil == SingleVersion.minVersion()) {
+                    valid = false
+                } else {
+                    ceil.downgrade()
+                }
             }
 
             // check if range is valid
-            if (floor <= ceil) {
+            if (valid && floor <= ceil) {
                 ranges.add(RequireRange(floor, ceil))
             }
 

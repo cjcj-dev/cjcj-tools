@@ -299,7 +299,7 @@ public func verifyBuildMembers(rootPath: String, buildMembers: ArrayList<String>
 
 public func verifyTestMembers(rootPath: String, testMembers: ArrayList<String>, tomlDir: String): Bool {
     if (testMembers.isEmpty()) {
-        COMMON_INFO.testMembers.add(all: COMMON_INFO.members)
+        COMMON_INFO.testMembers.add(all: COMMON_INFO.buildMembers)
     } else {
         for (mem in testMembers) {
             let memberPath = getPath(rootPath, mem)

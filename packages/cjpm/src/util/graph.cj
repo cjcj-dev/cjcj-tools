@@ -94,7 +94,6 @@ public class DAG<K, V> where K <: Hashable & Equatable<K> {
     }
 
     public func filterGraph(cond: (K, V) -> Bool): DAG<K, V> {
-        let _roots = _roots.iterator().filter { it => cond(it, this._data[it]) } |> collectHashSet
         let _data = _data.iterator().filter { it => cond(it[0], it[1]) } |> collectHashMap
 
         let graph = graph.iterator().filterMap { it: (K, Node<K>) =>
@@ -105,9 +104,14 @@ public class DAG<K, V> where K <: Hashable & Equatable<K> {
             return (id, state.filterEdges { it => cond(it, this._data[it] )} )
         } |> collectHashMap
 
+        let filteredRoots = graph.iterator().filterMap { it: (K, Node<K>) =>
+            let (id, state) = it
+            if (state.indeg.isEmpty()) { Some(id) } else { None<K> }
+        } |> collectHashSet
+
         let toposort = toposort.iterator().filter { it => cond(it, this._data[it]) } |> collectArray
 
-        DAG<K, V>(graph, _roots, toposort, _data)
+        DAG<K, V>(graph, filteredRoots, toposort, _data)
     }
 
     /**

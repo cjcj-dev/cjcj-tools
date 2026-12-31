@@ -389,9 +389,13 @@ public class DepAnalysisEngine {
             }
 
             if (depMap.contains(indexDep.name)) {
-                // use high-priority deps to replace lower ones
-                if ((indexDep.target.isSome() && depMap[indexDep.name].target.isNone()) ||
-                    (indexDep.depType.isSome() && depMap[indexDep.name].depType.isNone())) {
+                // Use strict total specificity order: target+mode (3) > target-only (2) > mode-only (1) > base (0).
+                let newRank = (if (indexDep.target.isSome()) { 2 } else { 0 }) +
+                    (if (indexDep.depType.isSome()) { 1 } else { 0 })
+                let existing = depMap[indexDep.name]
+                let oldRank = (if (existing.target.isSome()) { 2 } else { 0 }) +
+                    (if (existing.depType.isSome()) { 1 } else { 0 })
+                if (newRank > oldRank) {
                     depMap.add(indexDep.name, indexDep)
                 }
             } else {

@@ -467,8 +467,7 @@ class DepModel {
                 return FAILED_BUILD_CHECK_RESULT
             }
             this.globalConfig.scriptList.add(scriptConfig)
-        }
-        if (COMMON_INFO.inWorkspace && !this.globalConfig.isSkipScript && (this.globalConfig.resolveType != RESOLVE_CHECK)) {
+        } else if (COMMON_INFO.inWorkspace && !this.globalConfig.isSkipScript && (this.globalConfig.resolveType != RESOLVE_CHECK)) {
             if (fileExists(Path(path).join(BUILD_SCRIPT_NAME)) && !directoryExists(this.globalConfig.scriptDir)){
                 if (!createDirectory(this.globalConfig.scriptDir)) {
                     return FAILED_BUILD_CHECK_RESULT
@@ -1104,6 +1103,11 @@ class DepModel {
         }
 
         let someTargetMacros = targetConfigMap[crossCompileTarget].commonTargetInfo.someTargetMacros
+        if (isWasmCrossCompile() && !someTargetMacros.isEmpty()) {
+            eprintln(wasmUnsupportedFeatureMessage(
+                "field 'target.${crossCompileTarget}.${COMPILE_TARGET_MACROS}' in ${getPath(pkg.path, CONFIG_FILE_NAME)}"))
+            return false
+        }
         if (!someTargetMacros.isEmpty()) {
             var checkFlag = true
             for (fullName in someTargetMacros) {
@@ -1216,7 +1220,7 @@ class DepModel {
                 continue
             }
 
-            freshGitPathDep(depInfo, UPDATE_GLOBAL_CONFIG)
+            freshGitPathDep(depInfo, this.globalConfig)
 
             // Recursive.
             let (checkSuccessful, mockUsedInDependentPackage) = this.depCheck(depPath, name, prePath, depInfo)

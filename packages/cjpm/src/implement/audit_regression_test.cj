@@ -427,3 +427,166 @@ func nativeExeAndDynamicVerifyContentsAndRebuildOnCorruption(): Unit {
         try { remove(scratch, recursive: true) } catch (_: Exception) {}
     }
 }
+
+@Test
+func collectDepMapTargetVsModePriorityIsOrderIndependent(): Unit {
+    func makeDep(req: String, target: Option<String>, depType: Option<String>): IndexDep {
+        IndexDep("shared", req, target, depType, Static)
+    }
+
+    func resolveWith(deps: Array<IndexDep>): String {
+        let engine = DepAnalysisEngine()
+        engine.isDebug = true
+        let idx = ArtifactIndex("", "root", "1.0.0", ArrayList<IndexDep>(deps), ArrayList<IndexDep>(),
+            ArrayList<IndexDep>(), "", false, "1.0.0", 1)
+        let verMap = HashMap<String, ArtifactIndex>()
+        verMap["1.0.0"] = idx
+        engine.indexMap["root"] = verMap
+        let collected = engine.collectDepMap("root", "1.0.0")
+        collected["shared"].require
+    }
+
+    let hostTarget = DepAnalysisEngine().target
+    let base = makeDep("0.1.0", None, None)
+    let modeOnly = makeDep("1.0.0", None, Some("debug"))
+    let targetOnly = makeDep("2.0.0", Some(hostTarget), None)
+    let targetAndMode = makeDep("3.0.0", Some(hostTarget), Some("debug"))
+
+    // Target-only vs mode-only must produce the exact same winner regardless of order.
+    @Assert(resolveWith([targetOnly, modeOnly]), "2.0.0")
+    @Assert(resolveWith([modeOnly, targetOnly]), "2.0.0")
+    @Assert(resolveWith([base, modeOnly, targetOnly]), "2.0.0")
+    @Assert(resolveWith([targetAndMode, targetOnly, modeOnly, base]), "3.0.0")
+    @Assert(resolveWith([base, modeOnly, targetOnly, targetAndMode]), "3.0.0")
+}
+
+@Test
+func updateDepModuleDoesNotOverwriteFinalDepMapOnConflict(): Unit {
+    let scratch = makeAuditScratchDir("cjpm_update_conflict")
+    let key = "dup_update_conflict_test"
+    try {
+        let depDirA = scratch.join("depA")
+        let depDirB = scratch.join("depB")
+        Directory.create(depDirA, recursive: true)
+        Directory.create(depDirB, recursive: true)
+
+        let first = DepInfo(depDirA.toString())
+        UPDATE_ANALYSIS_ENGINE.addDepInfo(key, first)
+
+        let conflicting = DepInfo(depDirB.toString())
+        let reqs = HashMap<String, DepInfo>()
+        reqs[key] = conflicting
+        let ok = updateDepModule(reqs, scratch.toString(), "root", "dependencies")
+        @Assert(!ok)
+        // Original entry must remain intact (not overwritten by conflicting depDirB).
+        @Assert(UPDATE_ANALYSIS_ENGINE.finalDepMap[key].sourceInfo.path, Some(depDirA.toString()))
+    } finally {
+        UPDATE_ANALYSIS_ENGINE.finalDepMap.remove(key)
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}
+
+@Test
+func wasmCrossCompileRejectsArrayFormCompileTargetMacros(): Unit {
+    let prevCross = crossCompileTarget
+    try {
+        crossCompileTarget = WASM_WASI_TARGET
+        let dm = DepModel(GlobalConfig())
+        let pkg = Package()
+        pkg.name = "demo"
+        pkg.path = "/tmp/demo"
+        let tcfg = TargetConfig()
+        tcfg.commonTargetInfo.someTargetMacros.add("demo.macros")
+        let map = HashMap<String, TargetConfig>()
+        map[WASM_WASI_TARGET] = tcfg
+        @Assert(!dm.checkTargetMacros(map, pkg))
+    } finally {
+        crossCompileTarget = prevCross
+    }
+}
+
+@Test
+func workspaceExternalDepModuleCheckRegistersScriptOnce(): Unit {
+    let prevCommon = COMMON_INFO
+    let scratch = makeAuditScratchDir("cjpm_ws_script_once")
+    try {
+        COMMON_INFO = CommonInfo()
+        COMMON_INFO.inWorkspace = true
+        let gc = GlobalConfig()
+        gc.modulePath = scratch.join("member").toString()
+        gc.scriptDir = scratch.join("scripts").toString()
+        gc.resolveType = RESOLVE_BUILD
+        gc.isSkipScript = false
+        let dm = DepModel(gc)
+
+        let extDep = scratch.join("extdep")
+        Directory.create(extDep, recursive: true)
+        let toml = TomlInfo()
+        toml.isPkgConfig = true
+        toml.pkg.name = "extdep"
+        toml.pkg.path = extDep.toString()
+        toml.pkg.version = "1.0.0"
+        toml.pkg.cjcVersion = "1.0.0"
+        toml.pkg.outputType = Static
+        // Stop cleanly in verifyModuleConfigPost right after script registration.
+        toml.ffi.cLibs["stop_after_scripts"] = scratch.join("nonexistent_clib_dir").toString()
+        let _ = dm.moduleCheck(extDep.toString(), toml)
+        @Assert(gc.scriptList.size, 1)
+    } finally {
+        COMMON_INFO = prevCommon
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}
+
+@Test
+func processDependencyModulePropagatesModelGitStackToPathDep(): Unit {
+    let scratch = makeAuditScratchDir("cjpm_git_path_dep")
+    try {
+        let subDep = scratch.join("subdep")
+        Directory.create(subDep.join("src"), recursive: true)
+        File.writeTo(subDep.join("cjpm.toml"),
+            "[package]\nname = \"subdep\"\nversion = \"1.0.0\"\ncjc-version = \"1.0.0\"\noutput-type = \"static\"\n".toArray())
+        File.writeTo(subDep.join("src").join("a.cj"), "package subdep\npublic func x(): Int64 { 1 }\n".toArray())
+
+        let gc = GlobalConfig()
+        gc.isSkipScript = true
+        gc.resolveType = RESOLVE_CHECK
+        gc.gitStack.push(("https://example.com/parent.git", "0123456789abcdef0123456789abcdef01234567"))
+        let dm = DepModel(gc)
+        let reqs = HashMap<String, DepInfo>()
+        reqs["subdep"] = DepInfo(subDep.toString())
+        let _ = dm.processDependencyModule(reqs, scratch.toString(), "parent", false)
+        @Assert(dm.depAnalysisEngine.finalDepMap.contains("subdep"))
+        @Assert(dm.depAnalysisEngine.finalDepMap["subdep"].sourceInfo.pathDepInGit)
+    } finally {
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}
+
+@Test
+func scriptDepLinkUsesHostTargetNotRestoredCrossCompileTarget(): Unit {
+    let prevCross = crossCompileTarget
+    let scratch = makeAuditScratchDir("cjpm_script_host_link")
+    try {
+        crossCompileTarget = WASM_WASI_TARGET
+        File.writeTo(scratch.join("build.cj"), "import helper.*\nmain(): Int64 { 0 }\n".toArray())
+
+        let buildConfig = BuildConfig()
+        buildConfig.isCrossCompile = false
+        buildConfig.globalConfig.targetDir = scratch.join("target").toString()
+        let item = ResolveItem()
+        item.fullName = "helper"
+        item.rootPkgName = "helper"
+        item.outputType = Dynamic
+        buildConfig.packageList = PackageList([item])
+        buildConfig.resolveItemMap["helper"] = item
+
+        let linkArgs = getScriptDepLink(scratch.toString(), buildConfig)
+        @Assert(linkArgs.isSome())
+        let joined = String.join(linkArgs.getOrThrow().toArray(), delimiter: " ")
+        @Assert(!joined.contains(".wasm"))
+    } finally {
+        crossCompileTarget = prevCross
+        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+    }
+}

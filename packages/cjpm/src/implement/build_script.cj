@@ -403,7 +403,7 @@ func getScriptDepLink(modulePath: String, buildConfig: BuildConfig): Option<Arra
         }
     }
 
-    let target = if (buildConfig.isCrossCompile) { targetConfigName } else { crossCompileTarget }
+    let target = if (buildConfig.isCrossCompile) { crossCompileTarget } else { targetConfigName }
     let compileTask: CompileTask = CompileTask(
         id: TaskId.BuildScriptCompile,
         fullName: "build-script",

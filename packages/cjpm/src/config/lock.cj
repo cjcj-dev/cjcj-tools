@@ -239,6 +239,10 @@ func validateLockSource(dep: DepInfo): Unit {
                 "Git 源必须包含 URL 和完整的已解析提交"))
         }
         let url = parts[0].split("?")
+        if (url[0].isEmpty()) {
+            throw Exception(tr("Git source must contain a URL and full resolved commit",
+                "Git 源必须包含 URL 和完整的已解析提交"))
+        }
         dep.git = url[0]
         dep.commitId = parts[1]
         if (url.size == 2) {
