@@ -407,6 +407,86 @@ class SampleTest {
   assert.equal(tst[0].defectType, 'G_TST_01_assertless_test');
 });
 
+check('test-quality-executable-paths-and-resolved-helpers', () => {
+  const {root, src, report} = setupCase('paths', ALL_TST, {
+    'paths_test.cj': `func verify(): Unit {}
+func verify(x: Int64): Unit { @Assert(x == 1) }
+func assertTrue(x: String): Unit { println(x) }
+@Test
+class Paths {
+    @TestCase
+    func dormant(): Unit { let f = { => @Assert(true) } }
+    @TestCase
+    func sleeps(): Unit {
+        func unused(): Unit { sleep(Duration.second) }
+        func called(): Unit { sleep(Duration.second) }
+        called()
+        called()
+        @Assert(true)
+    }
+    @TestCase
+    func siblings(): Unit {
+        func inner(): Unit { @Assert(true) }
+        func outer(): Unit { inner() }
+        outer()
+    }
+    @TestCase
+    func breaks(flag: Bool): Unit {
+        for (i in 0..1) {
+            if (flag) { break }
+            @Assert(i == 0)
+        }
+    }
+    @TestCase
+    func checkedAfterLoop(flag: Bool): Unit {
+        for (i in 0..1) { if (flag) { continue } }
+        @Assert(true)
+    }
+    @TestCase
+    func emptyOverload(): Unit { verify() }
+    @TestCase
+    func checkedOverload(): Unit { verify(1) }
+    @TestCase
+    func shadow(): Unit { assertTrue("just logging") }
+}
+`
+  });
+  const result = runLint('paths', ['-f', src, '-c', root, '-o', report]);
+  assert.equal(result.status, 0, result.stderr);
+  const rows = JSON.parse(fs.readFileSync(report, 'utf8'));
+  assert.deepEqual(rows.map(r => [r.description.split(':')[0], r.description.split("'").at(-2)]), [
+    ['G.TST.01', 'dormant'], ['G.TST.02', 'sleeps'], ['G.TST.03', 'breaks'],
+    ['G.TST.01', 'emptyOverload'], ['G.TST.01', 'shadow']
+  ]);
+  assert.equal(rows[1].line, 11);
+});
+
+check('ratchet-directory-identity', () => {
+  const moved = '@Test\nfunc moved(): Unit {}\n';
+  const {root, src, report} = setupCase('directory-identity', ALL_TST, {
+    'one/x_test.cj': 'package one\n' + moved,
+    'two/x_test.cj': 'package two\n',
+    'old/sub/x_test.cj': moved,
+    'new/x_test.cj': moved
+  });
+  const dirs = (...names) => names.map(name => path.join(src, name)).join(' ');
+  for (const [label, before, after] of [
+    ['roots', dirs('one', 'two'), dirs('one', 'two')],
+    ['suffix', dirs('old'), dirs('new')]
+  ]) {
+    const baseline = path.join(root, label + '.json');
+    const base = runLint(label, ['-f', before, '-c', root, '-o', baseline]);
+    assert.equal(base.status, 0, base.stderr);
+    if (label === 'roots') {
+      fs.writeFileSync(dirs('one/x_test.cj'), 'package one\n');
+      fs.writeFileSync(dirs('two/x_test.cj'), 'package two\n' + moved);
+    }
+    const diff = runLint(label + '-diff', ['-f', after, '-c', root, '-o', report, '--baseline', baseline]);
+    assert.equal(diff.status, 1, diff.stderr);
+    assert.match(diff.stderr, /new=1, resolved=1/);
+  }
+});
+
 // 5. --ratchet-diff / --baseline tests
 check('ratchet-diff-unchanged-and-line-shifted-passes', () => {
   const rules = ['G.DCL.01', 'G.DCL.02', 'G.TST.01'];
@@ -529,6 +609,13 @@ check('ratchet-diff-invalid-baseline-fails-closed', () => {
   let r = runLint('ratchet-missing', ['-f', src, '-c', root, '--ratchet-diff', path.join(root, 'nope.json')]);
   assert.equal(r.status, 1);
 
+  for (const option of ['--baseline', '--ratchet-diff']) {
+    for (const args of [[option, ''], [option + '=']]) {
+      const empty = runLint('empty-' + option + args.length, ['-f', src, '-c', root, ...args]);
+      assert.equal(empty.status, 1);
+      assert.ok(empty.stderr.includes('Option requires an argument: ' + option), empty.stderr);
+    }
+  }
   const malformed = path.join(root, 'bad.json');
   fs.writeFileSync(malformed, '{"not": "an array"}');
   r = runLint('ratchet-badjson', ['-f', src, '-c', root, '--ratchet-diff', malformed]);

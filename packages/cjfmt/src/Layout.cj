@@ -47,6 +47,12 @@ class Layout {
         return begin
     }
 
+    func afterLineComment(index: Int64): Bool {
+        if (index == 0) { return false }
+        let previous = syntax.tokens[index - 1]
+        return previous.token.kind == TokenKind.COMMENT && previous.text.startsWith("//")
+    }
+
     func comment(t: Lexeme): Doc {
         if (t.text.startsWith("//")) { return text(t.text.trimAsciiEnd()) }
         if (!t.text.startsWith("/*") || t.text.size < 4 ||
@@ -94,7 +100,7 @@ class Layout {
                     if (singleLine) { pieces.add(group(flattenLines(doc))) }
                     else {
                         let block = ArrayList<Doc>()
-                        if (body.body.size > 1) {
+                        if (body.body.size > 1 || layout.afterLineComment(nested.tokens.size - 1)) {
                             let content = ArrayList<Doc>(); content.add(hard()); content.add(doc)
                             block.add(nest(concat(content), options.indentWidth)); block.add(hard())
                         } else { block.add(group(doc)) }
@@ -207,8 +213,7 @@ class Layout {
                             let end = tokenAt(dot)
                             // Segments omit the separator before each dot. A line comment
                             // at that boundary must still end on a physical newline.
-                            if (end > begin && syntax.tokens[end - 1].token.kind == TokenKind.COMMENT &&
-                                syntax.tokens[end - 1].text.startsWith("//")) { mustBreak = true }
+                            if (end > begin && afterLineComment(end)) { mustBreak = true }
                             segments.add(sequence(begin, end, inList, skipGroup: t.first)); begin = end
                         }
                         segments.add(sequence(begin, stop, inList, skipGroup: t.first))
@@ -286,7 +291,8 @@ class Layout {
                             let space = if (t.text == "{") { " " } else { "" }
                             let body = ArrayList<Doc>(); body.add(if (forcedList) { hard() } else { soft(space, penalty: 60) })
                             body.add(if (paired) { fill(inner) } else { inner })
-                            parts.add(nest(concat(body), options.indentWidth)); parts.add(if (forcedList) { hard() } else { soft(space, penalty: 60) })
+                            parts.add(nest(concat(body), options.indentWidth))
+                            parts.add(if (forcedList || afterLineComment(close)) { hard() } else { soft(space, penalty: 60) })
                         }
                     }
                     parts.add(text(syntax.tokens[close].text))

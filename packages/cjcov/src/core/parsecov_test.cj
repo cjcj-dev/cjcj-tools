@@ -87,3 +87,38 @@ func mergeBranchDataSaturatesOnInt64Overflow(): Unit {
     @Assert(processGcovBranch(1, "branch 0 taken 5", branches))
     @Assert(branches[1][0], Int64.Max)
 }
+
+@Test
+func branchTokensMustBeValidEvenAfterSaturation(): Unit {
+    let branches = HashMap<Int64, HashMap<Int64, Int64>>()
+    for (line in ["branch -1 taken 1", "branch 1 taken bad", "branch 2 taken -1",
+        "branch 3 taken 18446744073709551616x", "branch 4 never bad"]) {
+        @Assert(!processGcovBranch(1, line, branches))
+    }
+    @Assert(branches.isEmpty())
+    @Assert(processGcovBranch(1, "branch 0 taken 9223372036854775808", branches))
+    @Assert(processGcovBranch(1, "branch 1 taken 18446744073709551616", branches))
+    @Assert(branches[1][0], Int64.Max)
+    @Assert(branches[1][1], Int64.Max)
+}
+
+@Test
+func onlyCodeAnnotationsExcludeSourceRows(): Unit {
+    let (ok, data) = processGcovBody([
+        "-:0:Source:demo.cj",
+        "1:1:println(\"@Test\")",
+        "#####:2:work() // @Test",
+        "-:3:/* outer /* inner */",
+        "1:4:@Test */ work()",
+        "1:5:let s = \"\"\"",
+        "1:6:@Test",
+        "1:7:\"\"\"",
+        "1:8:  @TestCase"
+    ])
+    @Assert(ok)
+    @Assert(data.covered.contains(1))
+    @Assert(data.uncovered.contains(2))
+    @Assert(data.covered.contains(4))
+    @Assert(data.covered.contains(6))
+    @Assert(data.noncode.contains(8))
+}

@@ -78,15 +78,19 @@ class SampleReport {
         if (stacks.isEmpty() || total == 0) { throw IllegalArgumentException(tr("No sampling data is available.",
             "没有可用的采样数据。")) }
     }
-    func flat(): Unit {
+    func flatCounts(): HashMap<String, FlatCount> {
         let funcs = HashMap<String, FlatCount>()
         for (stack in stacks) {
-            for (name in stack.names) {
+            // Inclusive counts measure samples containing the symbol, including leaves.
+            for (name in HashSet<String>(stack.names)) {
                 let count = funcs.get(name) ?? FlatCount(); count.children += stack.count; funcs[name] = count
             }
             funcs[stack.names[0]].self += stack.count
-            if (stack.names.size == 1) { funcs[stack.names[0]].children -= stack.count }
         }
+        return funcs
+    }
+    func flat(): Unit {
+        let funcs = flatCounts()
         let names = funcs.keys().toArray()
         sort(names, by: { a, b =>
             let x = funcs[a]; let y = funcs[b]

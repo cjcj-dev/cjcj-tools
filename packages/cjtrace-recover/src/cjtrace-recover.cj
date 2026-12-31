@@ -164,12 +164,14 @@ func splitByChar(bytesBuf: ArrayList<Byte>, separator: Byte, deleteEmpty!: Bool 
 	var pos = 0
 	var curr = ArrayList<Byte>()
 	while (pos < bytesBuf.size) {
-		if (bytesBuf[pos] == separator) {
+		let isCR = separator == b'\n' && bytesBuf[pos] == b'\r'
+		if (bytesBuf[pos] == separator || isCR) {
+			if (isCR && pos + 1 < bytesBuf.size && bytesBuf[pos + 1] == b'\n') { pos++ }
 			if (curr.size != 0 || !deleteEmpty) {
 				res.add(curr)
 				curr = ArrayList<Byte>()
 			}
-		} else if (bytesBuf[pos] != UInt8(UInt32(r'\r'))) {
+		} else {
 			curr.add(bytesBuf[pos])
 		}
 		pos++
@@ -256,7 +258,7 @@ func needFilt(name: String): Bool {
 
 func recoverTrace(fileName: String): (String, Bool) {
 	var (bytesBuf, succ) = getFileContent(fileName)
-	let findPatten = Regex(#"[\s]*at [\S]*\([\S]*:[\S]*\)"#)
+	let findPatten = Regex(#"^\s*at [^\s(]+\(.*:\S*\)$"#)
 	let replaceNamePatten = Regex(#"at [^\s(]*\("#)
 	let replacePathPatten = Regex(#"\(SOURCE:"#)
 	let replaceNumberPatten = Regex(#":0\)"#)
@@ -269,7 +271,8 @@ func recoverTrace(fileName: String): (String, Bool) {
 		ArrayList<ArrayList<Byte>>()
 	} else {
 		let splitLines = splitByChar(ArrayList<Byte>(bytesBuf), UInt8(UInt32(r'\n')), deleteEmpty: false)
-		if (bytesBuf[bytesBuf.size - 1] == UInt8(UInt32(r'\n')) && !splitLines.isEmpty() && splitLines[splitLines.size - 1].isEmpty()) {
+		let last = bytesBuf[bytesBuf.size - 1]
+		if (last == b'\n' || last == b'\r') {
 			splitLines.remove(at: splitLines.size - 1)
 		}
 		splitLines
@@ -290,7 +293,7 @@ func recoverTrace(fileName: String): (String, Bool) {
 				continue
 		}
 
-		if (name.size > 0 && name[0] == UInt8(UInt32(r'_'))) {
+		if (!symbolMap.contains(name) && name.startsWith("_")) {
 			name = name[1..name.size]
 		}
 

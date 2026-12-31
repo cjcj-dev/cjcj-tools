@@ -188,7 +188,9 @@ class Jni {
             setInt(out,"addedSize",javaInt(n.addedSize)); setInt(out,"removedSize",javaInt(n.removedSize))
             setLong(out,"countDelta",n.addedCount-n.removedCount); setLong(out,"sizeDelta",javaLong(n.addedSize)-javaLong(n.removedSize))
             if (constructor) {
-                setInt(out,"baseTotalSize",javaInt(n.baseTotalSize)); setInt(out,"targetTotalSize",javaInt(n.targetTotalSize))
+                // The native comparison takes the newer snapshot first. Java callers
+                // pass (base, target), so restore that order for the two totals too.
+                setInt(out,"baseTotalSize",javaInt(n.targetTotalSize)); setInt(out,"targetTotalSize",javaInt(n.baseTotalSize))
                 let states = list()
                 for (state in n.childAddedStates) {
                     let boxed = allocate("java/lang/Boolean"); setBool(boxed,"value",state); add(states,boxed); drop(boxed)
@@ -281,7 +283,7 @@ public func Java_com_cjprof_jni_Cjprof_getRootNodesBySnapshotID(env: JEnv, _: JO
 
 @C
 public func Java_com_cjprof_jni_Cjprof_getRootDiffNodesBySnapshotID(env: JEnv, _: JObject, base: Int64, target: Int64, types: JObject): JObject {
-    return jniObject(env,{ j => j.nodes(snapshotStore.rootDiff(unsignedLong(base),unsignedLong(target),j.rootTypes(types)),true,true) })
+    return jniObject(env,{ j => j.nodes(snapshotStore.rootDiff(unsignedLong(target),unsignedLong(base),j.rootTypes(types)),true,true) })
 }
 
 @C
@@ -291,7 +293,7 @@ public func Java_com_cjprof_jni_Cjprof_expandConstructorNode(env: JEnv, _: JObje
 
 @C
 public func Java_com_cjprof_jni_Cjprof_expandConstructorDiffNode(env: JEnv, _: JObject, base: Int64, target: Int64, id: Int64, start: Int32, length: Int32): JObject {
-    return jniObject(env,{ j => j.node(snapshotStore.constructorDiff(unsignedLong(base),unsignedLong(target),unsignedLong(id),Int64(start),Int64(length)),true,true) })
+    return jniObject(env,{ j => j.node(snapshotStore.constructorDiff(unsignedLong(target),unsignedLong(base),unsignedLong(id),Int64(start),Int64(length)),true,true) })
 }
 
 @C
@@ -301,7 +303,7 @@ public func Java_com_cjprof_jni_Cjprof_expandInstanceNode(env: JEnv, _: JObject,
 
 @C
 public func Java_com_cjprof_jni_Cjprof_expandInstanceDiffNode(env: JEnv, _: JObject, base: Int64, target: Int64, id: Int64, start: Int32, length: Int32): JObject {
-    return jniObject(env,{ j => j.node(snapshotStore.instanceDiff(unsignedLong(base),unsignedLong(target),unsignedLong(id),Int64(start),Int64(length),true,true),false,true) })
+    return jniObject(env,{ j => j.node(snapshotStore.instanceDiff(unsignedLong(target),unsignedLong(base),unsignedLong(id),Int64(start),Int64(length),true,true),false,true) })
 }
 
 @C
@@ -311,12 +313,12 @@ public func Java_com_cjprof_jni_Cjprof_expandDetailNode(env: JEnv, _: JObject, s
 
 @C
 public func Java_com_cjprof_jni_Cjprof_expandDetailDiffNode(env: JEnv, _: JObject, base: Int64, target: Int64, id: Int64, reference: UInt8, start: Int32, length: Int32): JObject {
-    return jniObject(env,{ j => j.node(snapshotStore.instanceDiff(unsignedLong(base),unsignedLong(target),unsignedLong(id),Int64(start),Int64(length),reference==0,reference!=0),false,true) })
+    return jniObject(env,{ j => j.node(snapshotStore.instanceDiff(unsignedLong(target),unsignedLong(base),unsignedLong(id),Int64(start),Int64(length),reference==0,reference!=0),false,true) })
 }
 
 @C
 public func Java_com_cjprof_jni_Cjprof_querySnapshotComparison(env: JEnv, _: JObject, base: Int64, target: Int64): JObject {
-    return jniObject(env,{ j => j.nodes(snapshotStore.compare(unsignedLong(base),unsignedLong(target)),true,true) })
+    return jniObject(env,{ j => j.nodes(snapshotStore.compare(unsignedLong(target),unsignedLong(base)),true,true) })
 }
 
 @C
@@ -341,10 +343,10 @@ public func Java_com_cjprof_jni_Cjprof_querySnapshotNodeByIndex(env: JEnv, _: JO
 
 @C
 public func Java_com_cjprof_jni_Cjprof_queryComparisonCountOfResults(env: JEnv, _: JObject, keyword: JObject, ignoreCase: UInt8, base: Int64, target: Int64): Int32 {
-    let result: Array<Int32> = [0]; jniObject(env,{ j => result[0]=javaInt(snapshotStore.compareCount(j.text(keyword),ignoreCase!=0,unsignedLong(base),unsignedLong(target))); JObject() }); return result[0]
+    let result: Array<Int32> = [0]; jniObject(env,{ j => result[0]=javaInt(snapshotStore.compareCount(j.text(keyword),ignoreCase!=0,unsignedLong(target),unsignedLong(base))); JObject() }); return result[0]
 }
 
 @C
 public func Java_com_cjprof_jni_Cjprof_queryComparisonNodeByIndex(env: JEnv, _: JObject, keyword: JObject, ignoreCase: UInt8, base: Int64, target: Int64, length: Int32, index: Int32): JObject {
-    return jniObject(env,{ j => j.node(snapshotStore.compareQuery(j.text(keyword),ignoreCase!=0,unsignedLong(base),unsignedLong(target),Int64(length),Int64(index)),true,true) })
+    return jniObject(env,{ j => j.node(snapshotStore.compareQuery(j.text(keyword),ignoreCase!=0,unsignedLong(target),unsignedLong(base),Int64(length),Int64(index)),true,true) })
 }

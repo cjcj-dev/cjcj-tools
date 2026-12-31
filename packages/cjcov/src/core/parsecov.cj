@@ -206,24 +206,23 @@ func processGcovBranch(lineno: Int64, line: String, branches: HashMap<Int64, Has
     if (lineno <= 0) {
         return false
     }
-    var lineStr = line.trimAscii()
-    var fields = lineStr.split(" ", removeEmpty: true)
-    if (fields.size < 4) {
-        return false
-    }
+    let fields = line.trimAscii().split(" ", removeEmpty: true)
+    if (fields.size < 4 || fields[0] != "branch") { return false }
     let branchField = Int64.tryParse(fields[1]) ?? return false
+    if (branchField < 0) { return false }
 
-    var branchSubMap = if (branches.contains(lineno)) {
-        branches[lineno].clone()
-    } else {
-        HashMap<Int64, Int64>()
-    }
-
-    // "branch  xxx never executed", if gcov showed like this, the branch count should be assigned as 0.
-    let count = Int64.tryParse(fields[3]) ?? 0
-    if (count < 0) {
+    var count: Int64 = 0
+    if (fields[2] == "taken") {
+        // Validate the entire decimal token, even after the count saturates.
+        for (byte in fields[3].toArray()) {
+            if (byte < b'0' || byte > b'9') { return false }
+            let digit = Int64(byte - b'0')
+            count = if (count > (Int64.Max - digit) / 10) { Int64.Max } else { count * 10 + digit }
+        }
+    } else if (fields[2] != "never" || fields[3] != "executed") {
         return false
     }
+    let branchSubMap = branches.get(lineno) ?? HashMap<Int64, Int64>()
     if (let Some(prev) <- branchSubMap.get(branchField)) {
         branchSubMap[branchField] = saturatingAdd(prev, count)
     } else {
@@ -345,7 +344,62 @@ func parseGcovHead(gcovFile: String, options: Command, logger: SimpleLogger): (B
     return (true, srcFileName, fileLines)
 }
 
+// gcov emits source one line at a time, including lines inside block comments
+// and multiline literals. Keep their delimiters across source rows.
+private class TestAnnotationScanner {
+    private var depth = 0
+    private var delimiter = ""
+
+    func scan(source: String): Bool {
+        var i = 0
+        var found = false
+        while (i < source.size) {
+            let ch = source[i]
+            if (!delimiter.isEmpty()) {
+                if (ch == b'\\' && !delimiter.endsWith("#")) {
+                    i += 2
+                    continue
+                }
+                if (ch == delimiter[0] && source[i..].startsWith(delimiter)) {
+                    i += delimiter.size
+                    delimiter = ""
+                    continue
+                }
+            } else if (ch == b'/' && source[i..].startsWith("/*")) {
+                depth++
+                i += 2
+                continue
+            } else if (depth > 0) {
+                if (ch == b'*' && source[i..].startsWith("*/")) {
+                    depth--
+                    i += 2
+                    continue
+                }
+            } else if (ch == b'/' && source[i..].startsWith("//")) {
+                break
+            } else if (ch == b'"' || ch == b'\'') {
+                let quoteChar = source[i..i + 1]
+                var start = i
+                while (start > 0 && source[start - 1] == b'#') { start-- }
+                if (start < i) {
+                    delimiter = quoteChar + source[start..i]
+                } else if (source[i..].startsWith(quoteChar + quoteChar + quoteChar)) {
+                    delimiter = quoteChar + quoteChar + quoteChar
+                    i += 2
+                } else {
+                    delimiter = quoteChar
+                }
+            } else if (ch == b'@' && source[i..].startsWith("@Test")) {
+                found = true
+            }
+            i++
+        }
+        return found
+    }
+}
+
 func processGcovBody(lines: Array<String>, maxLine!: Int64 = Int64.Max): (Bool, GcovData) {
+    let annotations = TestAnnotationScanner()
     var gcovData = GcovData()
     var lineno: Int64 = -1
     for (line in lines[1..]) {
@@ -379,7 +433,8 @@ func processGcovBody(lines: Array<String>, maxLine!: Int64 = Int64.Max): (Bool, 
             }
         }
 
-        if (first[0] == UInt8(UInt32(r'-')) || newLine.contains("@Test")) {
+        let isTest = segments.size == 3 && annotations.scan(segments[2])
+        if (first[0] == UInt8(UInt32(r'-')) || isTest) {
             if (lineno > 0) {
                 gcovData.noncode.add(lineno)
             }

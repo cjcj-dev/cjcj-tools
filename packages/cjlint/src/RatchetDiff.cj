@@ -36,33 +36,22 @@ private func normalizeSourcePrefixes(sources: ArrayList<String>): ArrayList<Stri
 private func normalizePathForRatchet(rawPath: String, prefixes: ArrayList<String>): String {
     var path = rawPath.replace("\\", "/")
     while (path.startsWith("./")) { path = path[2..] }
-    for (prefix in prefixes) {
-        let withSlash = if (prefix.endsWith("/")) { prefix } else { prefix + "/" }
-        if (path.startsWith(withSlash)) {
-            return path[withSlash.size..]
+    // A multi-root report needs the root as part of each file's identity.
+    if (prefixes.size != 1) { return path }
+    let root = prefixes[0]
+    let prefix = if (root.endsWith("/")) { root } else { root + "/" }
+    if (path.startsWith(prefix)) { return path[prefix.size..] }
+
+    // For a checkout moved elsewhere, require the same source directory and
+    // preserve every component below it. A filename suffix alone is ambiguous.
+    if (path.startsWith("/") || path.contains(":/")) {
+        let name = root[(root.lastIndexOf("/") ?? -1) + 1..]
+        let anchor = "/" + name + "/"
+        if (!name.isEmpty()) {
+            if (let Some(pos) <- path.indexOf(anchor)) { return path[pos + anchor.size..] }
         }
     }
     return path
-}
-
-private func matchBaselinePath(rawPath: String, prefixes: ArrayList<String>, currentRelPaths: HashSet<String>): String {
-    let direct = normalizePathForRatchet(rawPath, prefixes)
-    if (currentRelPaths.contains(direct)) { return direct }
-    // Cross-worktree matching: if the baseline captured an absolute path from another
-    // checkout root, map it to a unique matching relative path on a directory boundary.
-    if (direct.startsWith("/")) {
-        var matched = ""
-        var count: Int64 = 0
-        for (rel in currentRelPaths) {
-            if (direct.endsWith("/" + rel)) {
-                matched = rel
-                count++
-                if (count > 1) { break }
-            }
-        }
-        if (count == 1) { return matched }
-    }
-    return direct
 }
 
 private func replaceLineNumbersAfterMarker(text: String, marker: String): String {
@@ -138,11 +127,6 @@ func computeRatchetDiff(baselinePath: String, currentFindings: ArrayList<Finding
     let baselineItems = extractBaselineItems(root, baselinePath)
     let prefixes = normalizeSourcePrefixes(sources)
 
-    let currentRelPaths = HashSet<String>()
-    for (finding in currentFindings) {
-        currentRelPaths.add(normalizePathForRatchet(finding.file, prefixes))
-    }
-
     let baselineCounts = HashMap<String, Int64>()
     for (item in baselineItems) {
         if (item.kind != "object") {
@@ -156,7 +140,7 @@ func computeRatchetDiff(baselinePath: String, currentFindings: ArrayList<Finding
             fail(tr("Baseline finding entry is missing required fields: " + baselinePath,
                 "基线发现项缺少必需字段：" + baselinePath))
         }
-        let normFile = matchBaselinePath(rawFile, prefixes, currentRelPaths)
+        let normFile = normalizePathForRatchet(rawFile, prefixes)
         let ruleKey = ruleKeyFromFields(defectType, description)
         let normDesc = normalizeDescriptionForRatchet(description, prefixes)
         let fp = ratchetFingerprint(normFile, ruleKey, normDesc)

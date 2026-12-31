@@ -52,6 +52,9 @@ layout('import std.collection.{ArrayList,HashMap,HashSet,LinkedList}\nfunc use(f
     assert.doesNotMatch(text, /[({]\n\s*\n/);
 });
 
+const directive = '@Test\nfunc withDirective(): Unit { sleep(Duration.second) } // cjlint-ignore !G.TST.02\n';
+layout(directive, text => assert.match(text, /sleep\(Duration.second\).*\/\/ cjlint-ignore !G\.TST\.02/));
+
 const raw = 'main(){println(1)}';
 write('in.cj', raw);
 run(0, '-o', 'out.cj.backup', '-f', 'in.cj');

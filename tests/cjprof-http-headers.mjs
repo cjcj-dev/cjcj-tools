@@ -35,7 +35,10 @@ function finite(name,argv){
 }
 finite('installed-identity',['sha256sum',exe,path.join(prefix,'lib/libcjprof-cangjie.so')]);
 const loader=finite('installed-loader',['ldd',exe]);
-check('private prof library loaded',()=>assert.ok(loader.stdout.includes(path.join(prefix,'lib/libcjprof.so'))));
+check('CLI runtime dependencies resolved',()=>assert.doesNotMatch(loader.stdout,/not found/));
+// The installed JNI bootstrap links the private library. The CLI embeds the same sources.
+const jniLoader=finite('installed-jni-loader',['ldd',path.join(prefix,'lib/libcjprof-jni.so')]);
+check('private prof library loaded',()=>assert.ok(jniLoader.stdout.includes(path.join(prefix,'lib/libcjprof-cangjie.so'))));
 const baselineHelp=finite('help-independent-control',[exe,'--help']);
 check('independent public help reached',()=>assert.ok(baselineHelp.stdout.includes('Usage: cjprof')));
 let servingPort;
@@ -108,7 +111,7 @@ for(const arm of ['first','cache']){
     check(arm+' unsupported transfer coding rejected',()=>assert.equal(framed.status,501));
     const after=await get(arm+'-after-rejection','/api/snapshot');
     check(arm+' normal consumer survives rejection',()=>{assert.equal(after.status,200);assert.deepEqual(JSON.parse(after.body),coldSnapshot);});
-    if(arm==='first')await until(()=>log().includes('Background cache save done:'),name+' completed cache write',child);
+    if(arm==='first')await until(()=>log().includes('Cache save done:') && fs.existsSync(heap+'.cjprof.db'),name+' completed cache write',child);
     else check('second process reaches cache producer',()=>assert.ok(log().includes('DatabaseCache::load:')));
     finite(arm+'-help-control',[exe,'--help']);
   }finally{

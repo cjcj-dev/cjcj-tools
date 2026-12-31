@@ -14,12 +14,26 @@ import std.convert.*
 private struct CheckFlow {
     let fallthrough: Bool
     let returned: Bool
-    init(fallthrough: Bool, returned: Bool) {
+    let jumped: Bool
+    init(fallthrough: Bool, returned: Bool, jumped!: Bool = false) {
+        this.jumped = jumped
         this.fallthrough = fallthrough
         this.returned = returned
     }
     func mustCheck(): Bool {
-        return !fallthrough && !returned
+        return !fallthrough && !returned && !jumped
+    }
+    func either(other: CheckFlow): CheckFlow {
+        CheckFlow(fallthrough || other.fallthrough, returned || other.returned, jumped: jumped || other.jumped)
+    }
+    func followedBy(other: CheckFlow): CheckFlow {
+        if (!fallthrough) { return this }
+        CheckFlow(other.fallthrough, returned || other.returned, jumped: jumped || other.jumped)
+    }
+    func afterLoop(): CheckFlow {
+        // A break or continue bypasses the rest of this iteration, but an
+        // assertion after the loop still covers that path.
+        CheckFlow(fallthrough || jumped, returned)
     }
 }
 
@@ -194,17 +208,12 @@ private func forInGuaranteedNonEmpty(expr: ForInExpr): Bool {
     return false
 }
 
-private func isDirectCheckNode(node: Node): Bool {
+private func isAssertionMacro(node: Node): Bool {
     if (let Some(me) <- (node as MacroExpandExpr)) {
         return isAssertionMacroName(macroSimpleName(me.invocation, me.identifier.Val()))
     }
     if (let Some(md) <- (node as MacroExpandDecl)) {
         return isAssertionMacroName(macroSimpleName(md.invocation, md.identifier.Val()))
-    }
-    if (let Some(call) <- (node as CallExpr)) {
-        if (let Some((_, name)) <- extractCallTarget(call)) {
-            return isAssertionCallName(name)
-        }
     }
     return false
 }
@@ -216,7 +225,7 @@ private class TestQualityAnalyzer {
     let localByFn = HashMap<Node, HashMap<String, ArrayList<Int64>>>()
     let tests = ArrayList<TestCaseEntry>()
     let seenTestFns = HashSet<Node>()
-    let seenHelperFns = HashSet<Node>()
+    let helperByFn = HashMap<Node, HelperEntry>()
     var helperAny = Array<Bool>()
     var helperMust = Array<Bool>()
 
@@ -258,11 +267,12 @@ private class TestQualityAnalyzer {
     }
 
     private func registerHelper(fn: FuncDecl, ownerType: String, enclosingFn: Option<FuncDecl>): Unit {
-        if (seenHelperFns.contains(fn)) { return }
-        seenHelperFns.add(fn)
+        if (helperByFn.contains(fn)) { return }
         let id = helpers.size
         let name = fn.identifier.Val()
-        helpers.add(HelperEntry(id, fn, name, ownerType, enclosingFn))
+        let helper = HelperEntry(id, fn, name, ownerType, enclosingFn)
+        helpers.add(helper)
+        helperByFn[fn] = helper
         if (let Some(parent) <- enclosingFn) {
             addLocalHelper(parent, name, id)
         } else {
@@ -348,65 +358,58 @@ private class TestQualityAnalyzer {
         }
     }
 
-    private func resolveCalleeIds(call: CallExpr, ownerType: String, currentFn: Option<FuncDecl>): ArrayList<Int64> {
+    private func matchingArity(ids: ArrayList<Int64>, arity: Int64): ArrayList<Int64> {
         let out = ArrayList<Int64>()
-        if (let Some((recv, name)) <- extractCallTarget(call)) {
-            if (recv.isEmpty()) {
-                if (let Some(fn) <- currentFn) {
-                    if (let Some(locals) <- localByFn.get(fn)) {
-                        if (let Some(ids) <- locals.get(name)) { out.add(all: ids); return out }
-                    }
-                }
-                if (!ownerType.isEmpty()) {
-                    if (let Some(ids) <- byScopeAndName.get("${ownerType}::${name}")) {
-                        out.add(all: ids)
-                        return out
-                    }
-                }
-                if (let Some(ids) <- byScopeAndName.get("::${name}")) {
-                    out.add(all: ids)
-                    return out
-                }
-                return out
-            }
-            if (recv == "this") {
-                if (!ownerType.isEmpty()) {
-                    if (let Some(ids) <- byScopeAndName.get("${ownerType}::${name}")) {
-                        out.add(all: ids)
-                    }
-                }
-                return out
-            }
-            if (recv != "*") {
-                if (let Some(ids) <- byScopeAndName.get("${recv}::${name}")) {
-                    out.add(all: ids)
-                    return out
+        for (id in ids) {
+            if (let Some(body) <- helpers[id].fn.funcBody) {
+                if (!body.paramLists.isEmpty()) {
+                    let list = body.paramLists[0]
+                    var required = 0
+                    for (param in list.params where param.assignment.isNone()) { required++ }
+                    if (arity < required || (arity > list.params.size && list.variadicArgIndex == 0)) { continue }
                 }
             }
-            // Fallback for helper method invoked on an instance variable (e.g. helper.assertValid(...))
-            if (let Some(ids) <- byBareName.get(name)) {
-                out.add(all: ids)
-            }
+            out.add(id)
         }
         return out
     }
 
-    private func callHasAnyCheck(call: CallExpr, ownerType: String, currentFn: Option<FuncDecl>): Bool {
-        if (isDirectCheckNode(call)) { return true }
-        for (id in resolveCalleeIds(call, ownerType, currentFn)) {
-            if (helperAny[id]) { return true }
+    private func resolveCalleeIds(call: CallExpr, ownerType: String, currentFn: Option<FuncDecl>): ArrayList<Int64> {
+        let empty = ArrayList<Int64>()
+        let (recv, name) = extractCallTarget(call) ?? return empty
+        if (recv.isEmpty()) {
+            var scope = currentFn
+            while (let Some(fn) <- scope) {
+                if (let Some(locals) <- localByFn.get(fn)) {
+                    if (let Some(ids) <- locals.get(name)) { return matchingArity(ids, call.args.size) }
+                }
+                scope = helperByFn[fn].enclosingFn
+            }
         }
-        return false
+        let owner = if (recv.isEmpty() || recv == "this") { ownerType } else { recv }
+        if (!owner.isEmpty() && owner != "*") {
+            if (let Some(ids) <- byScopeAndName.get("${owner}::${name}")) {
+                return matchingArity(ids, call.args.size)
+            }
+        }
+        if (recv == "this") { return empty }
+        // A named instance receiver may not identify its type in the parsed AST.
+        let candidates = if (recv.isEmpty()) { byScopeAndName.get("::${name}") } else { byBareName.get(name) }
+        return matchingArity(candidates ?? return empty, call.args.size)
     }
 
-    private func callMustCheck(call: CallExpr, ownerType: String, currentFn: Option<FuncDecl>): Bool {
-        if (isDirectCheckNode(call)) { return true }
+    private func callChecks(call: CallExpr, ownerType: String, currentFn: Option<FuncDecl>, must!: Bool): Bool {
         let ids = resolveCalleeIds(call, ownerType, currentFn)
-        if (ids.isEmpty()) { return false }
-        for (id in ids) {
-            if (!helperMust[id]) { return false }
+        // Only use the library naming convention if no matching helper shadows it.
+        if (ids.isEmpty()) {
+            let (_, name) = extractCallTarget(call) ?? return false
+            return isAssertionCallName(name)
         }
-        return true
+        for (id in ids) {
+            if (must && !helperMust[id]) { return false }
+            if (!must && helperAny[id]) { return true }
+        }
+        return must
     }
 
     private func nodeHasAnyCheck(root: Node, ownerType: String, currentFn: Option<FuncDecl>): Bool {
@@ -414,13 +417,15 @@ private class TestQualityAnalyzer {
         Walker(root, visitPre: { node: Node =>
             if (found[0]) { return VisitAction.STOP_NOW }
             // Do not credit an uncalled local function declaration inside the body.
-            if ((node as FuncDecl).isSome()) { return VisitAction.SKIP_CHILDREN }
-            if (isDirectCheckNode(node)) {
+            if ((node as FuncDecl).isSome() || (node as LambdaExpr).isSome()) {
+                return VisitAction.SKIP_CHILDREN
+            }
+            if (isAssertionMacro(node)) {
                 found[0] = true
                 return VisitAction.STOP_NOW
             }
             if (let Some(call) <- (node as CallExpr)) {
-                if (callHasAnyCheck(call, ownerType, currentFn)) {
+                if (callChecks(call, ownerType, currentFn, must: false)) {
                     found[0] = true
                     return VisitAction.STOP_NOW
                 }
@@ -431,15 +436,12 @@ private class TestQualityAnalyzer {
     }
 
     private func evalSeq(nodes: ArrayList<Node>, ownerType: String, currentFn: Option<FuncDecl>): CheckFlow {
-        var fallthrough = true
-        var returned = false
+        var flow = FLOW_UNCHECKED
         for (item in nodes) {
-            if (!fallthrough) { break }
-            let res = evalFlow(item, ownerType, currentFn)
-            returned = returned || res.returned
-            fallthrough = res.fallthrough
+            if (!flow.fallthrough) { break }
+            flow = flow.followedBy(evalFlow(item, ownerType, currentFn))
         }
-        return CheckFlow(fallthrough, returned)
+        return flow
     }
 
     private func evalFlow(node: Node, ownerType: String, currentFn: Option<FuncDecl>): CheckFlow {
@@ -447,29 +449,21 @@ private class TestQualityAnalyzer {
         if ((node as FuncDecl).isSome() || (node as LambdaExpr).isSome()) {
             return FLOW_UNCHECKED
         }
-        if (isDirectCheckNode(node)) {
+        if (isAssertionMacro(node)) {
             return FLOW_CHECKED
         }
         if (let Some(call) <- (node as CallExpr)) {
             // Arguments evaluate before the call itself.
-            var argFallthrough = true
-            var argReturned = false
+            var flow = FLOW_UNCHECKED
             for (arg in call.args) {
-                if (!argFallthrough) { break }
-                let r = evalFlow(arg, ownerType, currentFn)
-                argReturned = argReturned || r.returned
-                argFallthrough = r.fallthrough
+                if (!flow.fallthrough) { return flow }
+                flow = flow.followedBy(evalFlow(arg, ownerType, currentFn))
             }
-            if (!argFallthrough) { return CheckFlow(false, argReturned) }
             if (let Some(base) <- call.baseFunc) {
-                let b = evalFlow(base, ownerType, currentFn)
-                argReturned = argReturned || b.returned
-                if (!b.fallthrough) { return CheckFlow(false, argReturned) }
+                flow = flow.followedBy(evalFlow(base, ownerType, currentFn))
             }
-            if (callMustCheck(call, ownerType, currentFn)) {
-                return CheckFlow(false, argReturned)
-            }
-            return CheckFlow(true, argReturned)
+            if (callChecks(call, ownerType, currentFn, must: true)) { return flow.followedBy(FLOW_CHECKED) }
+            return flow
         }
         if (let Some(block) <- (node as Block)) {
             return evalSeq(block.body, ownerType, currentFn)
@@ -490,15 +484,14 @@ private class TestQualityAnalyzer {
             return FLOW_CHECKED
         }
         if ((node as JumpExpr).isSome()) {
-            // break / continue exits the current loop iteration without asserting.
-            return FLOW_UNCHECKED
+            return CheckFlow(false, false, jumped: true)
         }
         if (let Some(ifExpr) <- (node as IfExpr)) {
-            var condRet = false
+            var condition = FLOW_UNCHECKED
             if (let Some(cond) <- ifExpr.condExpr) {
                 let c = evalFlow(cond, ownerType, currentFn)
                 if (!c.fallthrough) { return c }
-                condRet = c.returned
+                condition = c
             }
             let thenRes = if (let Some(tb) <- ifExpr.thenBody) {
                 evalFlow(tb, ownerType, currentFn)
@@ -510,21 +503,19 @@ private class TestQualityAnalyzer {
             } else {
                 FLOW_UNCHECKED
             }
-            return CheckFlow(thenRes.fallthrough || elseRes.fallthrough,
-                condRet || thenRes.returned || elseRes.returned)
+            return condition.followedBy(thenRes.either(elseRes))
         }
         if (let Some(matchExpr) <- (node as MatchExpr)) {
-            var selRet = false
+            var selector = FLOW_UNCHECKED
             if (let Some(sel) <- matchExpr.selector) {
                 let s = evalFlow(sel, ownerType, currentFn)
                 if (!s.fallthrough) { return s }
-                selRet = s.returned
+                selector = s
             }
             if (matchExpr.matchCases.isEmpty() && matchExpr.matchCaseOthers.isEmpty()) {
-                return CheckFlow(true, selRet)
+                return selector
             }
-            var anyFallthrough = false
-            var anyReturned = selRet
+            var arms = FLOW_CHECKED
             var hasCatchAll = false
             for (mc in matchExpr.matchCases) {
                 if (mc.patternGuard.isNone()) {
@@ -539,8 +530,7 @@ private class TestQualityAnalyzer {
                 } else {
                     FLOW_UNCHECKED
                 }
-                anyFallthrough = anyFallthrough || armRes.fallthrough
-                anyReturned = anyReturned || armRes.returned
+                arms = arms.either(armRes)
             }
             for (mco in matchExpr.matchCaseOthers) {
                 if (let Some(cond) <- mco.matchExpr) {
@@ -553,58 +543,43 @@ private class TestQualityAnalyzer {
                 } else {
                     FLOW_UNCHECKED
                 }
-                anyFallthrough = anyFallthrough || armRes.fallthrough
-                anyReturned = anyReturned || armRes.returned
+                arms = arms.either(armRes)
             }
             // Selectorless match without a wildcard branch can fall through unmatched.
             if (matchExpr.selector.isNone() && !hasCatchAll) {
-                anyFallthrough = true
+                arms = arms.either(FLOW_UNCHECKED)
             }
-            return CheckFlow(anyFallthrough, anyReturned)
+            return selector.followedBy(arms)
         }
         if (let Some(whileExpr) <- (node as WhileExpr)) {
-            var condRet = false
+            var condition = FLOW_UNCHECKED
             if (let Some(cond) <- whileExpr.condExpr) {
                 let c = evalFlow(cond, ownerType, currentFn)
                 if (!c.fallthrough) { return c }
-                condRet = c.returned
+                condition = c
             }
             var bodyRet = false
             if (let Some(body) <- whileExpr.body) {
                 bodyRet = evalFlow(body, ownerType, currentFn).returned
             }
-            return CheckFlow(true, condRet || bodyRet)
+            return condition.followedBy(CheckFlow(true, bodyRet))
         }
         if (let Some(doWhile) <- (node as DoWhileExpr)) {
-            var bodyRet = false
-            if (let Some(body) <- doWhile.body) {
-                let b = evalFlow(body, ownerType, currentFn)
-                if (!b.fallthrough) { return b }
-                bodyRet = b.returned
-            }
+            var flow = FLOW_UNCHECKED
+            if (let Some(body) <- doWhile.body) { flow = evalFlow(body, ownerType, currentFn) }
             if (let Some(cond) <- doWhile.condExpr) {
-                let c = evalFlow(cond, ownerType, currentFn)
-                return CheckFlow(c.fallthrough, bodyRet || c.returned)
+                flow = flow.followedBy(evalFlow(cond, ownerType, currentFn))
             }
-            return CheckFlow(true, bodyRet)
+            return flow.afterLoop()
         }
         if (let Some(forExpr) <- (node as ForInExpr)) {
-            var srcRet = false
-            if (let Some(src) <- forExpr.inExpression) {
-                let s = evalFlow(src, ownerType, currentFn)
-                if (!s.fallthrough) { return s }
-                srcRet = s.returned
+            var source = FLOW_UNCHECKED
+            if (let Some(src) <- forExpr.inExpression) { source = evalFlow(src, ownerType, currentFn) }
+            if (let Some(body) <- forExpr.body) {
+                let loop = evalFlow(body, ownerType, currentFn).afterLoop()
+                return source.followedBy(if (forInGuaranteedNonEmpty(forExpr)) { loop } else { loop.either(FLOW_UNCHECKED) })
             }
-            if (forInGuaranteedNonEmpty(forExpr)) {
-                if (let Some(body) <- forExpr.body) {
-                    let b = evalFlow(body, ownerType, currentFn)
-                    return CheckFlow(b.fallthrough, srcRet || b.returned)
-                }
-            } else if (let Some(body) <- forExpr.body) {
-                let b = evalFlow(body, ownerType, currentFn)
-                return CheckFlow(true, srcRet || b.returned)
-            }
-            return CheckFlow(true, srcRet)
+            return source
         }
         if (let Some(tryExpr) <- (node as TryExpr)) {
             // A finally block always executes on every exit path.
@@ -617,31 +592,18 @@ private class TestQualityAnalyzer {
             } else {
                 FLOW_UNCHECKED
             }
-            if (tryExpr.catchBlocks.isEmpty()) {
-                return tryRes
-            }
-            var anyFallthrough = tryRes.fallthrough
-            var anyReturned = tryRes.returned
-            for (cb in tryExpr.catchBlocks) {
-                let c = evalFlow(cb, ownerType, currentFn)
-                anyFallthrough = anyFallthrough || c.fallthrough
-                anyReturned = anyReturned || c.returned
-            }
-            return CheckFlow(anyFallthrough, anyReturned)
+            var flow = tryRes
+            for (cb in tryExpr.catchBlocks) { flow = flow.either(evalFlow(cb, ownerType, currentFn)) }
+            return flow
         }
         if (let Some(bin) <- (node as BinaryExpr)) {
             if (bin.op == TokenKind.AND || bin.op == TokenKind.OR || bin.op == TokenKind.COALESCING) {
-                var lhsRet = false
-                if (let Some(lhs) <- bin.leftExpr) {
-                    let l = evalFlow(lhs, ownerType, currentFn)
-                    if (!l.fallthrough) { return l }
-                    lhsRet = l.returned
-                }
-                var rhsRet = false
+                var flow = FLOW_UNCHECKED
+                if (let Some(lhs) <- bin.leftExpr) { flow = evalFlow(lhs, ownerType, currentFn) }
                 if (let Some(rhs) <- bin.rightExpr) {
-                    rhsRet = evalFlow(rhs, ownerType, currentFn).returned
+                    flow = flow.followedBy(FLOW_UNCHECKED.either(evalFlow(rhs, ownerType, currentFn)))
                 }
-                return CheckFlow(true, lhsRet || rhsRet)
+                return flow
             }
         }
         if ((node as SpawnExpr).isSome()) {
@@ -680,10 +642,21 @@ private class TestQualityAnalyzer {
         }
     }
 
-    private func checkSleepCalls(entry: TestCaseEntry, block: Block, findings: ArrayList<Finding>): Unit {
+    private func checkSleepCalls(entry: TestCaseEntry, fn: FuncDecl, block: Block, findings: ArrayList<Finding>,
+        visited: HashSet<Node>): Unit {
+        if (!visited.add(fn)) { return }
         let testName = entry.fn.identifier.Val()
         Walker(block, visitPre: { node: Node =>
+            if ((node as FuncDecl).isSome()) { return VisitAction.SKIP_CHILDREN }
             if (let Some(call) <- (node as CallExpr)) {
+                for (id in resolveCalleeIds(call, entry.ownerType, Some(fn))) {
+                    let local = helpers[id]
+                    if (local.enclosingFn.isSome()) {
+                        if (let Some(Some(body)) <- local.fn.funcBody?.body) {
+                            checkSleepCalls(entry, local.fn, body, findings, visited)
+                        }
+                    }
+                }
                 if (isSleepCall(call)) {
                     findings.add(Finding(entry.filePath, call.begin, call.end,
                         "G_TST_02_sleep_in_test", [testName]))
@@ -719,7 +692,7 @@ private class TestQualityAnalyzer {
             if (let Some(body) <- entry.fn.funcBody) {
                 if (let Some(block) <- body.body) {
                     if (checkSleep) {
-                        checkSleepCalls(entry, block, findings)
+                        checkSleepCalls(entry, entry.fn, block, findings, HashSet<Node>())
                     }
                     if (!entry.skipped && (checkAssertless || checkConditional)) {
                         let hasAny = nodeHasAnyCheck(block, entry.ownerType, Some(entry.fn))

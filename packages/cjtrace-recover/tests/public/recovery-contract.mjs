@@ -46,6 +46,12 @@ const utf8Out = await invoke('utf8-blank-paren', ['-m', utf8Map, '-f', utf8Trace
 check('utf8-and-blank-lines-and-paren-path',
   utf8Out.out === '异常: 详情\n\n    at default.ordinaryControl()(src/中文.cj:12)\n    at default.ordinaryControl()(src(1)/file.cj:9)\n',
   {actual: utf8Out.out});
+const crMap = path.join(work, 'cr-map'), crTrace = path.join(work, 'cr-trace');
+await fs.writeFile(crMap, 'foo a source.cj\rbar _a other.cj\r');
+await fs.writeFile(crTrace, 'at a(my file.cj:4)\rat _a(SOURCE:0)\r\n\rat a(SOURCE:1)\r');
+const cr = await invoke('bare-cr', ['-m', crMap, '-f', crTrace], 0);
+check('exact-before-underscore-and-spaces',
+  cr.out === 'at foo(my file.cj:4)\nat bar(other.cj)\n\nat foo(source.cj:1)\n', {actual: cr.out});
 await invoke('help', ['-h'], 0, 'Usage: cjtrace-recover');
 await invoke('version', ['-v'], 0, 'Cangjie Trace Recover:');
 await invoke('no-options', [], 1, 'Try:', true);

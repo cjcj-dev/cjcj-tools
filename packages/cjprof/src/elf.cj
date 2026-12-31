@@ -36,6 +36,8 @@ class ElfSymbol {
 }
 class ElfImage {
     let symbols = ArrayList<ElfSymbol>()
+    // Maximum inclusive address covered by each prefix of the sorted symbol table.
+    private let lastAddress = ArrayList<UInt64>()
     var dynamic = false
     init(file: String) {
         let c = Cursor(File.readFrom(file))
@@ -60,12 +62,25 @@ class ElfImage {
             }
         }
         let sorted=symbols.toArray(); sort(sorted,by:{a,b => a.address.compare(b.address)},stable:true,descending:false)
-        symbols.clear(); for(s in sorted){symbols.add(s)}
+        symbols.clear()
+        var last: UInt64 = 0
+        for (s in sorted) {
+            symbols.add(s)
+            let end = if (s.size - 1 > UInt64.Max - s.address) { UInt64.Max } else { s.address + (s.size - 1) }
+            if (end > last) { last = end }
+            lastAddress.add(last)
+        }
     }
     func symbol(address: UInt64): String {
         var lo: Int64=0; var hi=symbols.size
         while(lo<hi){let mid=lo+(hi-lo)/2;if(symbols[mid].address<=address){lo=mid+1}else{hi=mid}}
-        if(lo>0){let s=symbols[lo-1];if(address-s.address<s.size){return demangleSymbol(s.name)}}
+        // A shorter, later symbol can end inside an enclosing function.
+        while (lo > 0) {
+            lo--
+            if (lo < lastAddress.size && lastAddress[lo] < address) { break }
+            let s = symbols[lo]
+            if (address - s.address < s.size) { return demangleSymbol(s.name) }
+        }
         return ""
     }
 }
@@ -75,12 +90,13 @@ class ProcessMap {
     let base: UInt64
     let file: String
     let image: Option<ElfImage>
+    // Address resolutions expire with this mapping, even when its range is reused.
+    let names = HashMap<UInt64, String>()
     init(start:UInt64,end:UInt64,base:UInt64,file:String,image:Option<ElfImage>){this.start=start;this.end=end;this.base=base;this.file=file;this.image=image}
 }
 class SymbolResolver {
     let maps=ArrayList<ProcessMap>()
     let images=HashMap<String,Option<ElfImage>>()
-    let names=HashMap<UInt64,String>()
     func refresh(pid:Int32):Unit {
         let text=String.fromUtf8(File.readFrom("/proc/${pid}/maps"))
         let current=ArrayList<ProcessMap>();let bases=HashMap<String,UInt64>()
@@ -98,12 +114,19 @@ class SymbolResolver {
         maps.clear();for(m in current){maps.add(m)}
     }
     func resolve(address:UInt64):String {
-        if(let Some(name)<-names.get(address)){return name}
-        for(m in maps where address>=m.start && address<m.end){
+        // /proc lists disjoint mappings in ascending address order.
+        var lo = 0
+        var hi = maps.size
+        while (lo < hi) {
+            let mid = lo + (hi - lo) / 2
+            let m = maps[mid]
+            if (address < m.start) { hi = mid; continue }
+            if (address >= m.end) { lo = mid + 1; continue }
+            if (let Some(name) <- m.names.get(address)) { return name }
             let dynamic=m.image?.dynamic ?? true; let relative=if(dynamic){address-m.base}else{address}
             var name=m.image?.symbol(relative) ?? ""
             if(name.isEmpty()){let parts=m.file.split("/");name="[${parts[parts.size-1]}+0x${hex(relative)}]"}
-            names[address]=name;return name
+            m.names[address]=name;return name
         };return ""
     }
 }

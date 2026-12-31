@@ -113,4 +113,43 @@ main(args: Array<String>) {
     check(percent(1, 3) == "33.33", "percent exact round down")
     check(percent(2, 3) == "66.67", "percent exact round up")
     check(percent(0, 0) == "0.00", "percent zero total")
+
+    let stub = Array<UInt8>(64, repeat: 0)
+    stub[0] = 127; stub[1] = 69; stub[2] = 76; stub[3] = 70
+    stub[4] = 2; stub[5] = 1; stub[58] = 64
+    let elfPath = args[0] + "/stub.elf"
+    File.writeTo(elfPath, stub)
+    let image = ElfImage(elfPath)
+    image.symbols.add(ElfSymbol(100, 50, "outer"))
+    image.symbols.add(ElfSymbol(110, 5, "inner"))
+    check(image.symbol(110) == "inner", "most specific live symbol")
+    check(image.symbol(115) == "outer" && image.symbol(120) == "outer", "enclosing symbol after nested end")
+    check(image.symbol(150).isEmpty(), "half-open symbol interval")
+
+    let resolver = SymbolResolver()
+    resolver.maps.add(ProcessMap(10, 20, 10, "/A", None))
+    check(resolver.resolve(12) == "[A+0x2]", "initial mapping")
+    resolver.maps.clear()
+    resolver.maps.add(ProcessMap(10, 20, 10, "/B", None))
+    check(resolver.resolve(12) == "[B+0x2]", "same address after replacement")
+
+    let samples = ProfileWriter()
+    samples.sample(["loop", "loop"])
+    samples.sample(["loop"])
+    samples.sample(["loop", "caller"])
+    let samplePath = args[0] + "/recursive.data"
+    samples.write(samplePath, 1000)
+    let profile = Profile.load(samplePath)
+    let report = SampleReport(profile)
+    let counts = report.flatCounts()
+    check(counts["loop"].children == 3 && counts["loop"].self == 3, "inclusive recursion and singleton leaves")
+    check(counts["caller"].children == 1 && counts["caller"].self == 0, "caller only")
+    var recursive = false
+    for (stack in report.stacks) {
+        if (stack.names.size == 2 && stack.names[1] == "loop") { recursive = true }
+    }
+    check(recursive, "preserve recursion in stack views")
+    profile.frames[1] = StackFrame(99, 0, 0)
+    check(SampleReport(profile).flatCounts().contains("[unknown #99]"), "retain missing symbol identity")
+    check(profile.text(0).isEmpty(), "optional source file remains absent")
 }

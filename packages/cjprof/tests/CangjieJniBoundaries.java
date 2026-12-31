@@ -56,11 +56,15 @@ public class CangjieJniBoundaries {
         for(ConstructorDiffNode d:diffs) {
             check(u(d.getBaseTotalSize())==0x80000000L,"diff base total boundary");
             check(u(d.getTargetTotalSize())==0xffffffffL,"diff target saturated total");
+            check(d.getAddedCount()==1&&d.getRemovedCount()==0,"target-only instance added");
             check(u(d.getAddedSize())==0x80000000L&&u(d.getRemovedSize())==0,"diff cumulative uint32 sizes");
             check(d.getSizeDelta()==0x80000000L,"diff signed long delta from uint32 fields");
             ConstructorDiffNode page=Cjprof.expandConstructorDiffNode(base,target,d.getId(),0,100);
+            check(page.getChildAddedStates().equals(Collections.singletonList(true)),"target-only child state");
             check(u(page.getBaseTotalSize())==0x80000000L&&u(page.getTargetTotalSize())==0xffffffffL,"expanded diff totals");
         }
+        ConstructorDiffNode reverse=Cjprof.querySnapshotComparison(target,base).get(0);
+        check(reverse.getRemovedCount()==1&&reverse.getSizeDelta()==-0x80000000L,"reverse comparison removes instance");
         System.out.println("JNI boundaries "+checks+" assertions; failed="+failed);
         if(failed>0)System.exit(1);
     }

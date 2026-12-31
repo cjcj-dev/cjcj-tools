@@ -14,6 +14,9 @@ function run(label,argv,expected=0){
  assert.equal(p.status,expected,label+' '+p.stderr);return p;
 }
 const cases=[
+ {name:'closing-comment',width:120,input:'main(){println(7 // hi\n)}\n',output:'7',pattern:/7 \/\/ hi\n\s*\)/},
+ {name:'interpolation-comment',width:120,input:'main(){let s="""\n  ${3+4 // foo\n}\n"""\nprintln(s)}\n',output:'  7',pattern:/3 \+ 4 \/\/ foo\n\s*\}/},
+ {name:'wrapped-parameters',width:20,input:'func f(a:Int64,b:Int64):Int64{a+b}\nmain(){println(f(3,4))}\n',output:'7',pattern:/a: Int64,\n/},
  {name:'fill-arguments',width:32,input:'func f(a:Int64,b:Int64,c:Int64,d:Int64):Int64{a+b+c+d}\nmain(){let n=f(10000,20000,30000,40000)\nprintln(n)}\n',output:'100000',pattern:/f\(10000, 20000,\n\s+30000, 40000\)/},
  {name:'exact-width-control',width:32,input:'func f(a:Int64,b:Int64,c:Int64):Int64{a+b+c}\nmain(){println(f(1000,2000,3000))}\n',output:'6000',pattern:/    println\(f\(1000, 2000, 3000\)\)/},
  {name:'suffix-budget',width:25,input:'main(){println((100+200+300+400))}\n',output:'1000'},

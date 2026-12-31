@@ -140,7 +140,9 @@ class Options {
                 case "-m" => modules = value
                 case "-e" => exclusions = value
                 case "--import-path" => importPath = value
-                case "--ratchet-diff" | "--baseline" => ratchetBaseline = value
+                case "--ratchet-diff" | "--baseline" =>
+                    if (value.isEmpty()) { fail(tr("Option requires an argument: " + name, "选项需要参数：" + name)) }
+                    ratchetBaseline = value
                 case "--target" | "--cfg" | "--target-features" =>
                     frontendOptions.add(name); frontendOptions.add(value)
                 case "--compile-option" => frontendOptions.add(value)

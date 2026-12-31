@@ -96,7 +96,10 @@ class Profile {
         if (let Some(c) <- classes.get(id)) { return c }
         let c = HeapClass(); classes[id] = c; return c
     }
-    func text(id: UInt64): String { strings.get(id) ?? "" }
+    func text(id: UInt64): String {
+        // Zero is also used for absent optional metadata such as the source file.
+        strings.get(id) ?? if (id == 0) { "" } else { "[unknown #${id}]" }
+    }
     func metadataSize(): Int64 { if (version == 1) { 8 } else { 4 } }
     static func load(path: String): Profile {
         let p = Profile()

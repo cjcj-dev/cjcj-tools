@@ -150,7 +150,11 @@ class Syntax {
                 }
             }
             if (let Some(params) <- (node as FuncParamList)) {
-                if (params.params.size >= 2 && params.rightParenPos.line != params.params[params.params.size - 1].end.line) {
+                // A width-driven wrap can leave the first parameter beside the opener.
+                // Only preserve a vertical list when the opener was on its own line.
+                if (params.params.size >= 2 && params.leftParenPos.line != params.params[0].begin.line &&
+                    params.rightParenPos.line != params.params[params.params.size - 1].end.line &&
+                    separateLines(params.params)) {
                     addPosition(multiline, params.leftParenPos)
                 }
             }
@@ -345,6 +349,23 @@ class Syntax {
         addPosition(angles, left); addPosition(angles, right)
     }
 
+    // cjlint applies an ignore directive to the code on its physical line.
+    // Compare token indices so unrelated lines can still move during formatting.
+    func directiveLines(): String {
+        let ranges = StringBuilder()
+        for (i in 0..tokens.size) {
+            let t = tokens[i]
+            if (t.token.kind != TokenKind.COMMENT || !t.text.contains("cjlint-ignore")) { continue }
+            let line = t.token.Begin().line
+            var first = i
+            var last = i
+            while (first > 0 && tokens[first - 1].token.End().line == line) { first-- }
+            while (last + 1 < tokens.size && tokens[last + 1].token.Begin().line == line) { last++ }
+            ranges.append("${first}-${last},")
+        }
+        return ranges.toString()
+    }
+
     func sameProgram(other: Syntax): Bool {
         if (!other.valid) { difference = "formatted source failed to parse"; return false }
         if (shape.size != other.shape.size) { difference = "AST size changed"; return false }
@@ -359,6 +380,7 @@ class Syntax {
         }
         if (commentsBefore.size != commentsAfter.size) { difference = "comment count changed"; return false }
         for (i in 0..commentsBefore.size) { if (commentsBefore[i] != commentsAfter[i]) { difference = "comment text changed at ${i}"; return false } }
+        if (directiveLines() != other.directiveLines()) { difference = "cjlint-ignore attachment changed"; return false }
         if (before.size != after.size) { difference = "token count changed"; return false }
         for (i in 0..before.size) {
             if (before[i].token.kind != after[i].token.kind || tokenKey(before[i]) != other.tokenKey(after[i])) {
