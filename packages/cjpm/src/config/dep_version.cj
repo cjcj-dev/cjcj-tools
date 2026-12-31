@@ -16,7 +16,11 @@ public class SingleVersion <: Comparable<SingleVersion> & ToString {
         public var majorVersion: Int64,
         public var minorVersion: Int64,
         public var patchVersion: Int64
-    ) {}
+    ) {
+        if (majorVersion < 0 || minorVersion < 0 || patchVersion < 0) {
+            throw IllegalArgumentException(tr("Negative version component", "版本号分量不能为负数"))
+        }
+    }
 
     public init() {
         this.majorVersion = 0
@@ -31,6 +35,9 @@ public class SingleVersion <: Comparable<SingleVersion> & ToString {
     }
 
     public init(version: String) {
+        if (!isValidVersion(version)) {
+            throw IllegalArgumentException(tr("Invalid version '${version}'", "无效的版本号 '${version}'"))
+        }
         let verArr = version.split(".")
         this.majorVersion = Int64.parse(verArr[0])
         this.minorVersion = Int64.parse(verArr[1])
@@ -122,12 +129,12 @@ public class RequireVersion {
     let ranges: ArrayList<RequireRange> = ArrayList<RequireRange>()
 
     public init(name: String, versionStr: String) {
-        // delete all whitespace
-        // version is checked by regex
-        let rawStr = String.join(versionStr.split(" "))
-
-        // split into single version or version range
-        let brokenRequireArr = rawStr.split(",")
+        // Index entries can bypass manifest validation. Check the entire union
+        // before pairing range endpoints or removing their delimiters.
+        if (!isValidRequirement(versionStr)) {
+            throw NoneValueException(tr("Invalid version requirement '${versionStr}'", "无效的版本要求 '${versionStr}'"))
+        }
+        let brokenRequireArr = versionStr.split(",").map { part => part.trimAscii() }
         var index = 0
         while (index < brokenRequireArr.size) {
             if (!brokenRequireArr[index].startsWith("[") && !brokenRequireArr[index].startsWith("(")) {
@@ -141,7 +148,7 @@ public class RequireVersion {
             // create a RequireRange and make it an closed interval
             var valid = true
             let floorSign = brokenRequireArr[index][..1]
-            let floorStr = brokenRequireArr[index].removePrefix(floorSign)
+            let floorStr = brokenRequireArr[index].removePrefix(floorSign).trimAscii()
             let floor = if (floorStr.isEmpty()) { SingleVersion.minVersion() } else { SingleVersion(floorStr) }
             if (!floorStr.isEmpty() && (floorSign == "(")) {
                 if (floor == SingleVersion.maxVersion()) {
@@ -152,7 +159,7 @@ public class RequireVersion {
             }
 
             let ceilSign = brokenRequireArr[index + 1][brokenRequireArr[index + 1].size - 1..]
-            let ceilStr = brokenRequireArr[index + 1].removeSuffix(ceilSign)
+            let ceilStr = brokenRequireArr[index + 1].removeSuffix(ceilSign).trimAscii()
             let ceil = if (ceilStr.isEmpty()) { SingleVersion.maxVersion() } else { SingleVersion(ceilStr) }
             if (!ceilStr.isEmpty() && (ceilSign == ")")) {
                 if (ceil == SingleVersion.minVersion()) {

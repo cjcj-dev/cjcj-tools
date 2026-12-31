@@ -57,3 +57,45 @@ func filterGraphRecomputesNewlyExposedRoots(): Unit {
     @Assert(subRoots.contains("D"))
     @Assert(!subRoots.contains("C"))
 }
+
+@Test
+func invalidPredecessorsLeaveBuilderUnchanged(): Unit {
+    for (incoming in [["B"], ["A", "unknown"]]) {
+        let builder = DAG<String, Int64>.builder()
+        builder.add("A")
+        var rejected = false
+        try { builder.add("B", incoming: incoming) } catch (_: IllegalArgumentException) { rejected = true }
+        @Expect(rejected)
+        @Expect(builder.finish().outcoming("A").isEmpty())
+        @Expect(builder.finish().toposort.size, 1)
+        builder.add("B", incoming: ["A"])
+        @Expect(builder.finish().incoming("B")[0], "A")
+    }
+}
+
+@Test
+func filterGraphKeepsDatalessVerticesAndTheirEdges(): Unit {
+    let builder = DAG<String, Int64>.builder()
+    builder.add("A")
+    builder.add("B", incoming: ["A"], data: 2)
+    let dag = builder.finish().incomingClosure(["B"])
+    @Expect(dag.roots[0], "A")
+    @Expect(dag.incoming("B")[0], "A")
+    @Expect(!dag.data.contains("A"))
+    @Expect(dag.data["B"], 2)
+    let withData = dag.filterGraph { _, value => value.isSome() }
+    @Expect(withData.roots[0], "B")
+    @Expect(withData.toposort.size, 1)
+}
+
+@Test
+func filterVerticesCanBridgeADatalessVertex(): Unit {
+    let builder = DAG<String, Int64>.builder()
+    builder.add("A")
+    builder.add("B", incoming: ["A"])
+    builder.add("C", incoming: ["B"], data: 3)
+    let dag = builder.finish().filterVertices { id, value => id == "A" || value.isSome() }
+    @Expect(dag.toposort.size, 2)
+    @Expect(dag.incoming("C")[0], "A")
+    @Expect(!dag.data.contains("A"))
+}

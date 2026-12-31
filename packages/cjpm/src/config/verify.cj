@@ -181,6 +181,7 @@ func cLibNameCheck(text: String, path: String): Bool {
 }
 
 private let versionPattern = Regex(REGEXP_VERSION)
+private let requirementPattern = Regex(REGEXP_DEP_REQUIRE)
 private let longComponent = Regex("[0-9]{19,}")
 
 // After syntax validation, only components with at least 19 digits can exceed Int64.Max.
@@ -194,6 +195,10 @@ private func versionComponentsInRange(text: String): Bool {
 
 public func isValidVersion(text: String): Bool {
     versionPattern.matches(text) && versionComponentsInRange(text)
+}
+
+func isValidRequirement(text: String): Bool {
+    requirementPattern.matches(text) && versionComponentsInRange(text)
 }
 
 // Check version in cjpm.toml.
@@ -222,7 +227,7 @@ func centralVersionCheck(name: String, text: String, path: String): Bool {
             "错误：${path} 中的中心仓依赖名不能为空"))
         return false
     }
-    if (Regex(REGEXP_DEP_REQUIRE).matches(text) && versionComponentsInRange(text)) { return true }
+    if (isValidRequirement(text)) { return true }
     eprintln(tr("Error: version '${text}' for central repository dependency '${name}' in ${path} " +
         "is wrong, the example is '1.2.3', '[1.2.3, 1.4.5)' or '(, 1.0.0), [2.0.0, )'",
         "错误：${path} 中的中心仓依赖 '${name}' 的版本 '${text}' 不正确，示例：'1.2.3'、'[1.2.3, 1.4.5)' 或 '(, 1.0.0), [2.0.0, )'"))

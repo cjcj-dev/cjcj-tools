@@ -1055,42 +1055,49 @@ public enum TaskId <: Serializable<TaskId> & ToString {
     }
 
     static func fromString(value: String): TaskId {
-        let splitted = value.split("~", 2)
-        let values = splitted[1].split("|")
-        match (splitted[0]) {
-            case "read" => TaskId.ReadPackageSource(values[0], values.get(1) ?? "")
+        let parts = value.split("~", 2, removeEmpty: false)
+        if (parts.size != 2 || parts[0].isEmpty()) { throw DataModelException("Missing task ID tag or separator") }
+
+        // Legacy entries omit the directory. When present it owns the
+        // entire remainder, including any further '|' or '~' characters.
+        func fields(required: Int64): Array<String> {
+            let values = parts[1].split("|", required + 1, removeEmpty: false)
+            // An unset native target is encoded as an empty field.
+            if (values.size < required || values[0].isEmpty()) {
+                throw DataModelException("Missing field in ${parts[0]} task ID")
+            }
+            values
+        }
+        func flag(text: String): Bool {
+            Bool.tryParse(text) ?? throw DataModelException("Invalid flag in ${parts[0]} task ID")
+        }
+
+        match (parts[0]) {
+            case "read" =>
+                let values = fields(1)
+                TaskId.ReadPackageSource(values[0], values.get(1) ?? "")
             // Older package-wide option IDs remain readable but do not match
             // the new invocation-specific IDs, so their dependents rebuild.
-            case "options" => TaskId.ReadCompilerOptions(splitted[1])
-            case "compile" =>
-                TaskId.Compile(
-                    values[0],
-                    values[1],
-                    Bool.parse(values[2]),
-                    Bool.parse(values[3]),
-                    OutputType.fromString(values[4]),
-                    values.get(5) ?? ""
-                )
+            case "options" =>
+                if (parts[1].isEmpty()) { throw DataModelException("Missing compiler options task ID") }
+                TaskId.ReadCompilerOptions(parts[1])
+            case "compile" | "link" =>
+                let values = fields(5)
+                let debug = flag(values[2])
+                let mock = flag(values[3])
+                let output = OutputType.fromString(values[4])
+                let dir = values.get(5) ?? ""
+                if (parts[0] == "compile") {
+                    TaskId.Compile(values[0], values[1], debug, mock, output, dir)
+                } else {
+                    TaskId.Link(values[0], values[1], debug, mock, output, dir)
+                }
             case "build-script" => TaskId.BuildScriptCompile
             case "monitor" =>
-                TaskId.Monitor(
-                    values[0],
-                    values[1],
-                    Bool.parse(values[2]),
-                    Bool.parse(values[3]),
-                    values.get(4) ?? ""
-                )
-            case "link" =>
-                TaskId.Link(
-                    values[0],
-                    values[1],
-                    Bool.parse(values[2]),
-                    Bool.parse(values[3]),
-                    OutputType.fromString(values[4]),
-                    values.get(5) ?? ""
-                )
+                let values = fields(4)
+                TaskId.Monitor(values[0], values[1], flag(values[2]), flag(values[3]), values.get(4) ?? "")
             case _ => Unknown(value)
-         }
+        }
     }
 
     public static func deserialize(dm: DataModel): TaskId {

@@ -19,8 +19,14 @@ public class DAGBuilder<K, V> where K <: Hashable & Equatable<K> {
     init() { }
 
     public func add(id: K, incoming!: Array<K> = [], data!: ?V = None): Unit {
+        // Only previously added vertices may precede this one. Validate the
+        // whole list before updating any reverse edges, also in release builds.
+        for (node in incoming) {
+            if (node == id || !graph.contains(node)) {
+                throw IllegalArgumentException("Invalid DAG predecessor")
+            }
+        }
         assertion { !graph.contains(id) }
-        assertion { graph.contains(all: incoming) }
 
         if (graph.contains(id)) {
             return
@@ -30,7 +36,7 @@ public class DAGBuilder<K, V> where K <: Hashable & Equatable<K> {
             roots.add(id)
         }
 
-        for (node in incoming where graph.contains(node)) {
+        for (node in incoming) {
             let (_, out) = graph[node]
             out.add(id)
         }
@@ -93,15 +99,17 @@ public class DAG<K, V> where K <: Hashable & Equatable<K> {
         DAGBuilder()
     }
 
-    public func filterGraph(cond: (K, V) -> Bool): DAG<K, V> {
-        let _data = _data.iterator().filter { it => cond(it[0], it[1]) } |> collectHashMap
+    public func filterGraph(cond: (K, ?V) -> Bool): DAG<K, V> {
+        let toposort = this.toposort.iterator().filter { id => cond(id, _data.get(id)) } |> collectArray
+        let kept = HashSet<K>(toposort)
+        let filteredData = _data.iterator().filter { it => kept.contains(it[0]) } |> collectHashMap
 
         let graph = graph.iterator().filterMap { it: (K, Node<K>) =>
             let (id, state) = it
-            if (!cond(id, this._data[id])) { 
+            if (!kept.contains(id)) {
                 return None<(K, Node<K>)>
             }
-            return (id, state.filterEdges { it => cond(it, this._data[it] )} )
+            return (id, state.filterEdges { it => kept.contains(it) })
         } |> collectHashMap
 
         let filteredRoots = graph.iterator().filterMap { it: (K, Node<K>) =>
@@ -109,21 +117,17 @@ public class DAG<K, V> where K <: Hashable & Equatable<K> {
             if (state.indeg.isEmpty()) { Some(id) } else { None<K> }
         } |> collectHashSet
 
-        let toposort = toposort.iterator().filter { it => cond(it, this._data[it]) } |> collectArray
-
-        DAG<K, V>(graph, filteredRoots, toposort, _data)
+        DAG<K, V>(graph, filteredRoots, toposort, filteredData)
     }
 
     /**
      * Remove verticies of the graph while preserving connectivity of unaffected verticies
      */
-    public func filterVertices(cond: (K, V) -> Bool): DAG<K, V> {
-        _ = _roots.iterator().filter { it => cond(it, this._data[it]) } |> collectHashSet
-        _ = _data.iterator().filter { it => cond(it[0], it[1]) } |> collectHashMap
+    public func filterVertices(cond: (K, ?V) -> Bool): DAG<K, V> {
         let removed = HashSet<K>()
 
         for (id in this.toposort) {
-            if (!cond(id, data[id])) {
+            if (!cond(id, data.get(id))) {
                 removed.add(id)
             }
         }

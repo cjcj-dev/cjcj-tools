@@ -108,3 +108,29 @@ func validateLockSourceRejectsEmptyGitUrlBeforeSelector(): Unit {
     @Assert(good.branch, Some("main"))
     @Assert(good.commitId, Some(commit))
 }
+
+@Test
+func singleVersionRequiresThreeUnsignedComponents(): Unit {
+    var negative = false
+    try { let _ = SingleVersion(0, -1, 0) } catch (_: IllegalArgumentException) { negative = true }
+    @Expect(negative)
+    for (text in ["-1.0.0", "1.-2.3", "1.2.-3", "1.2.3.4", "1.2.3.", "1", "1..3", "9223372036854775808.0.0"]) {
+        var rejected = false
+        try { let _ = SingleVersion(text) } catch (_: IllegalArgumentException) { rejected = true }
+        @Expect(rejected)
+    }
+}
+
+@Test
+func versionRequirementsValidateEveryEndpointBeforeDecoding(): Unit {
+    for (spec in ["[1.0.0,2.0.0!", "[,2.0.0]", "[1.0.0,]", "1.2.3,", "1.2.3, [1.0.0", "[1.0.0,",
+        "1.2.3.4", "(-1.0.0,)", "1.2.3,,2.3.4"]) {
+        var rejected = false
+        try { let _ = RequireVersion("pkg", spec) } catch (_: NoneValueException) { rejected = true }
+        @Expect(rejected)
+    }
+    let union = RequireVersion("pkg", "(, 1.0.0), [2.0.0, )")
+    @Expect(union.isMatchWith("0.0.0"))
+    @Expect(!union.isMatchWith("1.0.0"))
+    @Expect(union.isMatchWith("2.0.0"))
+}

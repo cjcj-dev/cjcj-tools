@@ -50,6 +50,19 @@ func documents(): Unit {
     var stale = false
     try { store.Change(uri, 3, [TextChange("stale")]) } catch (_: Exception) { stale = true }
     check(stale && store.Get(uri).text == replaced.text, "stale-version-refused")
+    check(ProtocolOffset("aaaa\r\nb", ProtocolPosition(0, 6)) == 4 &&
+        ProtocolOffset("aaaa", ProtocolPosition(2, 0)) == 4, "out-of-range-positions-clamp")
+    for (point in [ProtocolPosition(0, 6), ProtocolPosition(1, 0)]) {
+        var rejected = false
+        try {
+            store.Change(uri, 4, [TextChange("aaaa"), TextChange("X", range: (point, ProtocolPosition(0, 5)))])
+        } catch (_: IllegalArgumentException) { rejected = true }
+        check(rejected && store.Get(uri).version == 3 && store.Get(uri).text == replaced.text,
+            "reversed-clamped-range-atomic-" + point.line.toString())
+    }
+    let appended = store.Change(uri, 4, [TextChange("aaaa"),
+        TextChange("X", range: (ProtocolPosition(0, 5), ProtocolPosition(0, 6)))])
+    check(appended.text == "aaaaX", "ordered-clamped-range")
     store.Close(uri)
     var closed = false
     try { store.Get(uri) } catch (_: Exception) { closed = true }

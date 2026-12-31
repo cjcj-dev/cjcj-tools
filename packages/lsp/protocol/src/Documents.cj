@@ -24,7 +24,8 @@ public struct TextChange {
 }
 
 // LSP columns are UTF-16 code units; compiler positions are UTF-8 bytes.
-// Conversion happens once at the text boundary, before Parser sees a source.
+// Columns beyond a line clamp to its end and missing lines clamp to EOF.
+// Only positions on valid character boundaries round-trip through ProtocolPositionAt.
 public func ProtocolOffset(text: String, position: ProtocolPosition): Int64 {
     let bytes = text.toArray()
     var offset: Int64 = 0
@@ -81,9 +82,13 @@ public class DocumentStore {
         // only after the whole notification has passed range validation.
         for (change in changes) {
             if (let Some(range) <- change.range) {
-                let begin = ProtocolOffset(text, range[0])
-                let end = ProtocolOffset(text, range[1])
-                if (begin > end) { throw IllegalArgumentException("Reversed document range") }
+                let (start, finish) = range
+                // Clamping can map two distinct positions to the same offset.
+                if (start.line > finish.line || (start.line == finish.line && start.character > finish.character)) {
+                    throw IllegalArgumentException("Reversed document range")
+                }
+                let begin = ProtocolOffset(text, start)
+                let end = ProtocolOffset(text, finish)
                 text = text[0..begin] + change.text + text[end..text.size]
             } else { text = change.text }
         }

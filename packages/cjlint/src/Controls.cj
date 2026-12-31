@@ -112,15 +112,31 @@ class DiagnosticControls {
             fail(tr("Diagnostic exclusion config must be an object", "诊断排除配置必须是 JSON 对象"))
         }
     }
+    private func directiveText(line: String): ?String {
+        let marker = "cjlint-ignore"
+        var cursor = 0
+        while (let Some(offset) <- line[cursor..].indexOf(marker)) {
+            let index = cursor + offset
+            cursor = index + marker.size
+            if (index > 0 && line[index - 1] != b' ' && line[index - 1] != b'/' && line[index - 1] != b'*') {
+                continue
+            }
+            if (cursor == line.size || line[cursor] == b' ') { return line[cursor..] }
+        }
+        None
+    }
+
     func directives(source: String): ArrayList<IgnoreDirective> {
         let lexer = Lexer(source, DiagnosticEngine(), SourceManager())
         lexer.GetTokens()
         let output = ArrayList<IgnoreDirective>()
         let stack = ArrayList<IgnoreDirective>()
         for (comment in lexer.GetComments()) {
-            if (let Some(index) <- comment.Value().indexOf("cjlint-ignore")) {
-                let text = comment.Value()[index..].split("\n")[0].replace("\t", " ")
-                if (text != "cjlint-ignore" && !text.startsWith("cjlint-ignore ")) { continue }
+            let value = comment.Value()
+            if (!value.contains("cjlint-ignore")) { continue }
+            let lines = value.replace("\r\n", "\n").replace("\r", "\n").split("\n", removeEmpty: false)
+            for (offset in 0..lines.size) {
+                let text = directiveText(lines[offset].replace("\t", " ").removeSuffix("*/")) ?? continue
                 let rules = HashSet<String>()
                 var start = false
                 var end = false
@@ -132,7 +148,7 @@ class DiagnosticControls {
                         if (allRuleIds.contains(rule)) { rules.add(rule) }
                     }
                 }
-                let directive = IgnoreDirective(comment.Begin().line, rules, start)
+                let directive = IgnoreDirective(comment.Begin().line + offset, rules, start)
                 if (start) { stack.add(directive) }
                 else if (end) {
                     if (!stack.isEmpty()) {

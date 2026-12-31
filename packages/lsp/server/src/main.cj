@@ -10,7 +10,7 @@ import stdx.encoding.json.*
 import cangjie_lsp_core.*
 import cangjie_lsp_protocol.*
 import cjcj::basic.{DiagSeverity, applyLocaleOption, tr}
-import cjcj::frontend.{PluginDiagnosticRecord, PluginQuickFix}
+import cjcj::frontend.{PluginDiagnosticRecord, PluginQuickFix, PluginSpan}
 import cjcj::meta_transformation.PluginDiagSeverity
 
 // JSON-RPC lengths count bytes. The Windows CRT defaults pipes to text mode.
@@ -424,7 +424,7 @@ class SemanticSnapshot {
     func locationJson(location: SemanticLocation): JsonValue {
         return object([("uri", JsonString(documentUri(location.path))), ("range", rangeJson(location.start, location.end))])
     }
-    func pluginDiagnostic(semantic: SemanticDocument, record: PluginDiagnosticRecord, span: SemanticLocation): JsonValue {
+    private func pluginDiagnostic(record: PluginDiagnosticRecord, span: SemanticLocation): JsonObject {
         let severity: Int64 = match (record.severity) {
             case PluginDiagSeverity.ERROR => 1
             case PluginDiagSeverity.WARNING => 2
@@ -434,23 +434,15 @@ class SemanticSnapshot {
         let result = object([("range", rangeJson(span.start, span.end)), ("severity", JsonInt(severity)),
             ("source", JsonString(source)), ("message", JsonString(record.message))])
         if (!record.code.isEmpty()) { result.put("code", JsonString(record.code)) }
-        if (!record.related.isEmpty()) {
-            let related = JsonArray()
-            for (item in record.related) {
-                related.add(object([("location", locationJson(semantic.PluginLocation(item.span))),
-                    ("message", JsonString(item.message))]))
-            }
-            result.put("relatedInformation", related)
-        }
         result
     }
 
-    private func pluginEdit(semantic: SemanticDocument, fix: PluginQuickFix): JsonValue {
+    private func pluginEdit(resolve: (PluginSpan) -> SemanticLocation, fix: PluginQuickFix): JsonValue {
         // The plugin SDK encodes insertion as an empty span and deletion as
         // an empty replacement. Preserve edit order within each target URI.
         let changes = JsonObject()
         for (edit in fix.edits) {
-            let span = semantic.PluginLocation(edit.span)
+            let span = resolve(edit.span)
             let uri = documentUri(span.path)
             if (changes.get(uri).isNone()) { changes.put(uri, JsonArray()) }
             changes[uri].asArray().add(object([("range", rangeJson(span.start, span.end)),
@@ -664,23 +656,49 @@ class SemanticSnapshot {
         unit
     }
 
+    func addPluginDiagnostics(path: String, records: Array<PluginDiagnosticRecord>,
+        resolve: (PluginSpan) -> SemanticLocation, items: ArrayList<JsonValue>): Bool {
+        let published = HashMap<String, JsonObject>()
+        let related = HashSet<String>()
+        let fixes = HashSet<String>()
+        var hasError = false
+        for (record in records) {
+            let span = resolve(record.span)
+            if (span.path != path) { continue }
+            // Key the local diagnostic before adding related information. The
+            // raw ID distinguishes anonymous plugins from the fallback label.
+            let candidate = pluginDiagnostic(record, span)
+            let key = JsonArray([JsonString(record.pluginId), candidate]).toString()
+            if (!published.contains(key)) {
+                published[key] = candidate
+                items.add(candidate)
+                if (let PluginDiagSeverity.ERROR <- record.severity) { hasError = true }
+            }
+            let item = published[key]
+            for (info in record.related) {
+                let entry = object([("location", locationJson(resolve(info.span))), ("message", JsonString(info.message))])
+                if (!related.add(JsonArray([JsonString(key), entry]).toString())) { continue }
+                if (item.get("relatedInformation").isNone()) { item.put("relatedInformation", JsonArray()) }
+                item["relatedInformation"].asArray().add(entry)
+            }
+            for (fix in record.fixes) {
+                let edit = pluginEdit(resolve, fix)
+                let title = JsonString(fix.title)
+                if (!fixes.add(JsonArray([JsonString(key), title, edit]).toString())) { continue }
+                let action = object([("title", title), ("kind", JsonString("quickfix")),
+                    ("diagnostics", JsonArray([item])), ("edit", edit)])
+                if (!pluginActions.contains(path)) { pluginActions[path] = ArrayList<(SemanticLocation, JsonValue)>() }
+                pluginActions[path].add((span, action))
+            }
+        }
+        hasError
+    }
+
     private func publishAnalysis(semantic: SemanticDocument, extraWarnings!: Array<String> = []): Unit {
         let snapshot = semantic.snapshot
         let items = ArrayList<JsonValue>()
-        var hasError = false
-        for (record in semantic.pluginDiagnostics) {
-            let span = semantic.PluginLocation(record.span)
-            if (span.path != snapshot.uri) { continue }
-            let item = pluginDiagnostic(semantic, record, span)
-            if (let PluginDiagSeverity.ERROR <- record.severity) { hasError = true }
-            items.add(item)
-            for (fix in record.fixes) {
-                let action = object([("title", JsonString(fix.title)), ("kind", JsonString("quickfix")),
-                    ("diagnostics", JsonArray([item])), ("edit", pluginEdit(semantic, fix))])
-                if (!pluginActions.contains(span.path)) { pluginActions[span.path] = ArrayList<(SemanticLocation, JsonValue)>() }
-                pluginActions[span.path].add((span, action))
-            }
-        }
+        var hasError = addPluginDiagnostics(snapshot.uri, semantic.pluginDiagnostics,
+            { span => semantic.PluginLocation(span) }, items)
         for (diag in semantic.records where !semantic.IsPluginMirror(diag)) {
             let begin = if (diag.isRefactor) { diag.mainHint.range.begin } else { diag.start }
             let end = if (diag.isRefactor) { diag.mainHint.range.end } else { diag.end }

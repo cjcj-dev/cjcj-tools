@@ -24,7 +24,11 @@ function build(root, suffix) {
   }
   const plugin = 'compose_v2.' + suffix;
   const input = path.join(root, 'compose_v2.cj');
-  fs.copyFileSync(path.join(samples, 'compose_v2.cj'), input);
+  // Report the same diagnostic and fix twice through the real plugin channel.
+  const sample = fs.readFileSync(path.join(samples, 'compose_v2.cj'), 'utf8');
+  const repeated = sample.replace(/ctx\.report\(Diagnostic\([\s\S]*?\)\)\)\n/, 'for (_ in 0..2) { $& }\n');
+  assert.notEqual(repeated, sample);
+  fs.writeFileSync(input, repeated);
   run('compile', path.join(sdk, 'bin/cjc'), input,
     suffix === 'wasm' ? '--target=wasm32-wasi' : '--output-type=dylib', '-o', plugin);
   for (const [name, deps] of [['compose_rt', []], ['ui_lib', ['compose_rt']], ['app', ['ui_lib', 'compose_rt']]]) {

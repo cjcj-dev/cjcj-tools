@@ -359,12 +359,15 @@ class Syntax {
         for (i in 0..tokens.size) {
             let t = tokens[i]
             if (t.token.kind != TokenKind.COMMENT || !t.text.contains("cjlint-ignore")) { continue }
-            let line = t.token.Begin().line
-            var first = i
-            var last = i
-            while (first > 0 && tokens[first - 1].token.End().line == line) { first-- }
-            while (last + 1 < tokens.size && tokens[last + 1].token.Begin().line == line) { last++ }
-            ranges.append("${first}-${last},")
+            let lines = t.text.replace("\r\n", "\n").replace("\r", "\n").split("\n", removeEmpty: false)
+            for (offset in 0..lines.size where lines[offset].contains("cjlint-ignore")) {
+                let line = t.token.Begin().line + offset
+                var first = i
+                var last = i
+                while (first > 0 && tokens[first - 1].token.End().line == line) { first-- }
+                while (last + 1 < tokens.size && tokens[last + 1].token.Begin().line == line) { last++ }
+                ranges.append("${first}-${last},")
+            }
         }
         return ranges.toString()
     }
@@ -373,27 +376,21 @@ class Syntax {
         if (!other.valid) { difference = "formatted source failed to parse"; return false }
         if (shape.size != other.shape.size) { difference = "AST size changed"; return false }
         for (i in 0..shape.size) { if (shape[i] != other.shape[i]) { difference = "AST kind changed at ${i}"; return false } }
-        let before = ArrayList<Lexeme>(); let after = ArrayList<Lexeme>()
-        let commentsBefore = ArrayList<String>(); let commentsAfter = ArrayList<String>()
-        for (t in tokens) {
-            if (t.token.kind == TokenKind.COMMENT) { commentsBefore.add(commentKey(t.text)) } else { before.add(t) }
-        }
-        for (t in other.tokens) {
-            if (t.token.kind == TokenKind.COMMENT) { commentsAfter.add(commentKey(t.text)) } else { after.add(t) }
-        }
-        if (commentsBefore.size != commentsAfter.size) { difference = "comment count changed"; return false }
-        for (i in 0..commentsBefore.size) { if (commentsBefore[i] != commentsAfter[i]) { difference = "comment text changed at ${i}"; return false } }
-        if (directiveLines() != other.directiveLines()) { difference = "cjlint-ignore attachment changed"; return false }
-        if (before.size != after.size) { difference = "token count changed"; return false }
-        for (i in 0..before.size) {
-            if (before[i].token.kind != after[i].token.kind || tokenKey(before[i]) != other.tokenKey(after[i])) {
-                difference = "token changed at source line ${before[i].token.Begin().line}"; return false
+        // Compare the interleaved stream so a comment cannot cross a token.
+        if (tokens.size != other.tokens.size) { difference = "token count changed"; return false }
+        for (i in 0..tokens.size) {
+            let before = tokens[i]
+            let after = other.tokens[i]
+            if (before.token.kind != after.token.kind || tokenKey(before) != other.tokenKey(after)) {
+                difference = "token changed at source line ${before.token.Begin().line}"; return false
             }
         }
+        if (directiveLines() != other.directiveLines()) { difference = "cjlint-ignore attachment changed"; return false }
         return true
     }
 
     func tokenKey(token: Lexeme): String {
+        if (token.token.kind == TokenKind.COMMENT) { return commentKey(token.text) }
         if (let Some(expressions) <- interpolations.get(token.first)) {
             let key = StringBuilder()
             var cursor = token.first
@@ -405,7 +402,7 @@ class Syntax {
                     let nested = Syntax(this, body)
                     for (i in 1..nested.tokens.size - 1) {
                         let item = nested.tokens[i]
-                        let value = if (item.token.kind == TokenKind.COMMENT) { commentKey(item.text) } else { nested.tokenKey(item) }
+                        let value = nested.tokenKey(item)
                         key.append("${value.size}:${value}")
                     }
                     cursor = end
@@ -432,5 +429,5 @@ func commentKey(value: String): String {
         if (i > 0 && line.startsWith("*")) { line = line[1..].trimAsciiStart() }
         key += "\n" + line
     }
-    return (if (doc) { "/**" } else { "/*" }) + key.trimAscii()
+    return (if (doc) { "doc:" } else { "block:" }) + key.trimAscii()
 }

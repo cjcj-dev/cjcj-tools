@@ -628,3 +628,30 @@ func secondaryGuestStripsPrimaryFlagsSeparatedPairsAndComponentThreads(): Unit {
     @Assert(!staticOpts.contains("/tmp/a.wit"))
     @Assert(staticOpts.contains("--wasm-wide-arithmetic"))
 }
+
+@Test
+func taskIdsPreserveDirectoryDelimitersAndLegacyForms(): Unit {
+    for (id in [TaskId.ReadPackageSource("pkg", "src|extra~dir"),
+        TaskId.Compile("pkg", "native", true, false, Static, "|src|"),
+        TaskId.Compile("pkg", "", false, false, Exe, ""),
+        TaskId.Link("pkg", "native", false, true, Exe, "src|extra"),
+        TaskId.Monitor("pkg", "native", true, true, "a||b"),
+        TaskId.ReadCompilerOptions("compile~pkg|native|true|false|static|src|extra"),
+        TaskId.BuildScriptCompile]) {
+        @Expect(TaskId.deserialize(id.serialize()), id)
+    }
+    for (legacy in ["read~pkg", "compile~pkg|native|true|false|static", "link~pkg|native|false|true|executable",
+        "monitor~pkg|native|true|true"]) {
+        @Expect(TaskId.fromString(legacy).toString(), legacy + "|")
+    }
+}
+
+@Test
+func malformedTaskIdsReportDataModelErrors(): Unit {
+    for (text in ["read", "read~", "~pkg", "options~", "compile~pkg|native|true|false", "monitor~pkg|native|true",
+        "link~pkg|native|true|false", "monitor~pkg|native|bad|false"]) {
+        var rejected = false
+        try { TaskId.fromString(text) } catch (_: DataModelException) { rejected = true }
+        @Expect(rejected)
+    }
+}
