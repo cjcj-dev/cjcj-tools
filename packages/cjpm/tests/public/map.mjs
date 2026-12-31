@@ -74,6 +74,34 @@ test('map --package filter scopes output cleanly', () => {
   assert.ok(data.symbols.every(s => s.pkg === 'cjpm.util'));
 });
 
+test('map resolves qualified imports only for the matching workspace organization', () => {
+  const ws = path.join(work, 'qualified_ws');
+  fs.mkdirSync(ws);
+  fs.writeFileSync(path.join(ws, 'cjpm.toml'), '[workspace]\nmembers = ["a", "b"]\n');
+  for (const name of ['a', 'b']) {
+    fs.mkdirSync(path.join(ws, name, 'src'), {recursive: true});
+    fs.writeFileSync(path.join(ws, name, 'cjpm.toml'),
+      `[package]\nname = "${name}"\nversion = "1.0.0"\ncjc-version = "1.0.0"\noutput-type = "static"\n`);
+  }
+  fs.writeFileSync(path.join(ws, 'a/src/a.cj'), 'package a\nimport b.*\n');
+  fs.writeFileSync(path.join(ws, 'b/src/b.cj'), 'package b\nimport vendor::a.*\n');
+  function report() {
+    const r = run(['map', '--json', '--cycles'], ws);
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  }
+  const external = report();
+  assert.deepEqual(external.edges.map(e => [e.from, e.to]), [['a', 'b']]);
+  assert.deepEqual(external.cycles, []);
+
+  fs.appendFileSync(path.join(ws, 'a/cjpm.toml'), 'organization = "vendor"\n');
+  assert.deepEqual(report().cycles, [['a', 'b']]);
+
+  fs.writeFileSync(path.join(ws, 'a/src/a.cj'), 'package vendor::a\nimport b.*\npublic func entry() {}\n');
+  fs.writeFileSync(path.join(ws, 'b/src/b.cj'), 'package b\nimport vendor::a.entry\n');
+  assert.deepEqual(report().cycles, [['b', 'vendor::a']]);
+});
+
 test('map on cyclic workspace detects Tarjan SCC cycles in JSON and compact text', () => {
   const ws = path.join(work, 'cyclic_ws');
   fs.mkdirSync(path.join(ws, 'mod_a/src/a'), {recursive: true});

@@ -419,6 +419,16 @@ func missingArtifactHashRemovesStaleCacheEntry(): Unit {
 }
 
 @Test
+func dependencyFingerprintsPreserveTaskIdentityAcrossTraversalOrders(): Unit {
+    let scratch = makeAuditScratchDir("cjpm_dependency_hash")
+    try {
+        @Assert(verifyDependencyFingerprints(scratch))
+    } finally {
+        remove(scratch, recursive: true)
+    }
+}
+
+@Test
 func nativeExeAndDynamicVerifyContentsAndRebuildOnCorruption(): Unit {
     let scratch = makeAuditScratchDir("cjpm_native_contents")
     try {

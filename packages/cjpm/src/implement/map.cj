@@ -794,7 +794,7 @@ private func collectCjFilesUnder(dir: String, moduleName: String, srcRoot: Strin
 }
 
 private func discoverModuleRoots(rootPath: String, tomlInfo: TomlInfo): (String, ArrayList<(String, String, String)>) {
-    // Returns (workspaceName, list of (moduleName, moduleDir, srcDir))
+    // Returns (workspaceName, list of (moduleName, organization, srcDir))
     let roots = ArrayList<(String, String, String)>()
     let visited = HashSet<String>()
     let queue = ArrayList<String>()
@@ -834,7 +834,7 @@ private func discoverModuleRoots(rootPath: String, tomlInfo: TomlInfo): (String,
         let modName = modToml.pkg.name
         let srcRel = if (modToml.pkg.srcDir.value.isEmpty()) { DIR_SRC } else { modToml.pkg.srcDir.value }
         let srcAbs = getCanonicalPath(getPath(modDir, srcRel))
-        roots.add((modName, modDir, srcAbs))
+        roots.add((modName, modToml.pkg.organization, srcAbs))
         // Follow local path dependencies so multi-module local graphs are complete.
         for ((_, depInfo) in modToml.dependencies) {
             if (let Some(depRelPath) <- depInfo.path) {
@@ -849,8 +849,7 @@ private func discoverModuleRoots(rootPath: String, tomlInfo: TomlInfo): (String,
     return (workspaceName, roots)
 }
 
-private func resolveImportedPackage(rawImport: String, knownPackages: HashSet<String>): ?String {
-    // Strip optional org:: prefix if unprefixed package exists, but also check exact.
+private func resolveImportedPackage(rawImport: String, importTargets: HashMap<String, String>): ?String {
     var candidate = rawImport
     if (candidate.endsWith(".*")) {
         candidate = candidate[..candidate.size - 2]
@@ -861,23 +860,11 @@ private func resolveImportedPackage(rawImport: String, knownPackages: HashSet<St
     // Check longest dotted prefix against known workspace packages.
     var cur = candidate
     while (!cur.isEmpty()) {
-        if (knownPackages.contains(cur)) { return Some(cur) }
+        if (let Some(pkg) <- importTargets.get(cur)) { return Some(pkg) }
         if (let Some(dot) <- cur.lastIndexOf(".")) {
             cur = cur[..dot]
         } else {
             break
-        }
-    }
-    // Try stripping org:: prefix (e.g. org::pkg.sub.Sym -> pkg.sub)
-    if (let Some(sep) <- candidate.indexOf("::")) {
-        var stripped = candidate[sep + 2..]
-        while (!stripped.isEmpty()) {
-            if (knownPackages.contains(stripped)) { return Some(stripped) }
-            if (let Some(dot) <- stripped.lastIndexOf(".")) {
-                stripped = stripped[..dot]
-            } else {
-                break
-            }
         }
     }
     return None
@@ -896,7 +883,8 @@ public func buildMapReport(config: MapConfig): ?MapReport {
 
     let scannedFiles = ArrayList<ScannedFile>()
     let seenFiles = HashSet<String>()
-    for ((modName, _, srcAbs) in moduleRoots) {
+    let importTargets = HashMap<String, String>()
+    for ((modName, organization, srcAbs) in moduleRoots) {
         let cjFiles = ArrayList<(String, String)>()
         collectCjFilesUnder(srcAbs, modName, srcAbs, config.noTests, cjFiles)
         for ((absFile, defaultPkg) in cjFiles) {
@@ -909,7 +897,13 @@ public func buildMapReport(config: MapConfig): ?MapReport {
                 continue
             }
             let relFile = relativeToRoot(rootCanon, canonFile)
-            scannedFiles.add(scanCangjieSource(relFile, defaultPkg, content))
+            let sf = scanCangjieSource(relFile, defaultPkg, content)
+            if (!matchesPkgFilter(sf.pkg, config.filterPkg)) { continue }
+            scannedFiles.add(sf)
+            // Only the owning module can give an unqualified package an org:: alias.
+            if (!organization.isEmpty() && !sf.pkg.contains("::")) {
+                importTargets["${organization}::${sf.pkg}"] = sf.pkg
+            }
         }
     }
 
@@ -917,10 +911,8 @@ public func buildMapReport(config: MapConfig): ?MapReport {
 
     // First pass: register all discovered packages.
     let pkgMap = HashMap<String, MapPackageSummary>()
-    let knownPackages = HashSet<String>()
     for (sf in scannedFiles) {
-        if (!matchesPkgFilter(sf.pkg, config.filterPkg)) { continue }
-        knownPackages.add(sf.pkg)
+        importTargets[sf.pkg] = sf.pkg
         let summary = if (let Some(existing) <- pkgMap.get(sf.pkg)) {
             existing
         } else {
@@ -948,17 +940,16 @@ public func buildMapReport(config: MapConfig): ?MapReport {
     let adj = HashMap<String, ArrayList<String>>()
     let fanInSets = HashMap<String, HashSet<String>>()
     let fanOutSets = HashMap<String, HashSet<String>>()
-    for (pkgName in knownPackages) {
+    for (pkgName in pkgMap.keys()) {
         adj[pkgName] = ArrayList<String>()
         fanInSets[pkgName] = HashSet<String>()
         fanOutSets[pkgName] = HashSet<String>()
     }
 
     for (sf in scannedFiles) {
-        if (!knownPackages.contains(sf.pkg)) { continue }
         let fileTargets = HashSet<String>()
         for (imp in sf.imports) {
-            if (let Some(targetPkg) <- resolveImportedPackage(imp, knownPackages)) {
+            if (let Some(targetPkg) <- resolveImportedPackage(imp, importTargets)) {
                 if (targetPkg != sf.pkg) {
                     let edgeKey = "${sf.pkg}\t${targetPkg}"
                     edgeCounts[edgeKey] = (edgeCounts.get(edgeKey) ?? 0) + 1
@@ -974,7 +965,7 @@ public func buildMapReport(config: MapConfig): ?MapReport {
     }
 
     let pkgNames = ArrayList<String>()
-    for (name in knownPackages) { pkgNames.add(name) }
+    for (name in pkgMap.keys()) { pkgNames.add(name) }
     sort(pkgNames, by: cmpStr, stable: true)
 
     for (name in pkgNames) {

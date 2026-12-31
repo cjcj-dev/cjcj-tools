@@ -14,6 +14,7 @@ import std.env.getVariable
 import std.env.getVariables
 import std.fs.*
 import std.regex.Regex
+import std.sort.sort
 import std.sync.*
 import std.time.*
 
@@ -964,10 +965,13 @@ extend ArtifactGroup <: SerializableIncData<ArtifactGroup> {
         let cjoHash = cjo.incHash()
         match ((primaryHash, cjoHash)) {
             case (Some(ph), Some(ch)) =>
-                let hashes = ArrayList<Hash>([ph, ch])
+                let hashes = ArrayList<Hash>([
+                    "primary:${primary.path}:${ph}".hashCode(),
+                    "cjo:${cjo.path}:${ch}".hashCode()
+                ])
                 for (artifact in additional) {
                     let hash = artifact.incHash() ?? return None
-                    hashes.add("${artifact.path}:${hash}".hashCode())
+                    hashes.add("additional:${artifact.path}:${hash}".hashCode())
                 }
                 hashes |> unorderedHash
             case _ => None
@@ -2282,6 +2286,26 @@ func verifyMissingArtifactHashInvalidatesStaleCache(root: Path): Bool {
 }
 
 @When[test]
+func verifyDependencyFingerprints(root: Path): Bool {
+    let cache = IncrementalCache(cacheLocation: root.join(".dep-cache"), isPersistent: { _ => false })
+    let a = TaskId.ReadCompilerOptions("A")
+    let b = TaskId.ReadCompilerOptions("B")
+    cache.update(a, 0, 17, DataModelString(""))
+    if (cache.computeDependenciesHash([a, b]).isSome() ||
+        cache.forceComputeDepHash([a, b]) != cache.forceComputeDepHash([a])) { return false }
+    cache.update(b, 0, 29, DataModelString(""))
+    let original = cache.forceComputeDepHash([a, b])
+    let onlyA = cache.forceComputeDepHash([a])
+    if (cache.computeDependenciesHash([b, a]) != Some(original)) { return false }
+
+    cache.update(a, 0, 29, DataModelString(""))
+    cache.update(b, 0, 17, DataModelString(""))
+    let swapped = cache.forceComputeDepHash([a, b])
+    swapped != original && cache.computeDependenciesHash([b, a]) == Some(swapped) &&
+        cache.forceComputeDepHash([b]) != onlyA
+}
+
+@When[test]
 func verifyNativeExeAndDynamicCheckContentsAndCorruptionRebuild(root: Path): Bool {
     let optsId = TaskId.ReadCompilerOptions("native-opts")
     let exeTask = CompileTask(
@@ -2337,6 +2361,15 @@ func verifyNativeExeAndDynamicCheckContentsAndCorruptionRebuild(root: Path): Boo
     if (r1 != Rebuild || !exe1 || !dyn1) { return false }
     let (r2, exe2, dyn2) = runBuild()
     if (r2 != Cached || exe2 || dyn2) { return false }
+
+    // Swapping the two outputs preserves the set of file hashes but invalidates the executable.
+    let primaryBytes = File.readFrom(exeGroup.primary.path)
+    let cjoBytes = File.readFrom(exeGroup.cjo.path)
+    File.writeTo(exeGroup.primary.path, cjoBytes)
+    File.writeTo(exeGroup.cjo.path, primaryBytes)
+    let (result, exeRan, dynRan) = runBuild()
+    if (result == Fatal || !exeRan || dynRan || File.readFrom(exeGroup.primary.path) != primaryBytes ||
+        File.readFrom(exeGroup.cjo.path) != cjoBytes) { return false }
 
     // Truncate native exe in place while keeping its .cjo intact -> must relink exe only.
     File.writeTo(exeGroup.primary.path, Array<Byte>())
@@ -2440,16 +2473,37 @@ private class IncrementalCache {
         getCacheItem(id)?.outputHash ?? inMemoryCache.get(id)
     }
 
+    private func cachedDependencies(dependencies: Array<TaskId>): Array<(String, Hash)> {
+        let pairs = ArrayList<(String, Hash)>()
+        for (id in dependencies) {
+            if (let Some(hash) <- readOutputHash(id)) {
+                pairs.add((id.toString(), hash))
+            }
+        }
+        pairs.toArray()
+    }
+
+    private func hashDependencies(pairs: Array<(String, Hash)>): Hash {
+        // Use the same task names as the persistent cache, independent of graph traversal order.
+        sort(pairs, by: { a, b => a[0].compare(b[0]) })
+        var hasher = DefaultHasher()
+        for ((id, hash) in pairs) {
+            hasher.write(id.hashCode())
+            hasher.write(hash)
+        }
+        hasher.finish()
+    }
+
     func computeDependenciesHash(dependencies: Array<TaskId>): ?Hash {
-        let cachedDeps = dependencies |> filterMap { it => readOutputHash(it) } |> collectArray
+        let cachedDeps = cachedDependencies(dependencies)
         if (dependencies.size != cachedDeps.size) {
             return None
         }
-        Some(cachedDeps.iterator() |> unorderedHash)
+        Some(hashDependencies(cachedDeps))
     }
 
     func forceComputeDepHash(dependencies: Array<TaskId>): Hash {
-        dependencies |> filterMap { it => readOutputHash(it) } |> unorderedHash
+        hashDependencies(cachedDependencies(dependencies))
     }
 
     private static func readCacheFromJson(cacheLocation: Path): ConcurrentHashMap<TaskId, CacheItem> {
