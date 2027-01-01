@@ -18,9 +18,8 @@ private struct CjNameTables {
     // Contextual keywords accepted as identifiers in package declarations (ParserImpl::SkipKeyWordIdentifier).
     static let CONTEXTUAL_KEYWORDS: Array<String> = ["public", "private", "internal", "protected", "override",
         "redef", "abstract", "sealed", "open", "common", "specific", "features"]
-    // Words that cannot be a package-name segment: the default-mode hard keywords (Tokens.inc, minus the
-    // contextual keywords above), the '_' wildcard, and 'true'/'false' which lex as boolean literals. The
-    // eh/local-mode-only words are plain identifiers by default (Lexer.cpp LookupKeyword) and stay accepted.
+    // Package segments exclude hard keywords, the '_' wildcard and boolean literals.
+    // Contextual and eh/local-mode-only words are identifiers in the default lexer mode.
     static let RESERVED_PACKAGE_WORDS: Array<String> = ["as", "_", "Int8", "Int16", "Int32", "Int64", "IntNative",
         "UInt8", "UInt16", "UInt32", "UInt64", "UIntNative", "Float16", "Float32", "Float64", "Rune", "Bool",
         "Nothing", "Unit", "struct", "enum", "VArray", "This", "package", "import", "class", "interface", "func",

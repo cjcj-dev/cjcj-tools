@@ -127,7 +127,7 @@ public class ASC {
                 ret.toJSValue(ctx)
             }).toJSValue(), match(callback) {
                 case None => ctx.undefined().toJSValue()
-                case _ => asyncCallbackWrapper < String >(ctx, callback.getOrThrow())
+                case Some(value) => asyncCallbackWrapper < String >(ctx, value)
             }]).asObject()
         }
     }
@@ -165,7 +165,7 @@ public class ForParamToJs {
             let clazz = getClassConstructorObj("cases_asyncFunction", "ForParamToJs").toJSValue().asClass()
             clazz.new([param2.get().toJSValue(ctx), param3, toJSArray < UInt8 >(ctx, param4, { ctx: JSContext, val: UInt8 => val.toJSValue(ctx) }), toJSArray < Float64 >(ctx, param5), toJSArray < Float64 >(ctx, param6), asyncCallbackWrapper < String >(ctx, callback), toJSArray < Colors >(ctx, paramEnum, { ctx: JSContext, val: Colors => val.get().toJSValue(ctx) }), toJSArray < Float64 >(ctx, param7), match(param8) {
                 case None => ctx.undefined().toJSValue()
-                case _ => param8.getOrThrow().get().toJSValue(ctx)
+                case Some(value) => value.get().toJSValue(ctx)
             }, toJSArray < UInt8 >(ctx, param9, { ctx: JSContext, val: UInt8 => val.toJSValue(ctx) })]).asObject()
         }
     }

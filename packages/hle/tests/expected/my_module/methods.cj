@@ -1071,7 +1071,7 @@ public func test1(callback: AsyncCallback < JSValue/* FIXME: `Promise<void>` */ 
 public func testUnion1(t: Option<String>): Option<String> {
     hmsGlobalApiCall < Option<String> >( "my_module_methods", "testUnion1", { ctx =>[match(t) {
             case None => ctx.undefined().toJSValue()
-            case _ => t.getOrThrow().toJSValue(ctx)
+            case Some(value) => value.toJSValue(ctx)
         }] }) { ctx, info =>
         if (info.isNull()) {
             None < String >
@@ -1086,7 +1086,7 @@ public func testUnion1(t: Option<String>): Option<String> {
 public func testUnion2 < T, A, B >(t: Option<T>, s: A): Option<String> where T <: JSInteropType<T>, A <: JSInteropType<A>, B <: JSInteropType<B> {
     hmsGlobalApiCall < Option<String> >( "my_module_methods", "testUnion2", { ctx =>[match(t) {
             case None => ctx.undefined().toJSValue()
-            case _ => t.getOrThrow().toJSValue(ctx)
+            case Some(value) => value.toJSValue(ctx)
         }, s.toJSValue(ctx)] }) { ctx, info =>
         if (info.isNull()) {
             None < String >
@@ -1101,7 +1101,7 @@ public func testUnion2 < T, A, B >(t: Option<T>, s: A): Option<String> where T <
 public func testUnion2 < T, A, B >(t: Option<T>, s: B): Option<String> where T <: JSInteropType<T>, A <: JSInteropType<A>, B <: JSInteropType<B> {
     hmsGlobalApiCall < Option<String> >( "my_module_methods", "testUnion2", { ctx =>[match(t) {
             case None => ctx.undefined().toJSValue()
-            case _ => t.getOrThrow().toJSValue(ctx)
+            case Some(value) => value.toJSValue(ctx)
         }, s.toJSValue(ctx)] }) { ctx, info =>
         if (info.isNull()) {
             None < String >

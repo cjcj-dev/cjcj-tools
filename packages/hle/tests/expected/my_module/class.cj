@@ -140,7 +140,7 @@ public class TDDiagBuilder {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["loggerAdapter"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }
@@ -176,7 +176,7 @@ public class TDDiagBuilder {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["platform"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }
@@ -193,7 +193,7 @@ public class TDDiagBuilder {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["crashListener"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow()
+                    case Some(value) => value
                 }
             }
         }
@@ -210,7 +210,7 @@ public class TDDiagBuilder {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["logUploadListener"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow()
+                    case Some(value) => value
                 }
             }
         }

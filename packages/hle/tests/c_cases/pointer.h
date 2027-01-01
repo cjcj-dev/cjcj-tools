@@ -7,7 +7,6 @@
 const int num = 42;
 int* ptr = &num;
 
-// float* floatPtr = nullptr;
-
+// Pointer to a callback taking two integers.
 typedef int (*callback_func)(int, int);
 void* testPointer(int a);

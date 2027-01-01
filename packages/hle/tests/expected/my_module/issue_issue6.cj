@@ -65,7 +65,7 @@ public class UserInfoManager {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["userPreferences"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }

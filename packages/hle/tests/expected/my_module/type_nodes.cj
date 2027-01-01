@@ -625,7 +625,7 @@ public open class FunctionTypes<V, W> where V <: JSInteropType<V>, W <: JSIntero
             checkThreadAndCall < Unit >(context, { ctx =>
                 let arg0 = match(a) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => a.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
                 obj["functionType30"].asFunction().call([arg0])
             })
@@ -732,7 +732,7 @@ public open class Optionals {
                 let arg0 = a.toJSValue(ctx)
                 let arg1 = match(b) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => b.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
                 obj["optionalParam10"].asFunction().call([arg0, arg1])
             })

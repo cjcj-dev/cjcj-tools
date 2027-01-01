@@ -26,7 +26,7 @@ import ohos.base.*
 public func compress1(src: Array<UInt8>, maxSize!: Option < Float64 >= None): Array<UInt8> {
     hmsGlobalApiCall < Array<UInt8> >( "my_module_Index", "compress1", { ctx =>[toJSArray < UInt8 >(ctx, src, { ctx: JSContext, val: UInt8 => val.toJSValue(ctx) }), match(maxSize) {
             case None => ctx.undefined().toJSValue()
-            case _ => maxSize.getOrThrow().toJSValue(ctx)
+            case Some(value) => value.toJSValue(ctx)
         }] })
 }
 
@@ -36,7 +36,7 @@ public func compress1(src: Array<UInt8>, maxSize!: Option < Float64 >= None): Ar
 public func compress1(src: Array<Float64>, maxSize!: Option < Float64 >= None): Array<UInt8> {
     hmsGlobalApiCall < Array<UInt8> >( "my_module_Index", "compress1", { ctx =>[toJSArray < Float64 >(ctx, src), match(maxSize) {
             case None => ctx.undefined().toJSValue()
-            case _ => maxSize.getOrThrow().toJSValue(ctx)
+            case Some(value) => value.toJSValue(ctx)
         }] })
 }
 

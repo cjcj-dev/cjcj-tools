@@ -180,19 +180,13 @@ private func genTo(tsType: TsType, gconfig: GlobalConfig, targetObj: Tokens, ctx
         return tsFunction.toJSValue(gconfig, quote($(targetObj)), quote($(ctxParam)), isOptional: isOptional)
     } else if (isAsyncCallback) {
         let genericParameter = Token(TokenKind.IDENTIFIER, toCJType(arr[0]))
-        let getOrThrow = if (isOptional) {
-            quote(.getOrThrow())
-        } else {
-            quote()
-        }
-        let toValue = quote(asyncCallbackWrapper<$(genericParameter)>($(ctxParam), $(targetObj)$(getOrThrow)))
         if (isOptional) {
             quote(match ($(targetObj)) {
                 case None => $(ctxParam).undefined().toJSValue()
-                case _ => $(toValue)
+                case Some(value) => asyncCallbackWrapper<$(genericParameter)>($(ctxParam), value)
             })
         } else {
-            toValue
+            quote(asyncCallbackWrapper<$(genericParameter)>($(ctxParam), $(targetObj)))
         }
     } else {
         let toValue = if (toCJType(tsType).startsWith("JSValue")) {
@@ -203,7 +197,7 @@ private func genTo(tsType: TsType, gconfig: GlobalConfig, targetObj: Tokens, ctx
         if (isOptional) {
             quote(match ($(targetObj)) {
                 case None => $(ctxParam).undefined().toJSValue()
-                case _ => $(targetObj).getOrThrow()$(get)$(toValue)
+                case Some(value) => value$(get)$(toValue)
             })
         } else {
             quote($(targetObj)$(get)$(toValue))
@@ -244,13 +238,13 @@ private func wrapJSFunc(ret: TsType, gconfig: GlobalConfig, ctxParam: Tokens, pa
             $(retToJs))
     }
     // handle parameters as necessary
-    if (params.isEmpty()) {
+    if (let Some(transforms) <- transformParams) {
         quote($(ctxParam).function({$(paramInfos) =>
+            $(transforms)
             $(callAndHandleRet)
         }).toJSValue())
     } else {
         quote($(ctxParam).function({$(paramInfos) =>
-            $(transformParams.getOrThrow())
             $(callAndHandleRet)
         }).toJSValue())
     }
@@ -393,8 +387,8 @@ private func genFunction(ret: TsType, gconfig: GlobalConfig, targetObj: Tokens, 
         quote(let $(pVar) = $(argToJs))
     } |> fold(quote()) {l, r => l + nl + r}
 
-    let call = if (params.size > 0) {
-        quote($(targetObj).asFunction().call([$(args.getOrThrow())]))
+    let call = if (let Some(arguments) <- args) {
+        quote($(targetObj).asFunction().call([$(arguments)]))
     } else {
         quote($(targetObj).asFunction().call())
     }

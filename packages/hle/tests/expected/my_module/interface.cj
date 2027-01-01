@@ -271,7 +271,7 @@ public open class LoggerAdapter {
     public func printDiagnoseLog(level: JSValue/* FIXME: `LogLevel` */, tag: String, msg: String, e: Option<JSValue/* FIXME: `Error` */>): Unit {
         jsObjApiCall < Unit >( arkts_object, "printDiagnoseLog", { ctx =>[level, tag.toJSValue(ctx), msg.toJSValue(ctx), match(e) {
                 case None => ctx.undefined().toJSValue()
-                case _ => e.getOrThrow()
+                case Some(value) => value
             }] })
     }
     /**
@@ -451,7 +451,7 @@ public open class UnionInterface {
     public func foo(a: Option<String>): Option<String> {
         jsObjApiCall < Option<String> >( arkts_object, "foo", { ctx =>[match(a) {
                 case None => ctx.undefined().toJSValue()
-                case _ => a.getOrThrow().toJSValue(ctx)
+                case Some(value) => value.toJSValue(ctx)
             }] }) { ctx, info =>
             if (info.isNull()) {
                 None < String >
@@ -465,7 +465,7 @@ public open class UnionInterface {
     public func goo(b: Option<String>): Option<String> {
         jsObjApiCall < Option<String> >( arkts_object, "goo", { ctx =>[match(b) {
                 case None => ctx.undefined().toJSValue()
-                case _ => b.getOrThrow().toJSValue(ctx)
+                case Some(value) => value.toJSValue(ctx)
             }] }) { ctx, info =>
             if (info.isNull()) {
                 None < String >
@@ -667,7 +667,7 @@ public open class BasePlugin {
     public func write(x11: String, y11: HashMap<String, JSValue/* FIXME: `string | number` */>, z11: Float64, a12!: Option < String >= None): Unit {
         jsObjApiCall < Unit >( arkts_object, "write", { ctx =>[x11.toJSValue(ctx), hashmap2Record<String, JSValue/* FIXME: `string | number` */>(ctx, y11, { context, i => i }), z11.toJSValue(ctx), match(a12) {
                 case None => ctx.undefined().toJSValue()
-                case _ => a12.getOrThrow().toJSValue(ctx)
+                case Some(value) => value.toJSValue(ctx)
             }] })
     }
     /**
@@ -760,7 +760,7 @@ public class UMConfig {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["appKey"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }
@@ -782,7 +782,7 @@ public class UMConfig {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["channel"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }
@@ -804,7 +804,7 @@ public class UMConfig {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["enableLog"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }

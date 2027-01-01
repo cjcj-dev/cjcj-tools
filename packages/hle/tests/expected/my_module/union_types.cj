@@ -217,7 +217,7 @@ public class UnionTypes {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["t_null"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }
@@ -239,7 +239,7 @@ public class UnionTypes {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["null_t"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }
@@ -275,7 +275,7 @@ public class UnionTypes {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["t_undefined"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }
@@ -297,7 +297,7 @@ public class UnionTypes {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["undefined"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }

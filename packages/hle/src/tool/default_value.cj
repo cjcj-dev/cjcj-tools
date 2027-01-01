@@ -38,15 +38,14 @@ private func readFixedHex(runes: Array<Rune>, start: Int64, count: Int64): ?(UIn
     Some((value, start + count - 1))
 }
 
-// Reject codepoints the compiler lexer refuses (Lexer.cpp IsLegalUnicode): surrogates and anything above
-// U+10FFFF.
+// Reject surrogates and code points above U+10FFFF.
 private func isLegalUnicodeScalar(u: UInt32): Bool {
     u <= 0xD7FF || (u >= 0xE000 && u <= 0x10FFFF)
 }
 
 // Parse one complete quoted literal from raw @default comment text. Honors the compiler escape set
-// (\" \' \\ \$ \n \r \t \b \f \v \0 and \u{...} with 1-8 hex digits, per Lexer.cpp IsLegalEscape and
-// ProcessUnicodeEscape) plus the TS-style \xHH and \uHHHH forms with surrogate pairing; a lone surrogate
+// (\" \' \\ \$ \n \r \t \b \f \v \0 and \u{...} with 1-8 hex digits)
+// plus the TS-style \xHH and \uHHHH forms with surrogate pairing; a lone surrogate
 // is rejected. Returns the decoded content, or None when the text is not exactly one complete literal
 // (unterminated, unsupported escape, or trailing tokens after the closing quote).
 private func parseQuotedDefault(runes: Array<Rune>, quoteChar: String): ?String {
@@ -106,7 +105,7 @@ private func decodeDefaultEscape(runes: Array<Rune>, i: Int64): ?(String, Int64)
     }
 }
 
-// Decode \u escapes: the Cangjie \u{...} form (1-8 hex digits, Lexer.cpp ProcessUnicodeEscape) or the
+// Decode \u escapes: the Cangjie \u{...} form (1-8 hex digits) or the
 // TS-style \uHHHH form with surrogate pairing.
 private func decodeUnicodeEscape(runes: Array<Rune>, i: Int64): ?(String, Int64) {
     if (i + 1 < runes.size && runes[i + 1].toString() == "{") {
@@ -151,7 +150,7 @@ private func decodeTsUnicode(runes: Array<Rune>, i: Int64): ?(String, Int64) {
     Some((Rune(combined).toString(), end))
 }
 
-// Number literals accepted by the Cangjie lexer (Lexer.cpp ScanNumber, verified against cjc 1.2.0): integers in
+// Number literals accepted by the Cangjie lexer (verified against cjc 1.2.0): integers in
 // hex/octal/binary/decimal form with '_' grouping and an optional lowercase i/u width suffix, decimal floats
 // (leading dot allowed, e/E exponent with optional '-' sign, f16/f32/f64 suffix only with a fraction or an
 // exponent), and hex floats which require a p/P exponent and take no suffix.
@@ -166,7 +165,7 @@ private let NUMBER_LITERAL_REGEX: Regex = Regex("^-?(" +
     "$")
 
 // Drop a '+' directly following the exponent marker when a decimal digit follows: decimal e/E and, in hex
-// form, p/P (Lexer.cpp ProcessNumberExponentPart accepts no '+' sign). Other '+' positions stay untouched so
+// form, p/P (Cangjie exponents omit the '+' sign). Other '+' positions stay untouched so
 // '1e++2', '1e+-2', '1e+_2', '1e+' and '0x1e+2' all remain invalid.
 private func dropExponentPlus(bytes: Array<UInt8>): Array<UInt8> {
     let out = ArrayList<UInt8>()

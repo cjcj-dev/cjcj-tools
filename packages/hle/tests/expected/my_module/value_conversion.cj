@@ -221,7 +221,7 @@ public class C1 {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => getClassConstructorObj("my_module_valueConversion", "C1")["sc"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }
@@ -238,7 +238,7 @@ public class C1 {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["vc"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().get().toJSValue(ctx)
+                    case Some(value) => value.get().toJSValue(ctx)
                 }
             }
         }
@@ -260,7 +260,7 @@ public class C1 {
             checkThreadAndCall < Unit >(getMainContext()) {
                 ctx: JSContext => arkts_object["vd"] = match(v) {
                     case None => ctx.undefined().toJSValue()
-                    case _ => v.getOrThrow().toJSValue(ctx)
+                    case Some(value) => value.toJSValue(ctx)
                 }
             }
         }
