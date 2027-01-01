@@ -32,16 +32,18 @@ node build.mjs install --tool cjpm --build-root "$work" --prefix "$work/install"
 
 `--` 后的参数会传给对应工具的 `build/build.mjs`。构建产物写入 `<build-root>/<工具名>`。单个工具直接安装到 `--prefix` 指定的目录。
 
+在其他宿主上为 macOS 构建 cjpm、cjcov、hle 或 cjcompat 时，将 `CJCJ_DARWIN_TOOL_TARGET` 设为 `x86_64-apple-darwin` 或 `aarch64-apple-darwin`。SDK 须能在构建宿主上运行，并包含目标平台的库。
+
 ## 测试
 
 ```sh
 node tests/public-entry.mjs
-node --test tests/native-host.test.mjs packages/build/native-host.test.mjs
+node --test tests/native-host.test.mjs packages/build/native-host.test.mjs packages/hle/tests/download-binary.test.mjs
 (cd packages/cjpm && cjpm test --target-dir "$work/cjpm-tests")
 node build.mjs test --tool cjpm --suite tests/public/i18n.mjs -- "$work/install/bin/cjpm" "$work/i18n"
 ```
 
-前两条命令检查构建入口和宿主环境。第三条命令使用 SDK 中的 cjpm 运行单元测试，最后一条测试刚安装的程序。`--suite` 的路径相对于工具目录。部分集成测试需要安装 npm 包 `zx`。
+前两条命令检查构建入口、宿主环境和 cjbind 下载脚本。第三条命令使用 SDK 中的 cjpm 运行单元测试，最后一条测试刚安装的程序。`--suite` 的路径相对于工具目录。部分集成测试需要安装 npm 包 `zx`。
 
 ## 同时构建多个工具
 

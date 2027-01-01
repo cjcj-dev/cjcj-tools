@@ -46,16 +46,18 @@ node build.mjs install --tool cjpm --build-root "$work" --prefix "$work/install"
 
 Arguments after `--` go to the selected tool's `build/build.mjs`. Each build writes to `<build-root>/<tool>`. A single tool installs directly under `--prefix`.
 
+To build cjpm, cjcov, hle or cjcompat for macOS on another host, set `CJCJ_DARWIN_TOOL_TARGET` to `x86_64-apple-darwin` or `aarch64-apple-darwin`. The SDK must run on the build host and contain the target libraries.
+
 ## Test
 
 ```sh
 node tests/public-entry.mjs
-node --test tests/native-host.test.mjs packages/build/native-host.test.mjs
+node --test tests/native-host.test.mjs packages/build/native-host.test.mjs packages/hle/tests/download-binary.test.mjs
 (cd packages/cjpm && cjpm test --target-dir "$work/cjpm-tests")
 node build.mjs test --tool cjpm --suite tests/public/i18n.mjs -- "$work/install/bin/cjpm" "$work/i18n"
 ```
 
-The first two commands check the dispatcher and host setup. The unit tests use the SDK's cjpm. The last command tests the newly installed binary. Suite paths are relative to the package directory. Some integration tests import the `zx` npm package.
+The first two commands check the dispatcher, the host setup and the cjbind downloader. The unit tests use the SDK's cjpm. The last command tests the newly installed binary. Suite paths are relative to the package directory. Some integration tests import the `zx` npm package.
 
 ## Build multiple tools
 

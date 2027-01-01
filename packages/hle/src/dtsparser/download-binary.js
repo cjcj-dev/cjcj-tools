@@ -9,20 +9,47 @@ const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
 const { URL } = require('url');
-const { HttpsProxyAgent } = require('https-proxy-agent');
 
-const RELEASE_TAG = 'v0.4.0';
-const BINARY_URLS = {
-    linux: 'https://gitcode.com/Cangjie-TPC/cjbind/releases/download/v0.4.0/cjbind-linux-x64-static',
-    win32: 'https://gitcode.com/Cangjie-TPC/cjbind/releases/download/v0.4.0/cjbind-windows-x64-static.exe',
-    darwin: 'https://gitcode.com/Cangjie-TPC/cjbind/releases/download/v0.4.0/cjbind-darwin-arm64-static'
+const DEFAULT_CONFIG = {
+    releaseTag: 'v0.4.0',
+    binaryUrls: {
+        linux: 'https://gitcode.com/Cangjie-TPC/cjbind/releases/download/v0.4.0/cjbind-linux-x64-static',
+        win32: 'https://gitcode.com/Cangjie-TPC/cjbind/releases/download/v0.4.0/cjbind-windows-x64-static.exe',
+        darwin: 'https://gitcode.com/Cangjie-TPC/cjbind/releases/download/v0.4.0/cjbind-darwin-arm64-static'
+    },
+    binarySha256: {
+        linux: 'ff31f0e6dcda80af1f92a78977cb28bd429ad56314fe2a6f8d904766e2c1a0f7',
+        win32: 'f6a69ca51a2d012bb0edc9082a40fc35796183f06fd84ce4f7c10c996f7600e9',
+        darwin: '519944ff7a03e732fb9f891663e912957290199618c733031980576c947bb52d'
+    },
+    allowedDownloadHosts: ['gitcode.com', 'file-cdn.gitcode.com']
 };
-const BINARY_SHA256 = {
-    linux: 'ff31f0e6dcda80af1f92a78977cb28bd429ad56314fe2a6f8d904766e2c1a0f7',
-    win32: 'f6a69ca51a2d012bb0edc9082a40fc35796183f06fd84ce4f7c10c996f7600e9',
-    darwin: '519944ff7a03e732fb9f891663e912957290199618c733031980576c947bb52d'
-};
-const ALLOWED_DOWNLOAD_HOSTS = new Set(['gitcode.com', 'file-cdn.gitcode.com']);
+
+// A package can ship cjbind.json next to this script to select its own cjbind release.
+// The file replaces every default above. If its unsupportedMessage is a non-empty
+// string, there is no release to download and the other keys are not needed.
+function loadConfig() {
+    const file = path.join(__dirname, 'cjbind.json');
+    if (!fs.existsSync(file)) return DEFAULT_CONFIG;
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (config.unsupportedMessage) return config;
+    for (const key of ['releaseTag', 'binaryUrls', 'binarySha256', 'allowedDownloadHosts']) {
+        if (!config[key]) throw new Error(`${file}: missing ${key}`);
+    }
+    if (!Array.isArray(config.allowedDownloadHosts)) throw new Error(`${file}: allowedDownloadHosts must be an array`);
+    return config;
+}
+
+const config = loadConfig();
+if (config.unsupportedMessage) {
+    console.warn(config.unsupportedMessage);
+    process.exit(0);
+}
+
+const RELEASE_TAG = config.releaseTag;
+const BINARY_URLS = config.binaryUrls;
+const BINARY_SHA256 = config.binarySha256;
+const ALLOWED_DOWNLOAD_HOSTS = new Set(config.allowedDownloadHosts);
 
 
 const BIN_DIR = path.resolve(__dirname, './node_modules/.bin');
@@ -103,6 +130,7 @@ function fetchUrl(currentUrl, options = {}) {
 
     const proxyUrl = process.env.HTTP_PROXY || process.env.HTTPS_PROXY
     if (proxyUrl) {
+        const { HttpsProxyAgent } = require('https-proxy-agent');
         requestOptions.agent = new HttpsProxyAgent(proxyUrl);
     }
 
