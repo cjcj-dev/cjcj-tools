@@ -28,6 +28,7 @@ module('app', 'executable', ['mathlib'], 'main.cj', 'package app\n\nimport mathl
 module('zero', 'executable', ['mathlib'], 'main.cj', 'package zero\n\nimport mathlib.fib\n\nmain(): Int64 {\n    println("fib(10)=${fib(10)}")\n    return 0\n}\n');
 module('twice', 'static', [], 'twice.cj', 'macro package twice\n\nimport std.ast.*\n\npublic macro Twice(input: Tokens): Tokens {\n    return quote(($input) + ($input))\n}\n');
 module('appm', 'executable', ['twice'], 'main.cj', 'package appm\n\nimport twice.Twice\n\nmain(): Int64 {\n    println("twice(21)=${@Twice(21)}")\n    return 0\n}\n');
+module('derived', 'executable', [], 'main.cj', 'package derived\n\nimport std.deriving.*\n\n@Derive[ToString]\nclass Point {\n    Point(let x: Int64, let y: Int64) {}\n}\n\nmain(): Int64 {\n    println("derived=${Point(3, 4)}")\n    return 0\n}\n');
 module('athrow', 'executable', [], 'main.cj', 'package athrow\n\nmain(): Int64 {\n    throw Exception("boom")\n}\n');
 module('reactor', 'dynamic', ['mathlib'], 'lib.cj', `package reactor
 import mathlib.fib
@@ -140,11 +141,23 @@ run('build-script-run', 'scripted', [cjpm, 'run', '--target', 'wasm32-wasi'], {e
 const marker = path.join(work, 'scripted', 'script-target.txt');
 const seen = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : 'MISSING';
 results.push({name: 'build-script-sees-canonical-target', rc: seen === 'wasm32-unknown-wasi' ? 0 : 1, expectRc: 0, expect: 'script-target.txt == wasm32-unknown-wasi', pass: seen === 'wasm32-unknown-wasi', tail: seen});
-const macroBuilt = fs.existsSync(path.join(wasiStd, 'std.ast.cjo')) ||
-  (process.env.CANGJIE_PATH ?? '').split(path.delimiter).some(dir => dir && fs.existsSync(path.join(dir, 'std/std.ast.cjo')));
+// User macros compile for the host and expand for wasm32-wasi via host-module .cjo fallback
+// (and continue to work when target std.ast.cjo is also present).
 run('macro-compiles-for-host', 'appm', [cjpm, 'build', '-V', '--target', 'wasm32-wasi'], {
-  expectRc: macroBuilt ? 0 : 1,
+  expectRc: 0,
   expect: /(?=[\s\S]*Compiling package .twice.:(?:(?!--target)[^\n])*--compile-macro)(?=[\s\S]*Compiling package .appm.:[^\n]*--target=wasm32-unknown-wasi)/,
+});
+run('macro-runs-on-wasi', 'appm', [cjpm, 'run', '--target', 'wasm32-wasi', '--skip-build'], {
+  expectRc: 0,
+  expect: /twice\(21\)=42/,
+});
+run('derive-macro-builds-for-wasi', 'derived', [cjpm, 'build', '--target', 'wasm32-wasi'], {
+  expectRc: 0,
+  expect: /cjpm build success/,
+});
+run('derive-macro-runs-on-wasi', 'derived', [cjpm, 'run', '--target', 'wasm32-wasi', '--skip-build'], {
+  expectRc: 0,
+  expect: /derived=Point\(x: 3, y: 4\)/,
 });
 
 fs.writeFileSync(path.join(work, 'results.json'), JSON.stringify({cjpm, home, results}, null, 2));

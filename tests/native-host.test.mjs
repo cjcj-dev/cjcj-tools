@@ -117,7 +117,6 @@ for (const name of ['lsp', 'cjlint']) {
     write('sdk/runtime/lib/'+tuple+'/libcangjie-runtime.dylib','fixture runtime');
     write('sdk/bin/cjc');
     write('sdk/modules/fixture.cjo');
-    write('sdk/third_party/flatbuffers/modules/flatbuffers.cjo');
     const inputs = name==='lsp' ? ['--cjpm',at('sdk/tools/bin/cjpm'),'--server','stdio',
       '--frontend-packages',at('packages'),'--runtime-config',config,'--json-build',at('json')] :
       ['--analysis-sdk',at('sdk'),'--frontend-source',root,'--frontend-ref','1'.repeat(40),
@@ -142,9 +141,30 @@ for (const name of ['lsp', 'cjlint']) {
     tool(name,'install',[],0);
     assert.equal(fs.readFileSync(at('prefix/lib/libcangjie-runtime.dylib'),'utf8'),'fixture runtime');
     assert.deepEqual(fs.readdirSync(at('prefix/lib')), ['libcangjie-runtime.dylib']);
-    if (name==='cjlint') assert.equal(fs.readFileSync(at('prefix/runtime/lib',tuple,'libcangjie-runtime.dylib'),'utf8'),'fixture runtime');
+    if (name==='cjlint') {
+      assert.equal(fs.readFileSync(at('prefix/runtime/lib',tuple,'libcangjie-runtime.dylib'),'utf8'),'fixture runtime');
+      assert.equal(fs.readFileSync(at('prefix/modules/fixture.cjo'),'utf8'),'fixture');
+      assert.ok(!fs.existsSync(at('prefix/third_party')));
+    }
   });
 }
+
+test('cjlint install succeeds without third_party/flatbuffers in analysis SDK', t => {
+  const {at, write, tool} = fixture(t, 'darwin', 'arm64', 'cjpm');
+  const tuple = 'darwin_aarch64_cjnative';
+  const config = write('config.o');
+  write('sdk/runtime/lib/'+tuple+'/libcangjie-runtime.dylib','fixture runtime');
+  write('sdk/bin/cjc');
+  write('analysis/modules/'+tuple+'/std/std.core.cjo','fixture std core');
+  tool('cjlint','build',['--sdk',at('sdk'),'--frontend-source',root,'--frontend-ref','1'.repeat(40),
+    '--frontend-artifacts',at('packages'),'--frontend-runtime-object',config],0);
+  assert.ok(!fs.existsSync(at('analysis/third_party/flatbuffers/modules/flatbuffers.cjo')));
+  tool('cjlint','install',['--analysis-sdk',at('analysis')],0);
+  assert.equal(fs.readFileSync(at('prefix/modules',tuple,'std/std.core.cjo'),'utf8'),'fixture std core');
+  assert.ok(!fs.existsSync(at('prefix/third_party')));
+  fs.mkdirSync(at('empty-analysis'), {recursive:true});
+  tool('cjlint','install',['--analysis-sdk',at('empty-analysis')],1);
+});
 
 test('cjprof Linux arm64 passes the host runtime to both compilers', t => {
   const {at, tool, calls} = fixture(t, 'linux', 'arm64', 'cjc');

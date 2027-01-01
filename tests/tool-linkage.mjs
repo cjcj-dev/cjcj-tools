@@ -7,6 +7,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const tools = execFileSync(process.execPath, ['build.mjs', 'list'], {cwd: root, encoding: 'utf8'}).trim().split('\n');
 const library = /(?:-l(?:['"]\s*,\s*['"]|\s*)|lib)(?:(?:std)?c\+\+|LLVM)/i;
 const backend = /\bcodegen(?:@cjcj|['"])|cjselfhost_llvmshim\.o|cjc_llvm_backend\.o|libcjcj-llvm-passes/i;
+const legacyFlatbuffers = /flatbuffers\.cjo|third_party[/\\]flatbuffers/i;
 
 function checkConfigs() {
   const configs = ['cjpm.toml', 'build.mjs', 'packages/lsp/server/cjpm.toml', 'packages/lsp/protocol/cjpm.toml',
@@ -24,7 +25,7 @@ function checkConfigs() {
   const violations = [];
   for (const file of configs) {
     const text = fs.readFileSync(path.join(root, file), 'utf8');
-    const hit = text.match(library) ?? text.match(backend);
+    const hit = text.match(library) ?? text.match(backend) ?? text.match(legacyFlatbuffers);
     if (hit) violations.push(`${file}: ${hit[0]}`);
   }
   assert.equal(violations.length, 0, violations.join('\n'));
