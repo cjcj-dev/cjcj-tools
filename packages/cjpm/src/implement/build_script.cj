@@ -67,8 +67,9 @@ func findBuildScript(tomlInfo: TomlInfo, modulePath: String): String {
     return resolveAgainst(modulePath, tomlInfo.pkg.buildScript)
 }
 
-private func printsDirectives(scriptText: String): Bool {
-    return scriptText.contains("cjpm::") || scriptText.contains("\"cjpm:")
+// Reading `DEP_*` needs the protocol as well: the variables exist only after the scripts of the dependencies ran.
+private func usesProtocol(scriptText: String): Bool {
+    return scriptText.contains("cjpm::") || scriptText.contains("\"cjpm:") || scriptText.contains("\"DEP_")
 }
 
 public func makeScriptConfigByToml(rootPath: String, modulePath: String, tomlInfo: TomlInfo, debug: Bool,
@@ -139,7 +140,7 @@ public func makeScriptConfigByToml(rootPath: String, modulePath: String, tomlInf
         }
         // A manifest using the new fields opts in even if the directives are printed by a dependency.
         scriptConfig.usesDirectives = !tomlInfo.pkg.links.isEmpty() || !tomlInfo.pkg.buildScript.isEmpty() ||
-            tomlInfo.pkg.hasBuildDependencies || printsDirectives(scriptConfig.scriptText)
+            tomlInfo.pkg.hasBuildDependencies || usesProtocol(scriptConfig.scriptText)
     }
 
     var targetPath: Path = Path(getCanonicalPath(rootPath)).join(BUILD_SCRIPT_DIR)
@@ -451,8 +452,24 @@ func relocateScript(scriptConfig: ScriptConfig): Bool {
     return true
 }
 
+// `cjc` scans whole directories, but files next to the script, such as a replaced `build.cj`, are not part of it.
+private func scanScriptDependency(script: Path): Result<RequiresPackages, ScanDependencyError> {
+    let hasOtherSources = Directory.readFrom(script.parent).iterator()
+        .any { info => info.isRegular() && info.path.extensionName == "cj" && info.path.fileName != script.fileName }
+    if (!hasOtherSources) {
+        return scanDependency(script.parent)
+    }
+    let isolated = Directory.createTemp(getTempDirectory())
+    try {
+        copy(script, to: isolated.join(script.fileName))
+        return scanDependency(isolated)
+    } finally {
+        removeIfExists(isolated, recursive: true)
+    }
+}
+
 func getScriptDepLink(scriptPath: String, buildConfig: BuildConfig): Option<ArrayList<String>> {
-    let res = scanDependency(Path(scriptPath).parent)
+    let res = scanScriptDependency(Path(scriptPath))
         .inspectErr { e => eprintln(e) }
         .ok ?? return None
 

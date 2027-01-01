@@ -133,7 +133,7 @@ serde = { artifact = "plugins/serde.wasm", apply-to = ["app.model", "app.model.*
 
 脚本可以读取 `OUT_DIR`、`TARGET`、`HOST`、`NUM_JOBS`、`OPT_LEVEL`、`DEBUG`、`PROFILE`、`CJPM_MANIFEST_DIR`、`CJPM_MANIFEST_LINKS`、`CJPM_PKG_NAME`、`CJPM_PKG_VERSION`、`CJPM_CJC`、`CJPM_AR`、`CJPM_SDK_ROOT`、`CJPM_CFG_TARGET_OS`、`CJPM_CFG_TARGET_ARCH`、`CJPM_CFG_TARGET_ENV`、`CJPM_CFG_TARGET_FAMILY`、`CJPM_CFG_TARGET_POINTER_WIDTH`，以及 `CJPM_CFG_UNIX` 或 `CJPM_CFG_WINDOWS`。生成的文件应写入 `OUT_DIR`。
 
-源码中包含 `cjpm::`，或配置了 `links`、`build` 路径或 `[build-dependencies]` 的脚本使用该协议，执行时参数为 `pre-build`；`post-build`、`pre-test` 等其他钩子仅在源码中出现其名称时执行。其余脚本仍在每次命令中以 `pre-<命令>` 和 `post-<命令>` 参数执行。
+源码中包含 `cjpm::` 或读取 `"DEP_..."` 变量，或配置了 `links`、`build` 路径或 `[build-dependencies]` 的脚本使用该协议，执行时参数为 `pre-build`；`post-build`、`pre-test` 等其他钩子仅在源码中出现其名称时执行。其余脚本仍在每次命令中以 `pre-<命令>` 和 `post-<命令>` 参数执行。
 
 ### 选择编译器
 

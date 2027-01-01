@@ -157,7 +157,7 @@ main() {
 }
 ```
 
-A script uses this protocol if its source contains `cjpm::`, or if the manifest sets `links`, a `build` path or `[build-dependencies]`. It is then run with the argument `pre-build`; other hooks such as `post-build` or `pre-test` run only if the source names them. All other scripts keep running on every command with the `pre-<command>` and `post-<command>` arguments.
+A script uses this protocol if its source contains `cjpm::` or reads a `"DEP_..."` variable, or if the manifest sets `links`, a `build` path or `[build-dependencies]`. It is then run with the argument `pre-build`; other hooks such as `post-build` or `pre-test` run only if the source names them. All other scripts keep running on every command with the `pre-<command>` and `post-<command>` arguments.
 
 ### Selecting the compiler
 

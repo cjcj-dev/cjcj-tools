@@ -389,6 +389,18 @@ func legacyBuildScriptsKeepTheirHooks(): Unit {
         @Assert(skipsHook(directive, "pre-build"))
         @Assert(skipsHook(directive, "pre-test"))
         @Assert(!skipsHook(directive, "post-build"))
+
+        // Dependency metadata exists only once the scripts of the dependencies ran.
+        @Assert(configFor("main() { println(getVariable(\"DEP_Z_ROOT\")) }").usesDirectives)
+    }
+}
+
+@Test
+func sourcesNextToTheScriptAreNotScanned(): Unit {
+    withScratch { root =>
+        write(root.join("build.cj"), "not valid source")
+        write(root.join("prepare.cj"), "main(): Int64 { 0 }\n")
+        @Assert(getScriptDepLink(root.join("prepare.cj").toString(), BuildConfig()).isSome())
     }
 }
 
