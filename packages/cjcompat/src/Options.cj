@@ -6,6 +6,11 @@ import std.fs.Directory
 import cjcj::utils.FileUtil
 import cjcj::basic.CANGJIE_VERSION
 
+@When[os == "Windows"]
+const PATH_LIST_SEPARATOR: String = ";"
+@When[os != "Windows"]
+const PATH_LIST_SEPARATOR: String = ":"
+
 class Options {
     var oldPath = ""
     var newPath = ""
@@ -64,7 +69,7 @@ func ParseOptions(args: Array<String>): Options {
         "必需参数 --new 错误或缺失！")) }
     if (!opts.api && !opts.abi) { opts.api = true; opts.abi = true }
     let envPaths = getVariable("CANGJIE_PATH") ?? ""
-    for (value in envPaths.split(":")) { if (!value.isEmpty()) { opts.paths.add(value) } }
+    for (value in envPaths.split(PATH_LIST_SEPARATOR)) { if (!value.isEmpty()) { opts.paths.add(value) } }
     let modules = sdk + "/modules"
     if (FileUtil.IsDir(modules)) {
         opts.paths.add(modules)
