@@ -57,8 +57,10 @@ class HttpView {
         depths = Array<Int64>(analysis.nodes.size, repeat: 0)
         for (i in 0..analysis.nodes.size) {
             let obj = analysis.nodes[i]; used += obj.shallow; totals[obj.category] += obj.shallow
-            if (i == 0 || obj.id < start) { start = obj.id }
-            if (obj.id+obj.shallow > end) { end = obj.id+obj.shallow }
+            if (obj.id > 0 && obj.shallow > 0) {
+                if (start == 0 || obj.id < start) { start = obj.id }
+                end = max(end, obj.id + min(obj.shallow, UInt64.Max - obj.id))
+            }
             let parent = analysis.idom[i+1]
             if (parent < 0) { continue }
             let children = domChildren.get(parent) ?? ArrayList<Int64>(); children.add(i); domChildren[parent] = children
@@ -188,11 +190,20 @@ class HttpView {
         return objectJson(fields.toArray())
     }
     func distribution(): String {
-        if (analysis.nodes.isEmpty()) { return "{\"address_range_start\":\"0x0\",\"address_range_end\":\"0x0\",\"total_address_range\":0,\"rows\":[]}" }
+        if (end <= start) { return "{\"address_range_start\":\"0x0\",\"address_range_end\":\"0x0\",\"total_address_range\":0,\"rows\":[]}" }
         let total = end-start
-        let bucketCount = Int64((total+65535)/65536)
+        let bucketCount = Int64(1 + (total-1)/65536)
         let buckets = Array<Array<UInt64>>(bucketCount, { _ => Array<UInt64>(7, repeat: 0) })
-        for (obj in analysis.nodes where obj.id > 0 && obj.shallow > 0) { buckets[Int64((obj.id-start)/65536)][obj.category] += obj.shallow }
+        // Count only the bytes intersecting each half-open 64 KiB bucket.
+        for (obj in analysis.nodes where obj.id > 0 && obj.shallow > 0) {
+            var offset = obj.id - start
+            let limit = offset + min(obj.shallow, total - offset)
+            while (offset < limit) {
+                let overlap = min(limit - offset, 65536 - offset % 65536)
+                buckets[Int64(offset/65536)][obj.category] += overlap
+                offset += overlap
+            }
+        }
         let rows = ArrayList<String>(); var pos = start; var rowIndex: Int64 = 0
         while (pos < end) {
             let rowStart = pos; let rowEnd = if (end-pos > 67108864) { pos+67108864 } else { end }
@@ -201,7 +212,7 @@ class HttpView {
                 let bucket = Int64((pos-start)/65536)
                 let category = dominant(buckets[bucket])
                 let segStart = pos
-                pos = if (rowEnd-start < UInt64(bucket+1)*65536) { rowEnd } else { start+UInt64(bucket+1)*65536 }
+                pos += min(rowEnd-pos, 65536u64)
                 while (pos < rowEnd && dominant(buckets[Int64((pos-start)/65536)]) == category) {
                     pos = if (rowEnd-pos < 65536) { rowEnd } else { pos+65536 }
                 }

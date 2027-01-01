@@ -73,6 +73,18 @@ main(args: Array<String>) {
     check(view.cutoffCount == 51 && cut.depth == 1 && cut.objects.size == 51, "nested cutoff count")
     check(cut.retained == 5100 && cut.shallow == 5100, "cutoff retains descendants once")
 
+    let spanning = Profile()
+    let left = HeapObject(1); left.shallow = 60000; left.category = 0
+    let right = HeapObject(60001); right.shallow = 71072; right.category = 5
+    spanning.objects[left.id] = left; spanning.objects[right.id] = right
+    let split = Analysis(spanning, cached: true)
+    split.idom = [0, 0, 0]
+    let distribution = HttpView(split).distribution()
+    check(distribution.contains("\"type\":\"INSTANCE_OBJECT\",\"start_address\":\"0x1\",\"end_address\":\"0x10001\""),
+        "first bucket counts only the overlapping prefix")
+    check(distribution.contains("\"type\":\"LARGE_OBJECT\",\"start_address\":\"0x10001\",\"end_address\":\"0x20001\""),
+        "large object occupies the entire second bucket")
+
     // Non-ASCII short options are diagnosed as whole text, including inside a cluster.
     for ((option, rejected) in [("-é", "-é"), ("-hé", "-é")]) {
         var message = ""
