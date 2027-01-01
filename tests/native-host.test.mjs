@@ -189,3 +189,22 @@ test('cjtrace install consumes the normalized Windows SDK directory', t => {
   assert.equal(fs.readFileSync(at('prefix/bin/cjtrace-recover.exe'),'utf8'),'fixture executable');
   assert.equal(fs.readFileSync(at('prefix/bin/selected.dll'),'utf8'),'selected runtime');
 });
+
+test('cjtrace cross build runs host cjpm and installs the Windows product and runtime', t => {
+  const {at, write, tool, calls, env} = fixture(t, 'linux', 'x64', 'cjpm');
+  const triple = 'x86_64-w64-mingw32';
+  env.CANGJIE_HOME = at('sdk');
+  write('sdk/runtime/lib/windows_x86_64_cjnative/selected.dll', 'target runtime');
+  write('sdk/runtime/lib/windows_x86_64_cjnative/selected.dll.a');
+  write(`build/cjtrace-recover/${triple}/release/bin/main.exe`, 'target executable');
+  tool('cjtrace-recover', 'build', ['--target', 'windows-x86_64', '--target-sysroot', at('sysroot')], 0);
+  const [call] = calls();
+  assert.equal(call.file, 'cjpm');
+  assert.deepEqual(call.args, ['build', '--target-dir', at('build/cjtrace-recover'), '--target', triple,
+    '--override-compile-option', `--sysroot "${at('sysroot')}"`]);
+  // The fixture also left a native bin/main; install must ignore it.
+  tool('cjtrace-recover', 'install', [], 0);
+  assert.equal(fs.readFileSync(at('prefix/bin/cjtrace-recover.exe'), 'utf8'), 'target executable');
+  assert.equal(fs.readFileSync(at('prefix/bin/selected.dll'), 'utf8'), 'target runtime');
+  assert.ok(!fs.existsSync(at('prefix/bin/selected.dll.a')));
+});

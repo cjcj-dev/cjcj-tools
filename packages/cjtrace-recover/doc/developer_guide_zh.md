@@ -22,7 +22,18 @@ cjpm build --target-dir /path/to/build
 
 `build/build.mjs` 供根目录的 `build.mjs` 调用。它的 `build` 只转发到 `cjpm build`，`install --prefix DIR` 安装 `bin/cjtrace-recover`、`lib` 中的 SDK runtime 动态库以及许可证（Windows DLL 安装在 `bin`）。安装步骤需要 `CANGJIE_HOME` 和 Node.js 20+。
 
-Linux 的 rpath 为 `$ORIGIN/../lib`，macOS 为 `@loader_path/../lib`。构建类型支持 `debug` 和 `release`。清单目前只覆盖 Linux 和 macOS，不再支持 Windows 交叉构建。
+Linux 的 rpath 为 `$ORIGIN/../lib`，macOS 为 `@loader_path/../lib`。构建类型支持 `debug` 和 `release`。
+
+交叉构建 Windows x64 时，使用宿主机的 `cjpm` 和 `cjc`。`CANGJIE_HOME` 下需要 Windows x64 标准库、运行库及配套的 MinGW 库。两个前端路径必须指向 **Windows 目标** 的产物：`basic`、`utils`、`lex`、`ast`、`mangle` 五个 `@cjcj` 模块和 `cjc_runtime_config.o`。在本目录执行：
+
+```console
+export CANGJIE_FRONTEND_PATH=/path/to/cjcj/target/x86_64-w64-mingw32/release
+export CANGJIE_FRONTEND_SHIM_PATH=/path/to/windows/runtime_shim
+node build/build.mjs build --target windows-x86_64 --target-sysroot /path/to/llvm-mingw/x86_64-w64-mingw32
+node build/build.mjs install --prefix /path/to/install
+```
+
+SDK 已包含所需的 MinGW 工具链文件时可省略 `--target-sysroot`，也可直接执行 `cjpm build --target x86_64-w64-mingw32`。直接用 `cjpm` 构建后，安装时需显式传入 `--target windows-x86_64`。安装结果为 `bin/cjtrace-recover.exe` 及同目录下的目标运行库 DLL。
 
 ## 功能和测试
 
