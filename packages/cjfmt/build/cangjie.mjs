@@ -63,7 +63,7 @@ if(command==='build'){
  await writeChanged(path.join(workspace,'cjpm.toml'),Buffer.from(manifest));
  await writeChanged(path.join(workspace,'cangjie-repo.toml'),Buffer.from('[repository.cache]\npath = \"./cache\"\n'));
  const env={...buildEnv(sdk,cjpmSdk),CJPM_CONFIG:path.join(workspace,'cache'),
-  ...loaderEnv([path.join(cjpmSdk,'runtime/lib',tuple),path.join(cjpmSdk,'tools/lib'),path.join(cjpmSdk,'third_party/llvm/lib')])};
+  ...loaderEnv([path.join(cjpmSdk,'runtime/lib',tuple),path.join(cjpmSdk,'tools/lib')])};
  const args=['build','--incremental','--target-dir',path.join(build,'target'),'-j',values.jobs,'-V'];
  if(values['build-type']==='debug')args.push('-g');
  if(values.coverage)args.push('--coverage');

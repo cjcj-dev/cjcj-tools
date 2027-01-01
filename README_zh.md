@@ -8,12 +8,12 @@
 | --- | --- | --- |
 | [cjpm](packages/cjpm/doc/developer_guide_zh.md) | 管理依赖、构建和测试项目 | 与 SDK 匹配的 stdx 库 |
 | [cjfmt](packages/cjfmt/doc/developer_guide_zh.md) | 格式化仓颉源码 | 编译器前端模块、静态库和运行时配置 |
-| [cjlint](packages/cjlint/doc/developer_guide_zh.md) | 静态检查代码 | 编译器前端、LLVM 和分析用 SDK |
-| [lsp](packages/lsp/SERVER.md) | 通过标准输入输出提供语言服务 | 编译器前端、LLVM 和 stdx JSON |
+| [cjlint](packages/cjlint/doc/developer_guide_zh.md) | 静态检查代码 | 编译器前端和分析用 SDK |
+| [lsp](packages/lsp/SERVER.md) | 通过标准输入输出提供语言服务 | 编译器前端和 stdx JSON |
 | [hle](packages/hle/doc/user_guide_zh.md) | 生成仓颉互操作代码 | stdx，安装时还需 Node.js、npm 模块和 cjbind |
 | [cjcov](packages/cjcov/doc/developer_guide_zh.md) | 生成代码覆盖率报告 | 与 SDK 匹配的 stdx 库 |
-| [cjcompat](packages/cjcompat/doc/developer_guide.md) | 比较库的 API 和 ABI | 编译器前端和 LLVM |
-| [cjhead](packages/cjhead/doc/user_guide.md) | 生成声明文件 | 编译器前端和 LLVM |
+| [cjcompat](packages/cjcompat/doc/developer_guide.md) | 比较库的 API 和 ABI | 编译器前端 |
+| [cjhead](packages/cjhead/doc/user_guide.md) | 生成声明文件 | 编译器前端 |
 | [cjprof](packages/cjprof/README.md) | 分析堆转储和 CPU 采样数据 | JDK、Lombok、C 编译器和运行时头文件 |
 | [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | 根据符号映射还原堆栈 | 已构建的编译器前端 |
 
@@ -44,6 +44,8 @@ node build.mjs test --tool cjpm --suite tests/public/i18n.mjs -- "$work/install/
 ```
 
 前两条命令检查构建入口、宿主环境和 cjbind 下载脚本。第三条命令使用 SDK 中的 cjpm 运行单元测试，最后一条测试刚安装的程序。`--suite` 的路径相对于工具目录。部分集成测试需要安装 npm 包 `zx`。
+
+`tests/public-entry.mjs` 还会检查工具的构建配置是否引入编译器后端或 C++ 运行库。Linux 上可在工作区构建后运行 `node tests/tool-linkage.mjs --bin-dir target/release/bin`，或在安装全部工具后运行 `node tests/tool-linkage.mjs --prefix "$work/tools"`。两条命令都会用 `readelf` 检查十个可执行文件，后者还会检查 cjprof 的两个共享库。
 
 ## 同时构建多个工具
 

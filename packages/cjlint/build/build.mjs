@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-import {windows, frontendCxxLibraries, frontendLlvmLibraries, hostTriple, tuple, executable as exe, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
+import {windows, frontendDirectories, frontendSupport, hostTriple, tuple, executable as exe, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -36,7 +36,7 @@ function run(name,argv,options={}) {
 const hash=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 try {
 if(action==='build') {
-  for(const key of ['sdk','frontend-source','frontend-ref','frontend-artifacts','frontend-runtime-object','llvm-shim','llvm-library'])if(!v[key])throw Error(`--${key} is required for the full frontend`);
+  for(const key of ['sdk','frontend-source','frontend-ref','frontend-artifacts','frontend-runtime-object'])if(!v[key])throw Error(`--${key} is required for the full frontend`);
   if(!/^[0-9a-f]{40}$/.test(v['frontend-ref']))throw Error('frontend-ref must be a full source commit');
   if(!/^[1-9][0-9]*$/.test(v.jobs))throw Error('jobs must be positive');
   const sdk=path.resolve(v.sdk),frontend=path.resolve(v['frontend-source']);
@@ -44,29 +44,23 @@ if(action==='build') {
   fs.mkdirSync(project,{recursive:true});
   fs.cpSync(path.join(source,'src'),path.join(project,'src'),{recursive:true});
   const configObject=path.resolve(v['frontend-runtime-object']);
-  const llvmShim=path.resolve(v['llvm-shim']),llvmLibrary=path.resolve(v['llvm-library']);
-  for(const file of [configObject,llvmShim,llvmLibrary])if(!fs.statSync(file).isFile())throw Error('Missing frontend infrastructure input: '+file);
-  const artifacts=path.resolve(v['frontend-artifacts']);
-  const directories=['basic','utils','lex','option','ast','parse','flatbuffers','conditional_compilation','modules',
-    'macro_pkg','meta_transformation','mangle','sema','chir','codegen','incremental_compilation','frontend'];
+  if(!fs.statSync(configObject).isFile())throw Error('Missing frontend runtime configuration: '+configObject);
   // std.ast calls the frontend's macro context adapters in the host image.
   // ELF needs dynamic symbols (a static definition alone cannot interpose).
   // PE uses the frontend's registered callback table instead.
   const macroExports=process.platform==='linux'?['CJ_AST_*','CJ_CheckAddSpace','CJ_GetMacroPosition',
     'CJ_CheckParentContext','CJ_SetItemInfo','CJ_GetChildMessages'].map(s=>'--export-dynamic-symbol='+s)
     :process.platform==='darwin'?['-export_dynamic','-rpath','@executable_path/../lib']:[];
-  const shims=path.dirname(configObject);
-  const support=path.join(shims,'libcjselfhost_support.a');
-  const linkInputs=[...macroExports,configObject,llvmShim,...(fs.existsSync(support)?[support]:[]),...frontendLlvmLibraries(llvmLibrary),...frontendCxxLibraries()];
+  const linkInputs=[...macroExports,configObject,...frontendSupport(configObject)];
   const manifest=fs.readFileSync(path.join(source,'cjpm.toml.in'),'utf8')
     .replace('@TARGET@',hostTriple)
     .replace('@OPTIONS@',()=>nativePackageOptions(project,linkInputs,'-O2'))
-    .replace('@FRONTEND@',JSON.stringify(directories.map(p=>path.join(artifacts,p+'@cjcj'))));
+    .replace('@FRONTEND@',JSON.stringify(frontendDirectories(v['frontend-artifacts'])));
   fs.writeFileSync(path.join(project,'cjpm.toml'),manifest);
   const cjpmSdk=path.resolve(v['cjpm-sdk']??sdk);
   const cjc=exe(path.join(sdk,'bin/cjc')),cjpm=exe(path.join(cjpmSdk,'tools/bin/cjpm'));
   const env={...buildEnv(sdk,cjpmSdk),
-    ...loaderEnv([path.join(cjpmSdk,'runtime/lib',tuple),path.join(cjpmSdk,'lib',tuple),path.join(cjpmSdk,'third_party/llvm/lib'),path.join(cjpmSdk,'tools/lib')])};
+    ...loaderEnv([path.join(cjpmSdk,'runtime/lib',tuple),path.join(cjpmSdk,'lib',tuple),path.join(cjpmSdk,'tools/lib')])};
   delete env.LD_PRELOAD;delete env.LD_AUDIT;
   // CJPM derives the real sema subpackage link closure from the supplied CJO
   // metadata, exactly as the normal shared frontend producer's consumer does.
@@ -76,7 +70,7 @@ if(action==='build') {
   if(!executable)throw Error('Normal cjpm build did not produce cjlint executable');
   if(process.platform==='linux')run('relocatable-loader-path',['patchelf','--set-rpath','$ORIGIN/../lib',executable]);
   const metadata={tool:'cjlint',language:'Cangjie',reference:'271b2f4c20be309205eca5e58bb09ffa24727a64',
-    frontend:{ref:v['frontend-ref'],source:frontend,artifacts:v['frontend-artifacts'],runtimeObject:configObject,llvmShim,llvmLibrary},host:{sdk,compiler:cjc,sha256:hash(cjc)},packageManager:{sdk:cjpmSdk,executable:cjpm},
+    frontend:{ref:v['frontend-ref'],source:frontend,artifacts:v['frontend-artifacts'],runtimeObject:configObject},host:{sdk,compiler:cjc,sha256:hash(cjc)},packageManager:{sdk:cjpmSdk,executable:cjpm},
     executable,sha256:hash(executable),qualification:'host development; complete rule and target-runtime qualification pending'};
   if(v['analysis-sdk'])metadata.analysis={sdk:path.resolve(v['analysis-sdk']),scope:'explicit analysis modules; separate from host execution SDK'};
   fs.writeFileSync(path.join(build,'product.json'),JSON.stringify(metadata,null,2)+'\n');
@@ -108,18 +102,16 @@ if(action==='build') {
   // Carry the actual host runtime dependencies; do not mix a target runtime into
   // a host build or copy the old libcjlint/libcangjie-lsp libraries.
   if(windows){
-    installDlls({sdk:metadata.host.sdk,images:[metadata.executable],prefix,llvm:metadata.frontend.llvmLibrary,lint:true});
+    installDlls({sdk:metadata.host.sdk,images:[metadata.executable],prefix,lint:true});
   }else if(process.platform==='darwin'){
     const runtimeDirectory=path.join('runtime/lib',tuple);
     fs.cpSync(path.join(macroSdk,runtimeDirectory),path.join(prefix,'lib'),{recursive:true,dereference:true});
-    const llvm=metadata.frontend.llvmLibrary;
-    fs.copyFileSync(fs.realpathSync(llvm),path.join(prefix,'lib',path.basename(llvm)));
     fs.mkdirSync(path.join(prefix,runtimeDirectory),{recursive:true});
     const runtimeLink=path.join(prefix,runtimeDirectory,'libcangjie-runtime.dylib');
     if(!fs.existsSync(runtimeLink))fs.symlinkSync('../../../lib/libcangjie-runtime.dylib',runtimeLink);
   }else{
   const lddEnv={...process.env,...loaderEnv([path.join(macroSdk,'runtime/lib',tuple),
-    path.join(macroSdk,'lib',tuple),path.dirname(metadata.frontend.llvmLibrary)])};
+    path.join(macroSdk,'lib',tuple)])};
   delete lddEnv.LD_PRELOAD;delete lddEnv.LD_AUDIT;
   const ldd=spawnSync('ldd',[metadata.executable],{encoding:'utf8',env:lddEnv});
   fs.writeFileSync(path.join(build,'install-ldd.stdout'),ldd.stdout??'');
@@ -129,7 +121,7 @@ if(action==='build') {
     if(!match)continue;
     const [,name,file]=match;
     if(name.includes('cjlint')||name.includes('cangjie-lsp'))throw Error('Old C++ lint dependency is forbidden');
-    if(file.startsWith(metadata.host.sdk+'/')||fs.realpathSync(file)===fs.realpathSync(metadata.frontend.llvmLibrary))fs.copyFileSync(fs.realpathSync(file),path.join(prefix,'lib',name));
+    if(file.startsWith(metadata.host.sdk+'/'))fs.copyFileSync(fs.realpathSync(file),path.join(prefix,'lib',name));
   }
   const runtimeDirectory=path.join(prefix,'runtime/lib',tuple);fs.mkdirSync(runtimeDirectory,{recursive:true});
   const runtimeLink=path.join(runtimeDirectory,'libcangjie-runtime.so');

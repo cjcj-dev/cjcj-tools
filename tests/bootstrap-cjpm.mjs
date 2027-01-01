@@ -21,13 +21,13 @@ for(const name of ['parse','option','ast','lex','utils','basic']){
  write(frontend+'/'+name+'@cjcj.cjo','not a CJO; execution stops at the manager');
  write(frontend+'/lib'+name+'@cjcj.a','not an archive');
 }
-for(const name of ['runtime.o','shim.o','libLLVM.so'])write(work+'/'+name,'unused fixture');
+write(work+'/runtime.o','runtime fixture');
 const sha='1'.repeat(40);
 for(const tool of ['cjfmt','cjlint']){
  const root=path.join(work,tool),build=path.join(source,'packages',tool,'build');
  const common=tool==='cjfmt'?['--frontend-cjo',frontend,'--frontend-lib',frontend]:[
   '--frontend-source',frontend,'--frontend-ref',sha,'--frontend-artifacts',frontend,
-  '--frontend-runtime-object',work+'/runtime.o','--llvm-shim',work+'/shim.o','--llvm-library',work+'/libLLVM.so'];
+  '--frontend-runtime-object',work+'/runtime.o'];
  for(const explicit of [false,true]){
   const label=explicit?'separate':'default',record=path.join(work,tool+'-'+label+'.json');
   const argv=[build+'/build.mjs','build','--sdk',target,'--build-dir',root+'/out-'+label,...common,...(explicit?['--cjpm-sdk',host]:[])];

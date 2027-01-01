@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-import {frontendArchives, frontendCxxLibraries, frontendLlvmLibraries} from '../../build/native-host.mjs';
+import {frontendArchives, frontendPackages, frontendSupport} from '../../build/native-host.mjs';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -18,7 +18,7 @@ const {values: v, positionals} = parseArgs({args: process.argv.slice(process.arg
 }});
 const command = positionals[0] ?? 'build';
 if (v.help || !['build', 'install'].includes(command)) {
-  console.log('zx build/build.mjs build --cjc PATH --frontend-dir CJO_DIR --shim LLVM_SHIM.o --llvm-lib LIBLLVM --frontend-commit SHA [--build-dir DIR] [--jobs N]\nzx build/build.mjs install --build-dir DIR --prefix DIR [--runtime-dir DIR]');
+  console.log('zx build/build.mjs build --cjc PATH --frontend-dir CJO_DIR --runtime-config FILE --frontend-commit SHA [--build-dir DIR] [--jobs N]\nzx build/build.mjs install --build-dir DIR --prefix DIR [--runtime-dir DIR]');
   process.exit(v.help ? 0 : 2);
 }
 const build = path.resolve(v['build-dir']);
@@ -28,17 +28,15 @@ const factsFile = path.join(build, 'build-facts.json');
 const digest = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
 
 if (command === 'build') {
-  for (const key of ['frontend-dir', 'shim', 'llvm-lib', 'frontend-commit']) {
+  for (const key of ['frontend-dir', 'runtime-config', 'frontend-commit']) {
     if (!v[key]) throw Error('Required option: --' + key);
   }
   const cjc = path.resolve(v.cjc ?? path.join(process.env.CANGJIE_HOME ?? '', 'bin/cjc'));
   const frontend = path.resolve(v['frontend-dir']);
   const jobs = Number(v.jobs);
   if (!Number.isInteger(jobs) || jobs < 1) throw Error('Invalid --jobs');
-  const packages = ['ast', 'basic', 'chir', 'codegen', 'conditional_compilation', 'flatbuffers', 'frontend',
-    'incremental_compilation', 'lex', 'macro_pkg', 'mangle', 'meta_transformation', 'modules', 'option', 'parse', 'sema', 'utils'];
   const imports = [], libraries = [];
-  for (const name of packages) {
+  for (const name of frontendPackages) {
     const dir = path.join(frontend, name + '@cjcj');
     await fs.access(path.join(dir, name + '@cjcj.cjo'));
     imports.push('--import-path', dir);
@@ -47,29 +45,20 @@ if (command === 'build') {
     }
   }
   const product = path.join(build, exe);
-  // Current frontends split their native half over several files next to the LLVM shim. Older ones only have the shim.
-  // When SDK packaging already archived cjc_llvm_backend.o (and passes) into libcodegen@cjcj.a, skip re-linking them.
-  const shim = path.resolve(v.shim), shimFiles = new Set(await fs.readdir(path.dirname(shim)));
-  const codegenArchive = path.join(frontend, 'codegen@cjcj/libcodegen@cjcj.a');
-  let backendBundled = false;
-  try { backendBundled = (await fs.readFile(codegenArchive)).includes('cjc_llvm_backend.o'); } catch {}
-  const supportNames = backendBundled ? ['libcjselfhost_support.a'] : ['cjc_llvm_backend.o', 'libcjcj-llvm-passes.a', 'libcjselfhost_support.a'];
-  const nativeSupport = supportNames
-    .filter(name => shimFiles.has(name)).map(name => path.join(path.dirname(shim), name));
-  const link = [...frontendArchives(libraries), ...nativeSupport, ...frontendLlvmLibraries(path.resolve(v['llvm-lib'])), ...frontendCxxLibraries()];
+  const runtimeConfig = path.resolve(v['runtime-config']);
+  const nativeSupport = frontendSupport(runtimeConfig);
+  const link = [...frontendArchives(libraries), ...nativeSupport];
   if (process.platform !== 'win32') {
     link.push('-rpath', process.platform === 'darwin' ? '@executable_path/../lib' : '$ORIGIN/../lib');
   }
   const argv = [cjc, '-p', path.join(root, 'src'), '-o', product, '-j', String(jobs), ...imports,
-    ...(v['runtime-config'] ? [path.resolve(v['runtime-config'])] : []),
-    shim, ...link.flatMap(option => [process.platform === 'win32' ? '--link-option' : '--link-options', option])];
+    runtimeConfig, ...link.flatMap(option => [process.platform === 'win32' ? '--link-option' : '--link-options', option])];
   const result=spawnSync(argv[0],argv.slice(1),{cwd:root,encoding:'utf8',maxBuffer:32*1024*1024});
   if(result.error)throw result.error;
   await fs.writeFile(path.join(build, 'compile.stdout'), result.stdout);
   await fs.writeFile(path.join(build, 'compile.stderr'), result.stderr);
   const facts = {command: argv, rc: result.status, signal: result.signal ?? null,
-    frontend: {commit: v['frontend-commit'], directory: frontend}, llvm: path.resolve(v['llvm-lib']),
-    nativeSupport, cjc, runtimeConfig: v['runtime-config'] ? path.resolve(v['runtime-config']) : null,
+    frontend: {commit: v['frontend-commit'], directory: frontend}, nativeSupport, cjc, runtimeConfig,
     platform: process.platform, architecture: process.arch,
     sourceCommit: v['source-commit'] ?? null, runtimeDirectory: v['runtime-dir'] ?? null};
   if (result.status === 0) facts.product = {path: product, sha256: await digest(product)};
@@ -86,7 +75,6 @@ if (command === 'build') {
   await fs.copyFile(facts.product.path, path.join(prefix, 'bin', exe));
   await fs.chmod(path.join(prefix, 'bin', exe), 0o755);
   const libraryDir = path.join(prefix, process.platform === 'win32' ? 'bin' : 'lib');
-  await fs.copyFile(facts.llvm, path.join(libraryDir, path.basename(facts.llvm)));
   const runtime = v['runtime-dir'] ?? facts.runtimeDirectory;
   if (runtime) {
     for (const item of await fs.readdir(runtime)) {

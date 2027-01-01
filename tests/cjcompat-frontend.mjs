@@ -14,7 +14,7 @@ const libs = path.join(root, 'libs');
 const sha = createFrontend(source, libs);
 const marker = path.join(root, 'compiler-reached');
 fs.mkdirSync(path.join(sdk, 'bin'), {recursive: true});
-for (const file of ['shim.o', 'config.o', 'libLLVM.so']) fs.writeFileSync(path.join(root, file), '');
+fs.writeFileSync(path.join(root, 'config.o'), '');
 
 // Stop at the compiler boundary, after input validation and metadata recording.
 fs.writeFileSync(path.join(sdk, 'bin/cjc'), `#!/usr/bin/env node
@@ -27,7 +27,6 @@ function build(label, ref, expectedError) {
   const dir = path.join(root, label);
   fs.rmSync(marker, {force: true});
   const args = [producer, 'build', '--sdk', sdk, '--compiler-source', source, '--compiler-libs', libs,
-    '--shim', path.join(root, 'shim.o'), '--llvm', path.join(root, 'libLLVM.so'),
     '--runtime-config', path.join(root, 'config.o'), '--build-dir', dir];
   if (ref !== undefined) args.push('--frontend-ref', ref);
   const result = spawnSync(process.execPath, args, {

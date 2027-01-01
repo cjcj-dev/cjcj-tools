@@ -29,7 +29,7 @@ function checkout(name, edit = {}) {
   return root;
 }
 const attempt = args => {
-  const run = spawnSync(process.execPath, [script, 'build', '--sdk', work, '--llvm', path.join(work, 'none'), '--build-dir', path.join(work, 'out'), ...args], {encoding: 'utf8'});
+  const run = spawnSync(process.execPath, [script, 'build', '--sdk', work, '--build-dir', path.join(work, 'out'), ...args], {encoding: 'utf8'});
   assert.notEqual(run.status, 0);
   return run.stdout + run.stderr;
 };

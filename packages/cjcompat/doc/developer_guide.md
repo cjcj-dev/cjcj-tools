@@ -6,21 +6,21 @@
 
 ## 构建与安装
 
-构建依赖已安装的 host 仓颉 SDK，以及由 `--frontend` 指定的编译器源码树及其仓颉 package 构建输出、既有原生 shim 与匹配 LLVM。SDK 和依赖库应由其各自生产入口准备；本构建不修改这些输入。
+构建依赖已安装的 host 仓颉 SDK，以及由 `--frontend` 指定的编译器源码树、已编译的前端包和运行时配置对象。SDK 和依赖库应由其各自生产入口准备；本构建不修改这些输入。
 
 ```text
 node packages/cjcompat/build/build.mjs build --sdk <host-sdk> \
   --frontend <compiler-source> --compiler-libs <cjpm-target/release> \
-  --runtime-config /path/to/cjc_runtime_config.o --shim <existing-cjselfhost_llvmshim.o> --llvm <libLLVM-15.so> \
+  --runtime-config /path/to/cjc_runtime_config.o \
   --build-dir <component-build> --jobs 4
 node packages/cjcompat/build/build.mjs install --build-dir <component-build> --prefix <independent-install>
 node packages/cjcompat/build/build.mjs package --build-dir <component-build> \
   --prefix <independent-install> --output <outside-install>/cjcompat.tar.gz
 ```
 
-`--compiler-libs` 默认为 `<frontend>/target/release`，`--shim` 默认为 `<frontend>/runtime_shim/cjselfhost_llvmshim.o`；`--compiler-source` 是 `--frontend` 的别名。构建前检查源码树的 CJO schema、`hasSerializedBody` 与已编译的 package，不匹配时直接报错。`--frontend-ref <commit>` 可选，用于断言源码树的提交。
+`--compiler-libs` 默认为 `<frontend>/target/release`，`--runtime-config` 默认为 `<frontend>/runtime_shim/cjc_runtime_config.o`；`--compiler-source` 是 `--frontend` 的别名。构建前检查源码树的 CJO schema、`hasSerializedBody` 与已编译的 package，不匹配时直接报错。`--frontend-ref <commit>` 可选，用于断言源码树的提交。
 
-`--type` 可选 `debug` 或 `release`，默认值为 `release`。运行时需能加载宿主 SDK 的运行库和匹配的 LLVM。
+`--type` 可选 `debug` 或 `release`，默认值为 `release`。运行时需能加载宿主 SDK 的运行库。
 
 ## 使用
 

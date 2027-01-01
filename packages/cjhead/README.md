@@ -12,29 +12,26 @@ The export rules and examples are in [the user guide](doc/user_guide.md).
 Use a Cangjie compiler and matching compiled `cjcj` packages. The frontend package
 input contains the compiler's `target/release` package layout, including all Sema
 subpackage archives. An installed compiler may provide this under
-`share/cjcj/cjo`. Supply its existing LLVM boundary object and LLVM library;
-cjhead does not build or link the former C++ tool or `libcangjie-lsp`.
+`share/cjcj/cjo`. Supply the matching compiler runtime configuration object.
 
 ```console
 zx build/build.mjs build --cjc /sdk/bin/cjc \
   --frontend-dir /compiler/target/release \
   --frontend-commit <compiler-source-commit> \
-  --shim /compiler/runtime_shim/cjselfhost_llvmshim.o \
   --runtime-config /compiler/runtime_shim/cjc_runtime_config.o \
-  --llvm-lib /sdk/third_party/llvm/lib/libLLVM-15.so \
   --runtime-dir /sdk/runtime/lib/linux_x86_64_cjnative \
   --build-dir /work/cjhead-build --jobs 4
 zx build/build.mjs install --build-dir /work/cjhead-build --prefix /work/cjhead-install
 ```
 
 `build` writes the executable, compiler stdout/stderr, and build source facts.
-`install` copies that executable into `bin`, the supplied LLVM/runtime libraries
+`install` copies that executable into `bin`, the supplied runtime libraries
 into `lib`, and documentation/build facts into `share/cjhead`. Repeating either
 command uses the same explicit inputs and destination. The manifest records facts;
 it is not an installation authority or authentication mechanism.
 
 For runtime source resolution, set `CANGJIE_HOME` to the matching compiler SDK.
-The binary loads its own installed LLVM/runtime libraries through its relative
+The binary loads its own installed runtime libraries through its relative
 runtime path. Imported `.cjo` packages and macro libraries still come from the
 explicit paths passed to the CLI or the frontend's SDK defaults.
 

@@ -3,30 +3,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {frontendSupport} from './native-host.mjs';
 
-import {frontendLlvmLibraries} from './native-host.mjs';
-
-test('frontendLlvmLibraries derives matching libLLVM-Foundation-<ver>.dll on win32', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cjcj-tools-llvm-'));
-  try {
-    const llvm23 = path.join(dir, 'libLLVM-23.1.dll');
-    const foundation23 = path.join(dir, 'libLLVM-Foundation-23.1.dll');
-    fs.writeFileSync(llvm23, '');
-    fs.writeFileSync(foundation23, '');
-
-    assert.deepEqual(frontendLlvmLibraries(llvm23, 'win32'), [llvm23, foundation23]);
-    assert.deepEqual(frontendLlvmLibraries(llvm23, 'linux'), [llvm23]);
-
-    const llvm15 = path.join(dir, 'libLLVM-15.dll');
-    const foundation15 = path.join(dir, 'libLLVM-Foundation-15.dll');
-    fs.writeFileSync(llvm15, '');
-    fs.writeFileSync(foundation15, '');
-    assert.deepEqual(frontendLlvmLibraries(llvm15, 'win32'), [llvm15, foundation15]);
-
-    const llvm24 = path.join(dir, 'libLLVM-24.0.dll');
-    fs.writeFileSync(llvm24, '');
-    assert.deepEqual(frontendLlvmLibraries(llvm24, 'win32'), [llvm24]);
-  } finally {
-    fs.rmSync(dir, {recursive: true, force: true});
-  }
+test('frontend support comes from the selected runtime configuration directory', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frontend-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const config = path.join(dir, 'cjc_runtime_config.o');
+  const support = path.join(dir, 'libcjselfhost_support.a');
+  fs.writeFileSync(path.join(dir, 'other.a'), '');
+  assert.deepEqual(frontendSupport(config), []);
+  fs.writeFileSync(support, '');
+  assert.deepEqual(frontendSupport(config), [support]);
 });

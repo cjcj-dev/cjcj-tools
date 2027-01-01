@@ -8,12 +8,12 @@ This repository contains ten Cangjie development tools. Run `node build.mjs list
 | --- | --- | --- |
 | [cjpm](packages/cjpm/doc/developer_guide.md) | Manage packages, builds and tests | Matching stdx libraries |
 | [cjfmt](packages/cjfmt/doc/developer_guide.md) | Format Cangjie source | Compiler frontend modules, archives and runtime configuration |
-| [cjlint](packages/cjlint/tests/README.md) | Check source against lint rules | Compiler frontend, LLVM and an analysis SDK |
-| [lsp](packages/lsp/SERVER.md) | Provide language services over stdio | Compiler frontend, LLVM and stdx JSON |
+| [cjlint](packages/cjlint/tests/README.md) | Check source against lint rules | Compiler frontend and an analysis SDK |
+| [lsp](packages/lsp/SERVER.md) | Provide language services over stdio | Compiler frontend and stdx JSON |
 | [hle](packages/hle/doc/user_guide.md) | Generate Cangjie bindings | stdx, plus Node.js, npm modules and cjbind for installation |
 | [cjcov](packages/cjcov/doc/developer_guide_zh.md) | Report code coverage | Matching stdx libraries |
-| [cjcompat](packages/cjcompat/doc/developer_guide.md) | Compare library APIs and ABIs | Compiler frontend and LLVM |
-| [cjhead](packages/cjhead/README.md) | Generate declaration files | Compiler frontend and LLVM |
+| [cjcompat](packages/cjcompat/doc/developer_guide.md) | Compare library APIs and ABIs | Compiler frontend |
+| [cjhead](packages/cjhead/README.md) | Generate declaration files | Compiler frontend |
 | [cjprof](packages/cjprof/README.md) | Analyze heap dumps and CPU profiles | JDK, Lombok, C compiler and runtime headers |
 | [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | Recover stack traces from symbol maps | Built compiler frontend |
 
@@ -58,6 +58,8 @@ node build.mjs test --tool cjpm --suite tests/public/i18n.mjs -- "$work/install/
 ```
 
 The first two commands check the dispatcher, the host setup and the cjbind downloader. The unit tests use the SDK's cjpm. The last command tests the newly installed binary. Suite paths are relative to the package directory. Some integration tests import the `zx` npm package.
+
+`tests/public-entry.mjs` also checks the build files for backend and C++ runtime dependencies. On Linux, run `node tests/tool-linkage.mjs --bin-dir target/release/bin` after a workspace build, or `node tests/tool-linkage.mjs --prefix "$work/tools"` after installing all ten tools. Both commands require `readelf` and check every executable; the install check also covers the two cjprof shared libraries.
 
 ## Build multiple tools
 

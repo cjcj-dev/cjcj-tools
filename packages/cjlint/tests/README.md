@@ -1,14 +1,13 @@
 # cjlint 构建与测试
 
-在仓库根目录执行以下命令。`SDK` 提供构建工具所用的编译器和运行库，`ANALYSIS_SDK` 提供待分析程序使用的模块。`FRONTEND` 指向已构建的编译器源码目录，`LLVM` 指向匹配的 LLVM 动态库。
+在仓库根目录执行以下命令。`SDK` 提供构建工具所用的编译器和运行库，`ANALYSIS_SDK` 提供待分析程序使用的模块。`FRONTEND` 指向已构建的编译器源码目录。
 
 ```sh
 work="$PWD/target"
 node build.mjs build --tool cjlint --build-root "$work" -- \
   --sdk "$SDK" --frontend-source "$FRONTEND" --frontend-ref "$(git -C "$FRONTEND" rev-parse HEAD)" \
   --frontend-artifacts "$FRONTEND/target/release" \
-  --frontend-runtime-object "$FRONTEND/runtime_shim/cjc_runtime_config.o" \
-  --llvm-shim "$FRONTEND/runtime_shim/cjselfhost_llvmshim.o" --llvm-library "$LLVM"
+  --frontend-runtime-object "$FRONTEND/runtime_shim/cjc_runtime_config.o"
 node build.mjs install --tool cjlint --build-root "$work" --prefix "$work/lint" -- \
   --analysis-sdk "$ANALYSIS_SDK"
 node build.mjs test --tool cjlint --suite tests/controls-test.mjs -- \

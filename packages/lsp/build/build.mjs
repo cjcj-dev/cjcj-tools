@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-import {windows, frontendCxxLibraries, frontendLlvmLibraries, hostTriple, tuple, executable, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
+import {windows, frontendDirectories, hostTriple, tuple, executable, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
 import fs from 'node:fs';
 import {prepareBuildDirectory} from '../../build/build-directory.mjs';
 import path from 'node:path';
@@ -10,12 +10,11 @@ const {values:o}=parseArgs({options:Object.fromEntries(['phase','frontend','fron
 if(o.phase && !['build','install'].includes(o.phase))throw Error('Invalid --phase');
 function install(build,prefix) {
  const facts=JSON.parse(fs.readFileSync(build+'/server-build-command.json','utf8'));
- if(facts.rc!==0||!facts.inputs?.sdk||!facts.inputs?.llvmLibrary)throw Error('No successful normal server build with install inputs');
+ if(facts.rc!==0||!facts.inputs?.sdk)throw Error('No successful normal server build with install inputs');
  fs.mkdirSync(prefix+'/bin',{recursive:true});fs.mkdirSync(prefix+'/lib',{recursive:true});
  fs.copyFileSync(executable(build+'/server/target/release/bin/main'),executable(prefix+'/bin/cangjie-lsp'));fs.chmodSync(executable(prefix+'/bin/cangjie-lsp'),0o755);
- if(windows){installDlls({sdk:facts.inputs.sdk,images:[executable(prefix+'/bin/cangjie-lsp')],prefix,llvm:facts.inputs.llvmLibrary});return;}
+ if(windows){installDlls({sdk:facts.inputs.sdk,images:[executable(prefix+'/bin/cangjie-lsp')],prefix});return;}
  fs.cpSync(path.join(facts.inputs.sdk,'runtime/lib',tuple),prefix+'/lib',{recursive:true,dereference:true});
- fs.copyFileSync(fs.realpathSync(facts.inputs.llvmLibrary),prefix+'/lib/'+path.basename(facts.inputs.llvmLibrary));
 }
 if(o.phase==='install') {
  if(!o.build||!o.install)throw Error('Install requires --build and --install');
@@ -26,7 +25,7 @@ if(Boolean(o.frontend)===Boolean(o['frontend-packages']))throw Error('Select sou
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),build=path.resolve(o.build),frontend=o.frontend?path.resolve(o.frontend):null,sdk=path.resolve(o.sdk);
 const cjpmSdk=path.resolve(path.dirname(o.cjpm),'../..');
 const cjpmEnv={...buildEnv(sdk,cjpmSdk),
- ...loaderEnv([path.join(cjpmSdk,'runtime/lib',tuple),path.join(cjpmSdk,'lib',tuple),path.join(cjpmSdk,'third_party/llvm/lib'),path.join(cjpmSdk,'tools/lib')])};
+ ...loaderEnv([path.join(cjpmSdk,'runtime/lib',tuple),path.join(cjpmSdk,'lib',tuple),path.join(cjpmSdk,'tools/lib')])};
 delete cjpmEnv.LD_PRELOAD;delete cjpmEnv.LD_AUDIT;
 const jobs=o.jobs??'4';if(!/^[1-9][0-9]*$/.test(jobs))throw Error('Invalid jobs');
 prepareBuildDirectory(root,build,{inputs:[frontend??o['frontend-packages']]});
@@ -46,7 +45,7 @@ let manifest=fs.readFileSync(root+'/cjpm.toml.in','utf8');
 if(frontend){manifest=manifest.replaceAll('@FRONTEND@',frontend.replaceAll('\\','/'));}
 else {
  manifest=manifest.replace(/^"cjcj::.*$/gm,'');
- const dirs=['basic','utils','lex','option','ast','parse','flatbuffers','conditional_compilation','modules','macro_pkg','meta_transformation','mangle','sema','chir','codegen','incremental_compilation','frontend'].map(name=>path.resolve(o['frontend-packages'],name+'@cjcj').replaceAll('\\','/'));
+ const dirs=frontendDirectories(o['frontend-packages']).map(dir=>dir.replaceAll('\\','/'));
  manifest+='\n[target.'+hostTriple+'.bin-dependencies]\npath-option = '+JSON.stringify(dirs)+'\n';
 }
 if(o['runtime-config'])manifest=manifest.replace('output-type = "static"','output-type = "static"\n'+nativePackageOptions(build,[path.resolve(o['runtime-config'])]));
@@ -57,16 +56,15 @@ const r=spawnSync(argv[0],argv.slice(1),{cwd:build,env:cjpmEnv,stdio:'inherit'})
 fs.writeFileSync(build+'/build-command.json',JSON.stringify({argv,cwd:build,started,ended:new Date().toISOString(),rc:r.status,signal:r.signal,error:r.error?.message??null},null,2));
 if(r.status!==0)process.exit(r.status??1);
 if(o.server){
- for(const key of ['frontend-packages','runtime-config','json-build','llvm-shim','llvm-library'])if(!o[key])throw Error('Server requires --'+key);
+ for(const key of ['frontend-packages','runtime-config','json-build'])if(!o[key])throw Error('Server requires --'+key);
  const app=build+'/server';fs.mkdirSync(app,{recursive:true});copySource(root+'/server/src',app+'/src');
- const names=['basic','utils','lex','option','ast','parse','flatbuffers','conditional_compilation','modules','macro_pkg','meta_transformation','mangle','sema','chir','codegen','incremental_compilation','frontend'];
- const bins=names.map(name=>path.resolve(o['frontend-packages'],name+'@cjcj'));
+ const bins=frontendDirectories(o['frontend-packages']);
  // The full Windows stdx install publishes CJOs and archives together.
  const installedStdx=path.resolve(o['json-build'],tuple,'static/stdx');
  const stdxModules=windows?installedStdx:path.resolve(o['json-build'],'modules',tuple,'stdx');
  const stdxLib=windows?installedStdx:path.resolve(o['json-build'],'lib',tuple);
  bins.push(build+'/target/release/cangjie_lsp_core',build+'/target/release/cangjie_lsp_protocol',stdxModules);
- const link=[o['runtime-config'],o['llvm-shim'],...frontendLlvmLibraries(o['llvm-library']),...frontendCxxLibraries(),
+ const link=[path.resolve(o['runtime-config']),
  path.join(stdxLib,'libstdx.encoding.json.a'),
  ...(windows?[path.join(stdxLib,'libstdx.encoding.jsonFFI.a')]:[]),
  path.join(stdxLib,'libstdx.serialization.serialization.a')];
@@ -88,7 +86,7 @@ if(o.server){
  fs.writeFileSync(app+'/cjpm.toml','[package]\nname = "cangjie_lsp"\nversion = "0.1.0"\ncjc-version = "1.1.0"\noutput-type = "executable"\nsrc-dir = "src"\n'+nativePackageOptions(app,link,'',true)+'\n[target.'+hostTriple+'.bin-dependencies]\npath-option = '+JSON.stringify(bins)+'\n');
  const argv=[o.cjpm,'build','--target-dir',app+'/target','-j',jobs,'-V'],started=new Date().toISOString();
  const r=spawnSync(argv[0],argv.slice(1),{cwd:app,env:cjpmEnv,stdio:'inherit'});
- fs.writeFileSync(build+'/server-build-command.json',JSON.stringify({argv,cwd:app,started,ended:new Date().toISOString(),rc:r.status,signal:r.signal,error:r.error?.message??null,inputs:{sdk,frontendPackages:path.resolve(o['frontend-packages']),llvmLibrary:path.resolve(o['llvm-library']),runtimeConfig:path.resolve(o['runtime-config']),jsonBuild:path.resolve(o['json-build']),llvmShim:path.resolve(o['llvm-shim'])}},null,2));
+ fs.writeFileSync(build+'/server-build-command.json',JSON.stringify({argv,cwd:app,started,ended:new Date().toISOString(),rc:r.status,signal:r.signal,error:r.error?.message??null,inputs:{sdk,frontendPackages:path.resolve(o['frontend-packages']),runtimeConfig:path.resolve(o['runtime-config']),jsonBuild:path.resolve(o['json-build'])}},null,2));
  if(r.status!==0)process.exit(r.status??1);
  if(o.install)install(build,path.resolve(o.install));
 }

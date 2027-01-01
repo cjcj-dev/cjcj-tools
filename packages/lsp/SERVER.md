@@ -9,7 +9,7 @@ bin/cangjie-lsp --sdk /absolute/target/sdk
 
 The [build script](build/build.mjs) builds the core, protocol and server packages.
 To build the executable, pass `--server yes` and select a host SDK, cjpm, compiled
-frontend packages, runtime configuration, LLVM shim, LLVM library and stdx JSON build.
+frontend packages, runtime configuration and stdx JSON build.
 The [repository guide](../../README.md) explains how to pass package options.
 
 ```sh

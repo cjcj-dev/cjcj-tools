@@ -10,7 +10,7 @@ cangjie_lsp_core = { path = ".." }
 cangjie_lsp_protocol = { path = "../protocol" }
 
 [target.x86_64-unknown-linux-gnu]
-link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o ${CANGJIE_FRONTEND_SHIM_PATH}/cjselfhost_llvmshim.o ${CANGJIE_FRONTEND_SHIM_PATH}/libcjselfhost_support.a ${CANGJIE_HOME}/third_party/llvm/lib/libLLVM.so -lstdc++ ${CANGJIE_FRONTEND_SHIM_PATH}/cjc_heap_defaults.o --wrap=CJ_MRT_CjRuntimeInit --wrap=CJ_MRT_CjRuntimeInitWithConfigV1 --export-dynamic-symbol=CJ_* --disable-new-dtags -rpath ${ORIGIN}/../lib"
+link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o ${CANGJIE_FRONTEND_SHIM_PATH}/libcjselfhost_support.a ${CANGJIE_FRONTEND_SHIM_PATH}/cjc_heap_defaults.o --wrap=CJ_MRT_CjRuntimeInit --wrap=CJ_MRT_CjRuntimeInitWithConfigV1 --export-dynamic-symbol=CJ_* --disable-new-dtags -rpath ${ORIGIN}/../lib"
 
 [target.x86_64-unknown-linux-gnu.bin-dependencies]
 path-option = [
@@ -28,14 +28,13 @@ path-option = [
     "${CANGJIE_FRONTEND_PATH}/mangle@cjcj",
     "${CANGJIE_FRONTEND_PATH}/sema@cjcj",
     "${CANGJIE_FRONTEND_PATH}/chir@cjcj",
-    "${CANGJIE_FRONTEND_PATH}/codegen@cjcj",
     "${CANGJIE_FRONTEND_PATH}/incremental_compilation@cjcj",
     "${CANGJIE_FRONTEND_PATH}/frontend@cjcj",
     "${CANGJIE_STDX_PATH}",
 ]
 
 [target.aarch64-unknown-linux-gnu]
-link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o ${CANGJIE_FRONTEND_SHIM_PATH}/cjselfhost_llvmshim.o ${CANGJIE_FRONTEND_SHIM_PATH}/libcjselfhost_support.a ${CANGJIE_HOME}/third_party/llvm/lib/libLLVM.so -lstdc++ ${CANGJIE_FRONTEND_SHIM_PATH}/cjc_heap_defaults.o --wrap=CJ_MRT_CjRuntimeInit --wrap=CJ_MRT_CjRuntimeInitWithConfigV1 --export-dynamic-symbol=CJ_* --disable-new-dtags -rpath ${ORIGIN}/../lib"
+link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o ${CANGJIE_FRONTEND_SHIM_PATH}/libcjselfhost_support.a ${CANGJIE_FRONTEND_SHIM_PATH}/cjc_heap_defaults.o --wrap=CJ_MRT_CjRuntimeInit --wrap=CJ_MRT_CjRuntimeInitWithConfigV1 --export-dynamic-symbol=CJ_* --disable-new-dtags -rpath ${ORIGIN}/../lib"
 
 [target.aarch64-unknown-linux-gnu.bin-dependencies]
 path-option = [
@@ -53,14 +52,13 @@ path-option = [
     "${CANGJIE_FRONTEND_PATH}/mangle@cjcj",
     "${CANGJIE_FRONTEND_PATH}/sema@cjcj",
     "${CANGJIE_FRONTEND_PATH}/chir@cjcj",
-    "${CANGJIE_FRONTEND_PATH}/codegen@cjcj",
     "${CANGJIE_FRONTEND_PATH}/incremental_compilation@cjcj",
     "${CANGJIE_FRONTEND_PATH}/frontend@cjcj",
     "${CANGJIE_STDX_PATH}",
 ]
 
 [target.x86_64-apple-darwin]
-link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o ${CANGJIE_FRONTEND_SHIM_PATH}/cjselfhost_llvmshim.o ${CANGJIE_FRONTEND_SHIM_PATH}/libcjselfhost_support.a ${CANGJIE_HOME}/third_party/llvm/lib/libLLVM.dylib -lc++ ${CANGJIE_FRONTEND_SHIM_PATH}/cjc_heap_defaults.o -rpath @loader_path/../lib"
+link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o ${CANGJIE_FRONTEND_SHIM_PATH}/libcjselfhost_support.a ${CANGJIE_FRONTEND_SHIM_PATH}/cjc_heap_defaults.o -rpath @loader_path/../lib"
 
 [target.x86_64-apple-darwin.bin-dependencies]
 path-option = [
@@ -78,14 +76,13 @@ path-option = [
     "${CANGJIE_FRONTEND_PATH}/mangle@cjcj",
     "${CANGJIE_FRONTEND_PATH}/sema@cjcj",
     "${CANGJIE_FRONTEND_PATH}/chir@cjcj",
-    "${CANGJIE_FRONTEND_PATH}/codegen@cjcj",
     "${CANGJIE_FRONTEND_PATH}/incremental_compilation@cjcj",
     "${CANGJIE_FRONTEND_PATH}/frontend@cjcj",
     "${CANGJIE_STDX_PATH}",
 ]
 
 [target.aarch64-apple-darwin]
-link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o ${CANGJIE_FRONTEND_SHIM_PATH}/cjselfhost_llvmshim.o ${CANGJIE_FRONTEND_SHIM_PATH}/libcjselfhost_support.a ${CANGJIE_HOME}/third_party/llvm/lib/libLLVM.dylib -lc++ ${CANGJIE_FRONTEND_SHIM_PATH}/cjc_heap_defaults.o -rpath @loader_path/../lib"
+link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o ${CANGJIE_FRONTEND_SHIM_PATH}/libcjselfhost_support.a ${CANGJIE_FRONTEND_SHIM_PATH}/cjc_heap_defaults.o -rpath @loader_path/../lib"
 
 [target.aarch64-apple-darwin.bin-dependencies]
 path-option = [
@@ -103,7 +100,6 @@ path-option = [
     "${CANGJIE_FRONTEND_PATH}/mangle@cjcj",
     "${CANGJIE_FRONTEND_PATH}/sema@cjcj",
     "${CANGJIE_FRONTEND_PATH}/chir@cjcj",
-    "${CANGJIE_FRONTEND_PATH}/codegen@cjcj",
     "${CANGJIE_FRONTEND_PATH}/incremental_compilation@cjcj",
     "${CANGJIE_FRONTEND_PATH}/frontend@cjcj",
     "${CANGJIE_STDX_PATH}",

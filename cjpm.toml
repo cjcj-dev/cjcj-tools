@@ -1,5 +1,5 @@
 # All Cangjie tools build with one `cjpm build`. Inputs come from the environment:
-#   CANGJIE_HOME                 SDK with the matching LLVM under third_party/llvm
+#   CANGJIE_HOME                 compiler SDK
 #   CANGJIE_STDX_PATH            directory holding the stdx .cjo and .a files
 #   CANGJIE_FRONTEND_PATH        compiler target/release, holding <package>@cjcj
 #   CANGJIE_FRONTEND_SHIM_PATH   compiler runtime_shim directory

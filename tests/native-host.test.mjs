@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createFrontend} from './fixtures/cjcompat-frontend.mjs';
-import {hostTarget, darwinToolTarget, loaderEnv, frontendCxxLibraries} from '../packages/build/native-host.mjs';
+import {hostTarget, darwinToolTarget, loaderEnv, frontendArchives} from '../packages/build/native-host.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const preload = new URL('./fixtures/native-host.mjs', import.meta.url).href;
@@ -72,7 +72,7 @@ for (const [platform, arch, hostTriple, tuple, key] of hosts) {
     if (cross) assert.deepEqual(call.args.slice(-2), ['--target',cross]);
     else assert.ok(!call.args.includes('--target'));
     const runtime = at('bootstrap/runtime/lib',tuple);
-    if (key) assert.equal(call[key], [runtime,at('bootstrap/tools/lib'),at('bootstrap/third_party/llvm/lib')].join(':'));
+    if (key) assert.equal(call[key], [runtime,at('bootstrap/tools/lib')].join(':'));
     else assert.ok(call.PATH.split(path.delimiter).includes(runtime));
     for (const other of ['DYLD_LIBRARY_PATH','LD_LIBRARY_PATH'].filter(k=>k!==key)) assert.equal(call[other], undefined);
   }
@@ -83,29 +83,28 @@ for (const [platform, arch, hostTriple, tuple, key] of hosts) {
 }
 
 for (const [platform, arch, , tuple, key] of hosts.filter(h => h[1]==='x64')) {
-  const cxx = mingw => platform==='darwin'?['-lc++']:platform==='linux'?['-lstdc++']:
-    [path.join(mingw,'x86_64-w64-mingw32/lib/libc++.dll.a'),
-      path.join(mingw,'x86_64-w64-mingw32/lib/libunwind.dll.a')];
-  test('frontend C++ runtime '+platform, () => {
-    assert.deepEqual(frontendCxxLibraries(platform,'selected mingw'), cxx('selected mingw'));
-    if (platform==='win32') assert.throws(()=>frontendCxxLibraries(platform,''),/MINGW_PATH/);
+  test('frontend archive order '+platform, () => {
+    assert.deepEqual(frontendArchives(['a','b'],platform), platform==='darwin'
+      ? ['-force_load','a','-force_load','b'] : ['--start-group','a','b','--end-group']);
   });
   test('cjcompat compiler arguments '+platform, t => {
     const {at, write, tool, calls} = fixture(t, platform, arch);
     const a = write('libs/ast@cjcj/libast.a'), b = write('libs/basic@cjcj/libbasic.a');
     write('libs/driver@cjcj/libdriver.a');
+    write('libs/codegen@cjcj/libcodegen@cjcj.a');
+    write('libs/extra@cjcj/libextra.a');
     const source = at('compiler');
     const ref = createFrontend(source, at('libs'));
-    write('shim.o');
+    const support = write('libcjselfhost_support.a');
     write('config.o');
-    write('llvm/libLLVM');
+    const legacy = platform==='win32' ? ['--shim',at('unused.o'),'--llvm',at('unused.dll')] : [];
     tool('cjcompat','build',['--sdk',at('sdk'),'--compiler-source',source,'--frontend-ref',ref,
-      '--compiler-libs',at('libs'),'--runtime-config',at('config.o'),'--shim',at('shim.o'),'--llvm',at('llvm/libLLVM')],73);
+      '--compiler-libs',at('libs'),'--runtime-config',at('config.o'),...legacy],73);
     const [call] = calls();
     const links = call.args.flatMap((arg,i) => arg==='--link-option'?[call.args[i+1]]:[]);
     const archives = platform==='darwin'?['-force_load',a,'-force_load',b]:['--start-group',a,b,'--end-group'];
-    assert.deepEqual(links,[...archives,at('config.o'),at('shim.o'),at('llvm/libLLVM'),...cxx(at('mingw'))]);
-    if (key) assert.equal(call[key], [at('sdk/runtime/lib',tuple),at('sdk/tools/lib'),at('llvm')].join(':'));
+    assert.deepEqual(links,[...archives,at('config.o'),support]);
+    if (key) assert.equal(call[key], [at('sdk/runtime/lib',tuple),at('sdk/tools/lib')].join(':'));
     else assert.ok(call.PATH.split(path.delimiter).includes(at('sdk/runtime/lib',tuple)));
   });
 }
@@ -114,8 +113,7 @@ for (const name of ['lsp', 'cjlint']) {
   test(name+' Darwin build and install select the same runtime', t => {
     const {at, write, tool, calls} = fixture(t, 'darwin', 'arm64', 'cjpm');
     const tuple = 'darwin_aarch64_cjnative', triple = 'aarch64-apple-darwin';
-    const llvm = write('llvm/libLLVM.dylib','fixture llvm');
-    const shim = write('shim.o'), config = write('config.o');
+    const config = write('config.o');
     write('sdk/runtime/lib/'+tuple+'/libcangjie-runtime.dylib','fixture runtime');
     write('sdk/bin/cjc');
     write('sdk/modules/fixture.cjo');
@@ -124,7 +122,7 @@ for (const name of ['lsp', 'cjlint']) {
       '--frontend-packages',at('packages'),'--runtime-config',config,'--json-build',at('json')] :
       ['--analysis-sdk',at('sdk'),'--frontend-source',root,'--frontend-ref','1'.repeat(40),
        '--frontend-artifacts',at('packages'),'--frontend-runtime-object',config];
-    tool(name,'build',['--sdk',at('sdk'),'--llvm-shim',shim,'--llvm-library',llvm,...inputs],0);
+    tool(name,'build',['--sdk',at('sdk'),...inputs],0);
     const call = calls().at(-1);
     const manifest = fs.readFileSync(path.join(call.cwd,'cjpm.toml'),'utf8');
     assert.ok(manifest.includes('[target.'+triple+'.bin-dependencies]'));
@@ -138,11 +136,12 @@ for (const name of ['lsp', 'cjlint']) {
       links = JSON.parse(manifest.match(/^link-option = (.+)$/m)[1]).split(' ');
       assert.ok(call.DYLD_LIBRARY_PATH.startsWith(at('sdk/runtime/lib',tuple)+':'));
     }
-    for (const flag of ['-lc++','-export_dynamic','-rpath','@executable_path/../lib']) assert.ok(links.includes(flag), flag);
+    for (const flag of ['-export_dynamic','-rpath','@executable_path/../lib']) assert.ok(links.includes(flag), flag);
+    assert.doesNotMatch(links.join(' ') + manifest, /codegen@cjcj|libLLVM|llvmshim\.o|-l(?:std)?c\+\+/i);
     assert.ok(!links.some(arg=>arg.startsWith('--export-dynamic-symbol') || arg.includes('$ORIGIN')));
     tool(name,'install',[],0);
     assert.equal(fs.readFileSync(at('prefix/lib/libcangjie-runtime.dylib'),'utf8'),'fixture runtime');
-    assert.equal(fs.readFileSync(at('prefix/lib/libLLVM.dylib'),'utf8'),'fixture llvm');
+    assert.deepEqual(fs.readdirSync(at('prefix/lib')), ['libcangjie-runtime.dylib']);
     if (name==='cjlint') assert.equal(fs.readFileSync(at('prefix/runtime/lib',tuple,'libcangjie-runtime.dylib'),'utf8'),'fixture runtime');
   });
 }
@@ -274,20 +273,19 @@ for (const [platform, arch, , tuple, key] of hosts.filter(([p, a]) => p+a==='lin
     return records;
   };
 
-  test(`cjcompat ${platform}/${arch} to Darwin x64 uses the host LLVM for cjc and the target LLVM for the link`, t => {
+  test(`cjcompat ${platform}/${arch} to Darwin x64 force-loads only frontend archives`, t => {
     const f = cross(t), {at, write, tool} = f;
     const a = write('libs/ast@cjcj/libast.a'), b = write('libs/basic@cjcj/libbasic.a');
     const ref = createFrontend(at('compiler'), at('libs'));
-    write('shim.o');
+    write('libs/codegen@cjcj/libcodegen@cjcj.a');
     write('config.o');
-    write('llvm/libLLVM.dylib');
     write('build/cjcompat/cjcompat');
     tool('cjcompat','build',['--sdk',at('sdk'),'--compiler-source',at('compiler'),'--frontend-ref',ref,'--compiler-libs',at('libs'),
-      '--runtime-config',at('config.o'),'--shim',at('shim.o'),'--llvm',at('llvm/libLLVM.dylib')],0);
+      '--runtime-config',at('config.o')],0);
     const [call] = checkTarget(f);
     const links = call.args.flatMap((arg,i) => arg==='--link-option'?[call.args[i+1]]:[]);
-    assert.deepEqual(links, ['-force_load',a,'-force_load',b,at('config.o'),at('shim.o'),at('llvm/libLLVM.dylib'),'-lc++']);
-    assert.equal(call[key], [at('sdk/runtime/lib',tuple),at('sdk/tools/lib'),at('sdk/third_party/llvm/lib')].join(':'));
+    assert.deepEqual(links, ['-force_load',a,'-force_load',b,at('config.o')]);
+    assert.equal(call[key], [at('sdk/runtime/lib',tuple),at('sdk/tools/lib')].join(':'));
   });
 
   for (const name of ['cjpm', 'cjcov']) test(`${name} ${platform}/${arch} to Darwin x64 links with Darwin options`, t => {

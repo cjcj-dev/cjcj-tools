@@ -49,25 +49,22 @@ export function frontendArchives(archives, platform = process.platform) {
     : ['--start-group', ...archives, '--end-group'];
 }
 
-export function frontendLlvmLibraries(llvmLibrary, platform = process.platform) {
-  if (platform !== 'win32') return [llvmLibrary];
-  const base = path.win32.basename(llvmLibrary);
-  const match = /^libLLVM-(.+)\.dll$/i.exec(base);
-  const foundationName = match ? `libLLVM-Foundation-${match[1]}.dll` : 'libLLVM-Foundation-15.dll';
-  const foundation = path.join(path.dirname(llvmLibrary), foundationName);
-  return fs.statSync(foundation, {throwIfNoEntry: false})?.isFile()
-    ? [llvmLibrary, foundation]
-    : [llvmLibrary];
+// Older SDK drivers still pass backend paths to the tool CLIs. Accept those
+// arguments for compatibility, but select only frontend archives here: Darwin
+// -force_load would otherwise pull in every object in a compiler build.
+export const frontendPackages = Object.freeze([
+  'ast', 'basic', 'chir', 'conditional_compilation', 'flatbuffers', 'frontend',
+  'incremental_compilation', 'lex', 'macro_pkg', 'mangle', 'meta_transformation',
+  'modules', 'option', 'parse', 'sema', 'utils',
+]);
+
+export function frontendDirectories(root) {
+  return frontendPackages.map(name => path.resolve(root, name + '@cjcj'));
 }
 
-export function frontendCxxLibraries(platform = process.platform, mingw = process.env.MINGW_PATH) {
-  if (platform === 'darwin') return ['-lc++'];
-  if (platform !== 'win32') return ['-lstdc++'];
-  if (!mingw) throw Error('MINGW_PATH is required for the selected Windows C++ runtime');
-  // The SDK's static archives precede user -L paths. Pass full DLL import paths directly
-  // without -L so MINGW_PATH's libpthread.dll.a cannot shadow the SDK's static libpthread.a.
-  const lib = path.join(mingw, 'x86_64-w64-mingw32/lib');
-  return [path.join(lib, 'libc++.dll.a'), path.join(lib, 'libunwind.dll.a')];
+export function frontendSupport(runtimeConfig) {
+  const support = path.join(path.dirname(runtimeConfig), 'libcjselfhost_support.a');
+  return fs.existsSync(support) ? [support] : [];
 }
 
 // CJPM passes compile-option tokens as cjc argv. Keep the response reference
@@ -104,7 +101,7 @@ export function coffNames(sdk, image, kind) {
 
 // Windows resolves DLLs beside the executable. Also retain lib/ for an SDK
 // packager that installs its own launcher and records the producer's bytes.
-export function installDlls({sdk,images,prefix,llvm,lint=false}) {
+export function installDlls({sdk,images,prefix,lint=false}) {
   const seen=new Set(),queue=[...images];
   for (const image of queue) for (const dll of coffNames(sdk,image,'imports')) {
     const name=dll.toLowerCase();
@@ -112,7 +109,7 @@ export function installDlls({sdk,images,prefix,llvm,lint=false}) {
     if (seen.has(name)) continue;
     seen.add(name);
     if (lint && /^lib(?:cjlint|cangjie-lsp)\./.test(name)) throw Error('retired lint dependency: '+dll);
-    const from=[llvm,...dllRoots(sdk).map(dir=>path.join(dir,dll)),...images].find(file=>file && path.basename(file).toLowerCase()===name && fs.statSync(file,{throwIfNoEntry:false})?.isFile());
+    const from=[...dllRoots(sdk).map(dir=>path.join(dir,dll)),...images].find(file=>path.basename(file).toLowerCase()===name && fs.statSync(file,{throwIfNoEntry:false})?.isFile());
     if (!from) {
       if (/^(api|ext)-ms-win-/.test(name) || fs.statSync(path.join(process.env.SystemRoot,'System32',dll),{throwIfNoEntry:false})?.isFile()) continue;
       throw Error('unresolved selected SDK dependency: '+dll+' from '+image);
