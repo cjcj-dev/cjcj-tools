@@ -285,7 +285,8 @@ public class Parser {
         }
         
         try {
-            let num = Int64.parse(it.val)
+            // Int64.parse does not accept the leading '+' that TOML allows.
+            let num = Int64.parse(if (it.val.startsWith("+")) { it.val[1..] } else { it.val })
             return (num, this.typeOfPrimitive(it))
         } catch (e: Exception) {
             eprintln(e.message)

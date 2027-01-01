@@ -64,3 +64,11 @@ func eofDiagnosticsKeepThePhysicalLine(): Unit {
     @Expect(parseError("a = 2\nb").contains(tr("line 2", "第 2 行")))
     @Expect(parseError("a = \"unfinished\n").contains(tr("line 1", "第 1 行")))
 }
+
+@Test
+func signedIntegersParse(): Unit {
+    for ((input, expected) in [("+0", 0), ("+1", 1), ("-1", -1), ("-0", 0), ("+1_000", 1000), ("0x1F", 31),
+        ("+9223372036854775807", 9223372036854775807)]) {
+        @Expect(parse("key = ${input}").mapping["key"].asInt().value, expected)
+    }
+}
