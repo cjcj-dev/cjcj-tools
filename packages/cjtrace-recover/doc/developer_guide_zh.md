@@ -6,41 +6,23 @@
 
 - `src/cjtrace-recover.cj`：正式命令入口及恢复算法。
 - 编译器仓库 `packages/mangle/src`：直接复用其 `CangjieDemangle.cj`、`Demangler.cj`、`DeCompression.cj` 和 `DemangleUtils.cj`。
-- `build/prepare-demangler.mjs`：在构建目录复制上述同源文件，从 `MangleUtils.cj` 提取常量和无 AST 依赖的字符串/字符辅助函数，从 `Compression.cj` 提取 `StringRef` 和 `IntRef` 两个引用容器。这里没有第二份 demangle 语法实现。
-- `CMakeLists.txt`：将上述源码编译为仓颉静态模块并链接工具，不构建或链接旧 C++ demangler。
+- `cjpm.toml`：链接编译器前端已构建的 `mangle@cjcj` 静态模块，不构建或链接旧 C++ demangler。
 
-构建脚本原样复制 mangle 源码，不打补丁。demangler 的修正直接提交到编译器仓库的 `packages/mangle`。
+构建直接使用编译器产出的 mangle 模块，不复制源码，也不打补丁。demangler 的修正直接提交到编译器仓库的 `packages/mangle`。
 
 ## 构建、安装和归档
 
-需要 Cangjie SDK、CMake 3.16.3+、Ninja、Node.js 20+。构建机安装这些依赖；目标机器只需相应平台的系统库。
+需要 Cangjie SDK 以及已构建的编译器前端。在仓库根目录执行 `cjpm build` 会构建全部工具；只构建本工具时在本目录执行：
 
 ```console
-node build/build.mjs build -t release --cangjie-sdk /path/to/sdk \
-  --mangle-source /path/to/compiler/packages/mangle/src \
-  --build-dir /path/to/build --prefix /path/to/install
-node build/build.mjs install --build-dir /path/to/build --prefix /path/to/install
-/path/to/install/bin/cjtrace-recover -m symbols.map -f trace.txt
-tar -czf cjtrace-recover.tar.gz -C /path/to/install .
+export CANGJIE_FRONTEND_PATH=/path/to/cjcj/target/release
+export CANGJIE_FRONTEND_SHIM_PATH=/path/to/cjcj/runtime_shim
+cjpm build --target-dir /path/to/build
 ```
 
-`CANGJIE_HOME` 和 `CANGJIE_MANGLE_SOURCE_DIR` 也可提供默认输入。
+`build/build.mjs` 供根目录的 `build.mjs` 调用。它的 `build` 只转发到 `cjpm build`，`install --prefix DIR` 安装 `bin/cjtrace-recover`、`lib` 中的 SDK runtime 动态库以及许可证（Windows DLL 安装在 `bin`）。安装步骤需要 `CANGJIE_HOME` 和 Node.js 20+。
 
-可直接使用 CMake：
-
-```console
-cmake -S . -B /path/to/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DCANGJIE_HOME=/path/to/sdk \
-  -DCANGJIE_MANGLE_SOURCE_DIR=/path/to/compiler/packages/mangle/src
-cmake --build /path/to/build
-cmake --install /path/to/build --prefix /path/to/install
-```
-
-安装目录包含 `bin/cjtrace-recover`、`lib` 中的目标 SDK runtime/标准库依赖以及许可证。Windows runtime DLL 安装在 `bin`。不安装构建静态模块、旧 C++ 工具或旧 demangler 库。Linux 默认 rpath 为 `$ORIGIN/../lib`，macOS 为 `@loader_path/../lib`；可用 `--set-rpath` 或 CMake `RUNTIME_RPATH` 覆盖。SDK 内部统一提供依赖时可设 `-DCJTRACE_BUNDLE_RUNTIME=OFF`。
-
-构建类型支持 `debug`、`release`、`minsizerel`、`relwithdebinfo`、`minsizerelwithdebinfo`。`build` 不隐式执行安装；`install --prefix` 可以覆盖配置时的安装目录。重复 `build` 复用实际依赖图，源码或 CJO 缺失会重新生成。`clean` 调用原生构建器清理产物。
-
-Windows 交叉构建保留 `--target windows-x86_64 --target-sysroot /path/to/mingw`；必须提供目标 SDK 库。
+Linux 的 rpath 为 `$ORIGIN/../lib`，macOS 为 `@loader_path/../lib`。构建类型支持 `debug` 和 `release`。清单目前只覆盖 Linux 和 macOS，不再支持 Windows 交叉构建。
 
 ## 功能和测试
 

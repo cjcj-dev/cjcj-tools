@@ -1,0 +1,20 @@
+# All Cangjie tools build with one `cjpm build`. Inputs come from the environment:
+#   CANGJIE_HOME                 SDK with the matching LLVM under third_party/llvm
+#   CANGJIE_STDX_PATH            directory holding the stdx .cjo and .a files
+#   CANGJIE_FRONTEND_PATH        compiler target/release, holding <package>@cjcj
+#   CANGJIE_FRONTEND_SHIM_PATH   compiler runtime_shim directory
+# packages/lsp/server pulls in packages/lsp and packages/lsp/protocol, which cannot be listed as
+# members themselves because cjpm rejects nested members.
+[workspace]
+members = [
+    "packages/cjpm",
+    "packages/cjcov",
+    "packages/cjfmt",
+    "packages/cjlint",
+    "packages/cjhead",
+    "packages/cjprof",
+    "packages/cjcompat",
+    "packages/hle",
+    "packages/lsp/server",
+    "packages/cjtrace-recover",
+]
