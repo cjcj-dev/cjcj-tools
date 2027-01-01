@@ -180,7 +180,7 @@ struct BuildScriptTarget {
 
     init(triple: String) {
         let text = triple.toAsciiLower()
-        let machine = text.split("-")[0]
+        let machine = text[..(text.indexOf("-") ?? text.size)]
         this.arch = match (machine) {
             case "arm64" => "aarch64"
             case "amd64" | "x64" => "x86_64"
@@ -324,11 +324,12 @@ func buildScriptOptLevel(cliLevel: ?String, compileOption: String, isDebug: Bool
         return level
     }
     var level = if (isDebug) { "0" } else { "2" }
-    for (option in compileOption.split(" ", removeEmpty: true)) {
-        match (option) {
-            case "-O0" | "-O1" | "-O2" | "-O3" | "-Os" | "-Oz" => level = option.removePrefix("-O")
-            case "-O" => level = "1"
-            case _ => ()
+    let options = extractOptionByString(compileOption).iterator()
+    while (let Some(option) <- options.next()) {
+        if (CJC_STRING_OPTIONS.contains(option)) {
+            options.next()
+        } else if (isOptimizationOption(option)) {
+            level = if (option == "-O") { "1" } else { option[2..] }
         }
     }
     return level

@@ -76,6 +76,8 @@ node build.mjs install --tool cjpm,hle --inputs inputs.json --build-root "$work"
 node build.mjs package --tool cjpm,hle --prefix "$work/tools" --archive "$work/tools.tar.gz"
 ```
 
-Each entry inherits the shell environment and can override it with `env`. Multiple tools install into separate `<prefix>/<tool>` directories. Packaging checks for the installed executables and archives the prefix. Keep the archive outside that directory.
+Each entry inherits the shell environment and can override it with `env`. Multiple tools install into separate `<prefix>/<tool>` directories. Packaging uses each tool's installed `.<tool>-products.json` list and ignores unrelated files in the prefix. Keep the archive outside that directory.
+
+Use an empty build directory for the first HLE or LSP build. Subsequent builds check the `.cjcj-tool-build` ownership marker before updating the directory. Inside this checkout, use `target/` or the tool's own `target/` directory.
 
 [Apache License 2.0 with Runtime Library Exception](LICENSE)

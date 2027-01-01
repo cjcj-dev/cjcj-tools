@@ -62,6 +62,8 @@ node build.mjs install --tool cjpm,hle --inputs inputs.json --build-root "$work"
 node build.mjs package --tool cjpm,hle --prefix "$work/tools" --archive "$work/tools.tar.gz"
 ```
 
-每项配置默认继承当前环境，可通过 `env` 单独覆盖。多个工具分别安装到 `<prefix>/<工具名>`。打包时先检查可执行文件是否存在，再归档安装目录。归档文件应放在安装目录之外。
+每项配置默认继承当前环境，可通过 `env` 单独覆盖。多个工具分别安装到 `<prefix>/<工具名>`。打包时按各工具安装时生成的 `.<工具名>-products.json` 清单归档，忽略安装目录中的其他文件。归档文件应放在安装目录之外。
+
+首次构建 HLE 或 LSP 时请使用空目录。后续构建会先检查目录的 `.cjcj-tool-build` 所有权标记。在仓库内构建时，请使用仓库或工具自身的 `target/` 目录。
 
 [Apache License 2.0 及运行时库例外条款](LICENSE)

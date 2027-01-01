@@ -24,16 +24,54 @@ const prefix=path.resolve(o.prefix??path.join(root,'dist'));
 function input(name){const row=inputs[name]??{};if(!row||typeof row!=='object'||Array.isArray(row))throw Error('Invalid inputs for '+name);return row;}
 function installRoot(name){return selected.length===1?prefix:path.join(prefix,name);}
 function option(argv,key,value){if(!argv.includes(key)&&!argv.some(a=>a.startsWith(key+'=')))argv.push(key,value);}
-function run(argv,cwd,env){const r=spawnSync(argv[0],argv.slice(1),{cwd,env,stdio:'inherit'});if(r.error)throw r.error;if(r.signal){process.kill(process.pid,r.signal);throw Error('child signal '+r.signal);}if(r.status!==0)process.exit(r.status??1);}
+function run(argv,cwd,env,input){
+ const r=spawnSync(argv[0],argv.slice(1),{cwd,env,input,stdio:input?['pipe','inherit','inherit']:'inherit'});
+ if(r.error)throw r.error;
+ if(r.signal){process.kill(process.pid,r.signal);throw Error('child signal '+r.signal);}
+ if(r.status!==0)process.exit(r.status??1);
+}
+
+function receipt(name){return `.${name}-products.json`;}
+function checkBinary(name,dir,files){
+ const base='bin/'+(binaries[name]??name);
+ const found=[base,base+'.exe'].filter(file=>files.includes(file));
+ if(found.length!==1||!fs.lstatSync(path.join(dir,found[0])).isFile())throw Error('Expected one target executable for '+name);
+}
+
+// Inventory a fresh install, never the shared destination. Include empty
+// directories and symlinks without descending into their targets.
+function publish(name,stage){
+ const entries=fs.readdirSync(stage,{recursive:true,withFileTypes:true});
+ const files=entries.map(entry=>path.relative(stage,path.join(entry.parentPath,entry.name)).split(path.sep).join('/')).sort();
+ checkBinary(name,stage,files);
+ const destination=installRoot(name);
+ fs.cpSync(stage,destination,{recursive:true,verbatimSymlinks:true});
+ fs.writeFileSync(path.join(destination,receipt(name)),JSON.stringify(files));
+}
+
+function archiveMembers(name){
+ const dir=installRoot(name);
+ const root=fs.realpathSync(prefix);
+ const files=JSON.parse(fs.readFileSync(path.join(dir,receipt(name)),'utf8'));
+ checkBinary(name,dir,files);
+ return [...files,receipt(name)].map(file=>{
+  if(path.isAbsolute(file)||file.includes('\\')||file.split('/').some(part=>!part||part==='.'||part==='..'))throw Error('Invalid product path: '+file);
+  const product=path.join(dir,file);
+  const parent=path.dirname(product);
+  if(fs.realpathSync(parent)!==path.join(root,path.relative(prefix,parent)))throw Error('Aliased product directory: '+file);
+  fs.lstatSync(product);
+  return path.relative(prefix,product).split(path.sep).join('/');
+ });
+}
 // Multi-host input is explicit. Never apply one SDK override to all ten tools.
 if(phase==='build'&&selected.length>1)for(const name of selected)if(!inputs[name])throw Error('Missing per-tool build inputs: '+name);
 if(phase==='package'){
  if(!o.archive)throw Error('package requires --archive');
  const archive=path.resolve(o.archive);
  if(archive===prefix||archive.startsWith(prefix+path.sep))throw Error('archive must be outside installation');
- for(const name of selected)fs.accessSync(path.join(installRoot(name),'bin',(binaries[name]??name)+(process.platform==='win32'?'.exe':'')));
+ const members=selected.flatMap(archiveMembers);
  fs.mkdirSync(path.dirname(archive),{recursive:true});
- run(['tar','-czf',archive,'-C',prefix,'.'],root,process.env);
+ run(['tar','-czf',archive,'-C',prefix,'--no-recursion','--null','-T','-'],root,process.env,members.join('\0')+'\0');
  process.exit(0);
 }
 for(const name of selected){
@@ -49,16 +87,24 @@ for(const name of selected){
   run([process.execPath,script,...forwarded],source,env);continue;
  }
  const argv=[process.execPath,path.join(source,'build/build.mjs')];
+ let stage;
+ if(phase==='install'){
+  if(forwarded.some(arg=>/^--(?:install|prefix)(?:=|$)/.test(arg)))throw Error('Use the dispatcher --prefix');
+  fs.mkdirSync(path.dirname(prefix),{recursive:true});
+  stage=fs.mkdtempSync(path.join(path.dirname(prefix),'.install-'));
+  process.once('exit',()=>fs.rmSync(stage,{recursive:true,force:true}));
+ }
  if(name==='lsp'){
   argv.push('--phase',phase,...forwarded);option(argv,'--build',build);
-  if(phase==='install')option(argv,'--install',installRoot(name));
+  if(stage)argv.push('--install',stage);
  }else{
   argv.push(phase,...forwarded);option(argv,'--build-dir',build);
-  if(phase==='install')option(argv,'--prefix',['cjpm','cjcov','hle'].includes(name)?path.join(installRoot(name),'bin'):installRoot(name));
+  if(stage)argv.push('--prefix',['cjpm','cjcov','hle'].includes(name)?path.join(stage,'bin'):stage);
  }
  run(argv,source,env);
  if(phase==='install'&&name==='cjpm'){
-  const p=installRoot(name);fs.mkdirSync(path.join(p,'config'),{recursive:true});
-  fs.renameSync(path.join(p,'bin/cangjie-repo.toml'),path.join(p,'config/cangjie-repo.toml'));
+  fs.mkdirSync(path.join(stage,'config'),{recursive:true});
+  fs.renameSync(path.join(stage,'bin/cangjie-repo.toml'),path.join(stage,'config/cangjie-repo.toml'));
  }
+ if(stage)publish(name,stage);
 }

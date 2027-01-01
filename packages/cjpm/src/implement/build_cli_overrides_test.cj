@@ -195,6 +195,47 @@ func linkInputCacheHandlesTwoTokenScriptsDarwinRpathAndNestedRspParentDir(): Uni
 }
 
 @Test
+func incompleteResponseFilesDisableLinkCacheUntilRepaired(): Unit {
+    let scratch = Directory.createTemp(getTempDirectory())
+    let id = TaskId.Link("app", "", false, false, Exe, "")
+    let options = TaskId.ReadCompilerOptions(id.toString())
+    let task = CompileTask(id: id, fullName: "app", rootPkgName: "app", outputType: Exe,
+        modulePath: scratch.toString(), linkOption: "@parent.rsp")
+    let config = BuildConfig()
+    config.globalConfig.rootPath = scratch.toString()
+    func link(): Bool {
+        let engine = IncrementalEngine(cacheLocation: scratch.join("cache.json"))
+        registerReadCompilerOptionsTask(engine, task, config, [])
+        let _ = engine.taskContext.createTask(id: id, dependencies: [options],
+            comp: { => CompilerOptions(1) }, cache: engine.cache)
+        engine.askAll()
+        if (engine.execute() == Fatal) { throw Exception("Link failed") }
+        engine.rebuiltTasks.contains(id)
+    }
+    try {
+        File.writeTo(scratch.join("parent.rsp"), "@nested.rsp".toArray())
+        let nested = scratch.join("nested.rsp")
+        File.writeTo(nested, "input.o".toArray())
+        @Assert(link())
+        @Assert(!link())
+        remove(nested)
+        @Assert(link())
+        @Assert(link())
+        File.writeTo(nested, [0xffu8])
+        @Assert(link())
+        @Assert(link())
+        File.writeTo(nested, "\"unclosed".toArray())
+        @Assert(link())
+        @Assert(link())
+        File.writeTo(nested, "input.o".toArray())
+        @Assert(link())
+        @Assert(!link())
+    } finally {
+        remove(scratch, recursive: true)
+    }
+}
+
+@Test
 func appendLinkOptionSkipsObjSplitCompileTask(): Unit {
     let objTask = CompileTask(
         id: Compile("app", "x86_64-unknown-linux-gnu", false, false, Obj, ""),

@@ -5,6 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {darwinToolTarget} from '../../build/native-host.mjs';
+import {prepareBuildDirectory} from '../../build/build-directory.mjs';
 const source=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const [verb,...args]=process.argv.slice(2),options={};
 for(let i=0;i<args.length;i++) {
@@ -25,8 +26,9 @@ function run(argv) {
   if(r.error||r.signal||r.status!==0) {process.exitCode=r.status||1;throw Error('HLE_BUILD_COMMAND_FAILED '+JSON.stringify(commands.at(-1)));}
 }
 try {
- if(verb==='clean') {if(build===source||build===path.parse(build).root)throw Error('HLE_BUILD_DIRECTORY');fs.rmSync(build,{recursive:true,force:true});}
+ if(verb==='clean') prepareBuildDirectory(source,build,{clean:['bin','hle','commands.json','product.json']});
  else if(verb==='build') {
+  prepareBuildDirectory(source,build);
   const sdk=process.env.CANGJIE_HOME,stdx=process.env.CANGJIE_STDX_PATH;
   if(!sdk||!stdx)throw Error('CANGJIE_HOME and CANGJIE_STDX_PATH are required');
   if(target!=='native'&&process.platform!=='linux')throw Error('HLE_CROSS_HOST');

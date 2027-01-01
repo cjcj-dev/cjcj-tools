@@ -608,6 +608,18 @@ check('multiple-source-directories',()=>{
   assert.equal(run('multiple-source-directories',['-f',first+' '+second,'-c',config,'-o',report]).status,0);
   assert.deepEqual(JSON.parse(fs.readFileSync(report,'utf8')),[]);
 });
+check('spaced-source-and-import-paths',()=>{
+  const dir=path.join(work,'source directory'),imports=path.join(work,'import directory');
+  const file=path.join(dir,'first file.cj'),other=path.join(dir,'second file.cj');
+  fs.mkdirSync(dir);fs.mkdirSync(imports);
+  fs.writeFileSync(file,'public let first = 1\n');fs.writeFileSync(other,'public let second = 2\n');
+  for(const [name,args,count] of [['one',[file],1],['both',[file,'-f',other],2],['dir',[dir],2]]){
+    const report=path.join(work,'spaced-'+name+'.json');
+    const result=run('spaced-'+name,['-f',...args,'--import-path',src,'--import-path',imports,'-c',config,'-o',report]);
+    assert.equal(result.status,0,result.stderr);
+    assert.equal(JSON.parse(fs.readFileSync(report,'utf8')).length,count);
+  }
+});
 check('overlapping-source-directories',()=>{
   const positive=path.join(work,'declaration-positive/src'),report=path.join(work,'overlap-report.json');
   assert.equal(run('overlapping-source-directories',['-f',positive+' '+path.dirname(positive),'-c',config,'-o',report]).status,0);

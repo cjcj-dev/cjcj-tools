@@ -404,7 +404,12 @@ class Rebuilder {
 
             let newInputCache = if (id.isMonitor) {
                 cache.forceComputeDepHash([])
-            } else { cache.forceComputeDepHash(dependencies) }
+            } else if (let Some(hash) <- cache.computeDependenciesHash(dependencies)) {
+                hash
+            } else {
+                cache.remove(id)
+                return Rebuild
+            }
 
             if (incremental && cutoff && let Some(hash) <- cache.readOutputHash(id) && computedHash == hash) {
                 cache.update(id, newInputCache, computedHash, task.asDataModel())

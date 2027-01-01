@@ -148,7 +148,7 @@ public class CommandLineArg {
     public var directoryPath: String = ""
     public var tsPath: String = ""
     public var bindings2C: Bool = false
-    public var clangArgs: String = ""
+    public var clangArgs = Array<String>()
     public var autoDect: Bool = false
     public var bindingsPath: String = ""
 }

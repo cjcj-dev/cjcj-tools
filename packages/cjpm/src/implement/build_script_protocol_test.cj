@@ -200,6 +200,9 @@ func buildScriptOptLevelFollowsOptions(): Unit {
     @Assert(buildScriptOptLevel(None, "", false), "2")
     @Assert(buildScriptOptLevel(None, "-Woff all -O3", false), "3")
     @Assert(buildScriptOptLevel(Some("z"), "-O3", false), "z")
+    @Assert(buildScriptOptLevel(None, #"-Os --cfg="value=before -O3 after""#, false), "s")
+    @Assert(buildScriptOptLevel(None, #"--link-option "-O3""#, true), "0")
+    @Assert(buildScriptOptLevel(None, #"--cfg "value= -O3 " -O -Oz"#, false), "z")
 }
 
 @Test

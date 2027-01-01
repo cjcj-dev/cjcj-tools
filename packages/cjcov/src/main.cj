@@ -6,6 +6,7 @@
 
 package cjcov
 
+import std.argopt.ArgumentParseException
 import std.collection.*
 import std.env.getVariable
 import std.fs.*
@@ -261,22 +262,12 @@ func checkLLVMCov(): Int64 {
 
 main(args: Array<String>): Int64 {
     let sysArgs = extractLocaleOption(args) ?? return 1
-    var argMap: HashMap<String, String> = HashMap<String, String>()
-
-    // If only one system parameter gived, return a default Command class.
-    // Cjlint(G.CHK.01) can not check cross-function, so put the size check of 'sysArgs' here.
-    if (sysArgs.size > 0) {
-        argMap = getParseOption(sysArgs)
-
-        // If get a input like this: "cjcov abcxxxse", then print the simple usage.
-        // If just get a input line this: "cjcov", the program should keep running.
-        if (argMap.size == 0) {
-            print(getSimpleUsage())
-            return 1
-        }
+    let optionsOrigin = try {
+        Command(sysArgs)
+    } catch (_: ArgumentParseException) {
+        print(getSimpleUsage())
+        return 1
     }
-
-    var optionsOrigin = Command(argMap)
 
     // Refer to the linux grep command display format, -v|--version has the highest priority, -h|--help has the next highest priority.
     if (optionsOrigin.version) {

@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {spawnSync} from 'node:child_process';
 import {darwinToolTarget} from '../../build/native-host.mjs';
+import {toolProduct} from '../../build/tool-product.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const argv=process.argv.slice(2);
 for(let i=0;i<argv.length-1;i++)if(['-j','--jobs'].includes(argv[i])&&/^-[0-9]/.test(argv[i+1]))argv.splice(i,2,'--jobs='+argv[i+1]);
@@ -27,14 +28,15 @@ function run(argv){
 function copy(from,to){fs.mkdirSync(path.dirname(to),{recursive:true});fs.copyFileSync(from,to);fs.chmodSync(to,fs.statSync(from).mode);}
 try {
  const command=positionals[0], dist=path.join(build,'dist'), out=path.join(build,'bin/cjpm');
+ const product=toolProduct(dist,'cjpm',['cangjie-repo.toml']);
  if(o.help||!command){console.log('build -t release|debug [--target native|windows-x86_64|ohos-x86_64|ohos-aarch64] [-j N] [--set-rpath PATH]; install [--prefix DIR]; clean');}
  else if(command==='clean'){
    for(const p of [path.join(build,'bin'),dist])fs.rmSync(p,{recursive:true,force:true});
  } else if(command==='install'){
-   const binaries=['cjpm','cjpm.exe'].filter(n=>fs.existsSync(path.join(dist,n)));
-   if(!binaries.length)throw Error('no cjpm output; build first');
-   if(o.prefix)for(const name of [...binaries,'cangjie-repo.toml'])copy(path.join(dist,name),path.resolve(o.prefix,name));
+   const files=product.read(o.target);
+   if(o.prefix)for(const name of files)copy(path.join(dist,name),path.resolve(o.prefix,name));
  } else if(command==='build'){
+   if(!o['native-only'])product.invalidate();
    const sdk=process.env.CANGJIE_HOME,stdx=process.env.CANGJIE_STDX_PATH;
    if(!sdk||!stdx)throw Error('CANGJIE_HOME and CANGJIE_STDX_PATH are required');
    if(!['release','debug'].includes(o['build-type']))throw Error('build-type must be release or debug');
@@ -44,7 +46,7 @@ try {
    const target=o.target??'native', cross=target!=='native';
    if(cross&&(process.platform!=='linux'||!['windows-x86_64','ohos-x86_64','ohos-aarch64'].includes(target)))throw Error('unsupported cross target '+target);
    const darwinTarget=darwinToolTarget(target);
-   const windows=process.platform==='win32'||target==='windows-x86_64',darwin=process.platform==='darwin'||darwinTarget!==null;
+   const windows=cross?target==='windows-x86_64':process.platform==='win32',darwin=process.platform==='darwin'||darwinTarget!==null;
    const ohos=target.startsWith('ohos-');
    // There is no native watcher producer. Keep this public phase as an empty
    // dependency phase; never build or ship the retired C++/libuv watcher.
@@ -71,5 +73,6 @@ try {
    const binary=windows?'cjpm.exe':'cjpm';
    run([cjc,...common,'--import-path',stdx,...links,...extra,'-p',path.join(root,'src'),'-O2','--output-dir',out,'-o',binary]);
    copy(path.join(out,binary),path.join(dist,binary));copy(path.join(root,'config/cangjie-repo.toml'),path.join(dist,'cangjie-repo.toml'));
+   product.publish(darwinTarget??target,o['build-type'],binary);
  }else throw Error('unknown command '+command);
 }catch(error){console.error(error.stack);process.exitCode=1;}

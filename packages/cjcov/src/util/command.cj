@@ -12,26 +12,6 @@ import std.collection.*
 import std.argopt.*
 import std.io.*
 
-func getArgValue(argMap: HashMap<String, String>, longOpt: String, shortOpt: String): String {
-    if (argMap.contains(longOpt)) {
-        return argMap[longOpt]
-    }
-
-    if (argMap.contains(shortOpt)) {
-        return argMap[shortOpt]
-    }
-
-    return ""
-}
-
-func getOptionStoreTrue(argMap: HashMap<String, String>, arg: String) {
-    return argMap.contains(arg)
-}
-
-func getBoolOption(argMap: HashMap<String, String>, shortArg: String, longArg: String): Bool {
-    return (argMap.contains(shortArg) || argMap.contains(longArg))
-}
-
 public class Command {
     public var version: Bool = false
     public var help: Bool = false
@@ -47,51 +27,37 @@ public class Command {
     public var excludeArr: ArrayList<String>
     public var includeArr: ArrayList<String>
 
-    public init(argMap: HashMap<String, String>) {
-        version = getBoolOption(argMap, "-v", "--version")
-        help = getBoolOption(argMap, "-h", "--help")
-        keep = getBoolOption(argMap, "-k", "--keep")
-        branches = getBoolOption(argMap, "-b", "--branches")
-        xml = getBoolOption(argMap, "-x", "--xml")
-        json = getBoolOption(argMap, "-j", "--json")
-
-        htmldetail = getOptionStoreTrue(argMap, "--html-details")
-        verbose = getOptionStoreTrue(argMap, "--verbose")
-
-        output = getArgValue(argMap, "--output", "-o")
-        var rootArg = getArgValue(argMap, "--root", "-r")
-        rootArr = ArrayList<String>(rootArg.split(" ", removeEmpty: true))
-        var sourceArg = getArgValue(argMap, "--source", "-s")
-        sourceArr = ArrayList<String>(sourceArg.split(" ", removeEmpty: true))
-        var excludeArg = getArgValue(argMap, "--exclude", "-e")
-        excludeArr = ArrayList<String>(excludeArg.split(" ", removeEmpty: true))
-        var includeArg = getArgValue(argMap, "--include", "-i")
-        includeArr = ArrayList<String>(includeArg.split(" ", removeEmpty: true))
+    public init(args: Array<String>) {
+        let roots = ArrayList<String>()
+        let sources = ArrayList<String>()
+        let excludes = ArrayList<String>()
+        let includes = ArrayList<String>()
+        let parsed = parseArguments(args, [
+            Full("root", r'r', RequiredValue, { value => roots.add(value) }),
+            Full("source", r's', RequiredValue, { value => sources.add(value) }),
+            Full("exclude", r'e', RequiredValue, { value => excludes.add(value) }),
+            Full("include", r'i', RequiredValue, { value => includes.add(value) }),
+            Full("output", r'o', RequiredValue), Full("version", r'v', NoValue),
+            Full("help", r'h', NoValue), Full("keep", r'k', NoValue),
+            Full("branches", r'b', NoValue), Full("xml", r'x', NoValue), Full("json", r'j', NoValue),
+            Long("html", NoValue), Long("html-details", NoValue), Long("verbose", NoValue)
+        ])
+        if (!parsed.nonOptions.isEmpty()) { throw ArgumentParseException("Unexpected positional argument") }
+        let options = parsed.options
+        version = options.contains("version")
+        help = options.contains("help")
+        keep = options.contains("keep")
+        branches = options.contains("branches")
+        xml = options.contains("xml")
+        json = options.contains("json")
+        htmldetail = options.contains("html-details")
+        verbose = options.contains("verbose")
+        output = options.get("output") ?? ""
+        rootArr = roots
+        sourceArr = sources
+        excludeArr = excludes
+        includeArr = includes
     }
-}
-
-public func getParseOption(sysArgs: Array<String>): HashMap<String, String> {
-    var longArgList = [
-        "root=",
-        "output=",
-        "html-details",
-        "branches",
-        "html",
-        "keep",
-        "version",
-        "help",
-        "verbose",
-        "keep",
-        "xml",
-        "json",
-        "source=",
-        "exclude=",
-        "include="
-    ]
-    var shortArg = "r:o:vhbkxjs:e:i:"
-    var ao = ArgOpt(sysArgs, shortArg, longArgList)
-
-    return ao.getArgumentsMap()
 }
 
 // Execute the command and store the output.

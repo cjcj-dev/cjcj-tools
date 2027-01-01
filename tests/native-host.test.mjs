@@ -210,6 +210,45 @@ test('cjtrace cross build runs host cjpm and installs the Windows product and ru
   assert.ok(!fs.existsSync(at('prefix/bin/selected.dll.a')));
 });
 
+for (const name of ['cjpm','cjcov']) {
+  test(`${name} installs and packages only the last successful target`, t => {
+    const {tool, at, write, env} = fixture(t, 'linux', 'x64', 'cjc');
+    Object.assign(env, {CANGJIE_HOME:at('sdk'), CANGJIE_STDX_PATH:at('stdx')});
+    tool(name,'build',['-t','release'],0);
+    if (name==='cjpm') tool(name,'build',['-t','release','--native-only'],0);
+    tool(name,'install',[],0);
+    write('prefix/bin/leftover');
+    tool(name,'build',['-t','release','--target','windows-x86_64'],0);
+    const old = at('prefix/bin',name);
+    fs.renameSync(old,at('old'));
+    tool(name,'install',[],0);
+    assert.ok(fs.existsSync(old+'.exe'));
+    assert.ok(!fs.existsSync(old));
+    write('prefix/bin/'+name, 'old native executable');
+    const archive = at('tools.tar.gz');
+    const args = ['build.mjs','package','--tool',name,'--prefix',at('prefix'),'--archive',archive];
+    run(process.execPath,args,{env});
+    const members = run('tar',['-tzf',archive],{}).trim().split('\n').map(file=>file.replace(/^\.\//,''));
+    assert.deepEqual(members.filter(file=>file.startsWith('bin/') && !file.endsWith('/')), ['bin/'+name+'.exe']);
+    if (name==='cjpm') assert.ok(members.includes('config/cangjie-repo.toml'));
+    fs.unlinkSync(old+'.exe');
+    run(process.execPath,args,{env},1);
+    tool(name,'install',['--target','native'],1);
+    write(`build/${name}/dist/${name}.exe`, 'modified');
+    tool(name,'install',[],1);
+    tool(name,'build',['-t','release'],0);
+    tool(name,'install',[],0);
+    assert.ok(!fs.existsSync(old+'.exe'));
+    write('prefix/bin/'+name+'.exe','old Windows executable');
+    run(process.execPath,args,{env});
+    const native = run('tar',['-tzf',archive],{}).trim().split('\n');
+    assert.deepEqual(native.filter(file=>file.startsWith('bin/') && !file.endsWith('/')), ['bin/'+name]);
+    env.FIXTURE_SUCCESS = '';
+    tool(name,'build',['-t','release'],73);
+    tool(name,'install',[],1);
+  });
+}
+
 test('CJCJ_DARWIN_TOOL_TARGET accepts only macOS triples and no second target', () => {
   assert.equal(darwinToolTarget('native', undefined), null);
   assert.equal(darwinToolTarget('windows-x86_64', ''), null);
@@ -253,7 +292,6 @@ for (const [platform, arch, , tuple, key] of hosts.filter(([p, a]) => p+a==='lin
 
   for (const name of ['cjpm', 'cjcov']) test(`${name} ${platform}/${arch} to Darwin x64 links with Darwin options`, t => {
     const f = cross(t);
-    f.write(`build/${name}/bin/${name}/${name}`, 'target executable');
     f.tool(name,'build',['-t','release','--set-rpath','@loader_path/lib'],0);
     const records = checkTarget(f);
     assert.ok(records.length > 1);
@@ -263,7 +301,6 @@ for (const [platform, arch, , tuple, key] of hosts.filter(([p, a]) => p+a==='lin
 
   test(`hle ${platform}/${arch} to Darwin x64 installs the target runtime and dependencies`, t => {
     const f = cross(t), {at, write, tool} = f;
-    write('build/hle/bin/main', 'target executable');
     tool('hle','build',['-t','release'],0);
     assert.ok(checkTarget(f).at(-1).args.includes('--link-options=-rpath @executable_path/../lib'));
     assert.equal(JSON.parse(fs.readFileSync(at('build/hle/product.json'),'utf8')).target, triple);

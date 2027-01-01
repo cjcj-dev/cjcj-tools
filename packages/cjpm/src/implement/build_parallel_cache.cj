@@ -80,7 +80,8 @@ func pluginCacheKey(pkg: ResolveItem): String {
 
 struct CompilerOptions <: Serializable<CompilerOptions> {
     CompilerOptions(
-        let optionsHash: Hash
+        let optionsHash: Hash,
+        let cacheable!: Bool = true
     ) {}
     public func serialize(): DataModel {
         optionsHash.serialize()
@@ -100,7 +101,7 @@ struct CompilerOptions <: Serializable<CompilerOptions> {
 
 extend CompilerOptions <: SerializableIncData<CompilerOptions> {
     public func incHash(): ?Hash {
-        return optionsHash
+        if (cacheable) { Some(optionsHash) } else { None }
     }
 }
 

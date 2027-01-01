@@ -17,13 +17,13 @@ func helpText(): String {
 Usage: cjlint [options]
    -h                    Show usage
    -v                    Show version
-   -f <directory>        Source package directory
+   -f <path>             Source directory or .cj file (repeatable)
    -e <patterns>         Exclude paths relative to source directory
    -o <path>             Report file or directory (default name cjReport)
    -r <json|csv>         Report format (default json)
    -c <directory>        Directory containing config/
    -m <directory>        Analysis SDK root containing modules/
-   --import-path <path>  Import search path
+   --import-path <path>  Import search path (repeatable)
    --target <triple>     Frontend target triple
    --cfg <name[=value]>  Conditional-compilation setting (repeatable)
    --target-features <f> Target feature list (repeatable)
@@ -36,13 +36,13 @@ Usage: cjlint [options]
 用法：cjlint [选项]
    -h                    显示用法
    -v                    显示版本
-   -f <目录>             源码包目录
+   -f <路径>             源码目录或 .cj 文件（可重复）
    -e <模式>             排除相对于源码目录的路径
    -o <路径>             报告文件或目录（默认名称 cjReport）
    -r <json|csv>         报告格式（默认 json）
    -c <目录>             包含 config/ 的目录
    -m <目录>             包含 modules/ 的分析 SDK 根目录
-   --import-path <路径>  导入搜索路径
+   --import-path <路径>  导入搜索路径（可重复）
    --target <三元组>     前端目标三元组
    --cfg <名称[=值]>     条件编译设置（可重复）
    --target-features <f> 目标特性列表（可重复）
@@ -72,13 +72,14 @@ func configureLocale(args: Array<String>): Unit {
 }
 
 class Options {
-    var source = ""
+    prop source: String { get() { sources[0] } }
     let sources = ArrayList<String>()
+    let inputs = ArrayList<String>()
     var output = ""
     var format = "json"
     var config = ""
     var modules = ""
-    var importPath = ""
+    let importPaths = ArrayList<String>()
     var exclusions = ""
     var ratchetBaseline = ""
     var useGitDiff = false
@@ -121,13 +122,13 @@ class Options {
                 case _ => fail(tr("Option requires an argument: " + name, "选项需要参数：" + name))
             }
             match (name) {
-                case "-f" => source = value
+                case "-f" => inputs.add(value)
                 case "-o" => output = value
                 case "-r" => format = value
                 case "-c" => config = value
                 case "-m" => modules = value
                 case "-e" => exclusions = value
-                case "--import-path" => importPath = value
+                case "--import-path" => importPaths.add(value)
                 case "--ratchet-diff" | "--baseline" => setRatchet(name, value)
                 case "--target" | "--cfg" | "--target-features" =>
                     frontendOptions.add(name); frontendOptions.add(value)
@@ -135,21 +136,34 @@ class Options {
                 case _ => fail(tr("Illegal option: " + name, "非法选项：" + name))
             }
         }
-        if (source.isEmpty()) { fail(tr("Source directory is required: -f <directory>", "必须指定源码目录：-f <目录>")) }
         if (format != "json" && format != "csv") {
             fail(tr("Unsupported report format: " + format, "不支持的报告格式：" + format))
         }
-        let inputs = if (exists(source) && FileInfo(source).isDirectory()) { [source] } else { source.split(" ") }
-        for (input in inputs) {
-            if (input.isEmpty()) { continue }
-            if (!exists(input) || !FileInfo(input).isDirectory()) {
-                fail(tr("Source must be a directory: " + input, "源码必须是目录：" + input))
+        let requested = inputs.toArray()
+        inputs.clear()
+        for (input in requested) {
+            if (exists(input)) {
+                addSource(input)
+                continue
             }
-            let absolute = FileUtil.GetAbsPath(input) ?? input
-            if (!sources.contains(absolute)) { sources.add(absolute) }
+            // Older invocations put several directories in one -f value.
+            let dirs = input.split(" ", removeEmpty: true)
+            if (dirs.size < 2 || !dirs.iterator().all { dir => exists(dir) && FileInfo(dir).isDirectory() }) {
+                fail(tr("Source path does not exist: " + input, "源码路径不存在：" + input))
+            }
+            for (dir in dirs) { addSource(dir) }
         }
         if (sources.isEmpty()) { fail(tr("Source directory is required: -f <directory>", "必须指定源码目录：-f <目录>")) }
-        source = sources[0]
+    }
+
+    private func addSource(input: String): Unit {
+        let absolute = FileUtil.GetAbsPath(input) ?? input
+        let info = FileInfo(absolute)
+        let root = if (info.isDirectory()) { absolute }
+            else if (info.isRegular() && absolute.endsWith(".cj")) { FileUtil.GetDirPath(absolute) }
+            else { fail(tr("Expected a directory or .cj file: " + input, "需要目录或 .cj 文件：" + input)) }
+        if (!sources.contains(root)) { sources.add(root) }
+        if (!inputs.contains(absolute)) { inputs.add(absolute) }
     }
 }
 
@@ -223,7 +237,9 @@ func run(options: Options): Int64 {
     let selection = SourceSelection(options)
     let controls = DiagnosticControls(options.config)
     let files = ArrayList<String>()
-    for (directory in options.sources) { collectSources(directory, files) }
+    for (input in options.inputs) {
+        if (FileInfo(input).isDirectory()) { collectSources(input, files) } else { files.add(input) }
+    }
     if (files.isEmpty()) { fail(tr("No Cangjie source files found in " + options.source, "在 " + options.source + " 中未找到仓颉源码文件")) }
     let sorted = files.toArray()
     sort(sorted)

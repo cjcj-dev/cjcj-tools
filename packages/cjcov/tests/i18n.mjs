@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import test from 'node:test';
 
 const tool = path.resolve(process.argv[2]);
@@ -60,6 +62,19 @@ test('usage errors are localized', () => {
     assert.notEqual(result.code, 0);
     assert.ok(result.all.includes(text.wrong[language]), result.all);
   }
+});
+test('repeated roots and filters retain spaced paths in diagnostics', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'coverage paths-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const missing = path.join(dir,'missing source');
+  const args = ['--lang=en','--root',dir,'-r',dir,'--source='+dir];
+  const result = run([...args,'--root',missing]);
+  assert.equal(result.code,1);
+  assert.ok(result.all.includes(`path: ${missing} does not exist`),result.all);
+  const duplicate = run([...args,'--include',missing,'-e',missing]);
+  assert.equal(duplicate.code,1);
+  assert.match(duplicate.all,/duplicate paths/);
+  assert.ok(duplicate.all.includes(missing),duplicate.all);
 });
 test('an invalid or missing --lang value fails cleanly', () => {
   for (const [args, env, expected] of [

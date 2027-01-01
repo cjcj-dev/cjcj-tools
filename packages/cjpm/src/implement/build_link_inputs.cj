@@ -12,6 +12,7 @@ import std.convert.*
 import std.fs.*
 
 import cjpm.config.*
+import cjpm.util.tr
 
 func isExternalLinkInputPath(token: String): Bool {
     if (token.isEmpty() || token.startsWith("-")) {
@@ -214,6 +215,13 @@ func externalDependencyCacheOptions(compileTask: CompileTask, buildConfig: Build
     return out
 }
 
+class ResponseFileException <: Exception {
+    ResponseFileException(path: Path, reason: String) {
+        super(tr("Cannot expand response file '${path}': ${reason}; disabling incremental reuse",
+            "无法展开响应文件 '${path}'：${reason}；禁用增量复用"))
+    }
+}
+
 func collectLinkInputCacheOptions(tokens: ArrayList<String>, rootPath: String, modulePath: String,
     out: ArrayList<String>, visitedRsp: HashSet<String>, rspDir!: ?String = None): Unit {
     let options = tokens.iterator()
@@ -250,21 +258,19 @@ func collectLinkInputCacheOptions(tokens: ArrayList<String>, rootPath: String, m
         if (token.startsWith("@") && token.size > 1 && !isDarwinLoaderPlaceholder(token)) {
             let rspPath = token[1..]
             let resolved = resolveLinkInputPath(rspPath, rootPath, modulePath, baseDir: rspDir)
-            let stamp = fingerprintLinkInputFile(resolved)
-            let key = try { canonicalize(resolved).toString() } catch (_: Exception) { resolved.toString() }
-            if (visitedRsp.contains(key)) {
-                continue
+            let nested = try {
+                let path = canonicalize(resolved)
+                if (!visitedRsp.add(path.toString())) { continue }
+                if (!FileInfo(path).isRegular()) { throw IllegalArgumentException("Not a regular file") }
+                let content = String.fromUtf8(File.readFrom(path))
+                let args = splitLinkOptionTokens(content, strict: true)
+                out.add("cjpm-link-rsp:${rspPath.size}:${rspPath}:${content.size}:${content.hashCode()}")
+                args
+            } catch (e: Exception) {
+                throw ResponseFileException(resolved, e.message)
             }
-            visitedRsp.add(key)
-            out.add("cjpm-link-rsp:${rspPath.size}:${rspPath}:${stamp}")
-            if (stamp != "missing") {
-                try {
-                    let content = String.fromUtf8(File.readFrom(resolved))
-                    let parentDir = resolved.parent.toString()
-                    collectLinkInputCacheOptions(splitLinkOptionTokens(content), rootPath, modulePath, out, visitedRsp,
-                        rspDir: if (parentDir.isEmpty()) { rspDir } else { Some(parentDir) })
-                } catch (_: Exception) {}
-            }
+            collectLinkInputCacheOptions(nested, rootPath, modulePath, out, visitedRsp,
+                rspDir: resolved.parent.toString())
             continue
         }
         if (isExternalLinkInputPath(token)) {

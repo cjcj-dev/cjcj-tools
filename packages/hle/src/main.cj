@@ -41,7 +41,7 @@ Options:
   -d <directory>        The absolute path of the directory containing d.ts or d.ets file (required if -i is not used)
   -o <directory>        The directory to save the binding code (optional, defaults to the current directory)
   -c                    Generate C to Cangjie bindings
-  --clang-args          The parameters that will be directly passed to clang
+  --clang-args          Clang arguments; use single or double quotes around values with spaces
   --no-detect-include-path  Disable automatic include path detection
   -b <file>             The absolute path of the binding file
   -j <file>             The absolute path of the d.ts or d.ets file analyzer (optional)
@@ -70,7 +70,7 @@ let HELP_INFO_ZH = """
   -d <directory>        d.ts 或 d.ets 文件所在目录的绝对路径（未使用 -i 时必需）
   -o <directory>        保存绑定代码的目录（可选，默认为当前目录）
   -c                    生成 C 到仓颉的绑定代码
-  --clang-args          直接传递给 clang 的参数
+  --clang-args          传递给 clang 的参数，含空格的值用单引号或双引号括起
   --no-detect-include-path  禁用自动检测 include 路径
   -b <file>             绑定文件的绝对路径
   -j <file>             d.ts 或 d.ets 文件分析器的绝对路径（可选）
@@ -131,6 +131,7 @@ main(arguments: Array<String>): Int64 {
     }
 
     if (cla.bindings2C) {
+        cla.clangArgs = parseClangArgs(pa.options.get("clang-args") ?? "") ?? return 1
         println(tr("========Generate C to cangjie bindings Begins!========", "========开始生成 C 到仓颉的绑定代码！========"))
         let dir = Path(cla.outDir)
         println(tr("The out dir is:", "输出目录为：") + dir.toString())
@@ -214,6 +215,46 @@ main(arguments: Array<String>): Int64 {
     return 0
 }
 
+// Quotes group adjacent fragments of a word. Outside single quotes, escape
+// quotes and whitespace without consuming ordinary Windows path separators.
+func parseClangArgs(value: String): ?Array<String> {
+    let args = ArrayList<String>()
+    let word = ArrayList<Rune>()
+    var quoteChar: ?Rune = None
+    var escaped = false
+    var started = false
+    for (ch in value.runes()) {
+        let space = ch == r' ' || ch == r'\t' || ch == r'\n' || ch == r'\r'
+        if (escaped) {
+            if (ch != r'"' && ch != r'\\' && !(quoteChar.isNone() && (space || ch == r'\''))) {
+                word.add(r'\\')
+            }
+            word.add(ch)
+            escaped = false
+        } else if (ch == r'\\' && quoteChar != Some(r'\'')) {
+            escaped = true
+        } else if (quoteChar == Some(ch)) {
+            quoteChar = None
+        } else if (quoteChar.isNone() && (ch == r'"' || ch == r'\'')) {
+            quoteChar = Some(ch)
+        } else if (quoteChar.isNone() && space) {
+            if (started) { args.add(String(word.toArray())); word.clear() }
+            started = false
+            continue
+        } else {
+            word.add(ch)
+        }
+        started = true
+    }
+    if (quoteChar.isSome()) {
+        println(tr("Error: unmatched quote in --clang-args", "错误：--clang-args 中的引号未闭合"))
+        return None
+    }
+    if (escaped) { word.add(r'\\') }
+    if (started) { args.add(String(word.toArray())) }
+    args.toArray()
+}
+
 func generateCangjieBindingsForC(moduleName: String, filePath: String, outDir: String): Int64 {
     if (!filePath.endsWith(".h")) {
         println(tr("Error: The input file is not a .h file: ", "错误：输入文件不是 .h 文件：") + filePath)
@@ -224,16 +265,14 @@ func generateCangjieBindingsForC(moduleName: String, filePath: String, outDir: S
 
     let result = if (cla.autoDect) {"--no-detect-include-path"} else {""}
     println("The command is: ${cla.bindingsPath} --auto-cstring --array-pointers-in-args --no-layout-test " + result + " -p " +
-        moduleName + " -o " + outDir + outputFileName + " " + filePath + " -- " + cla.clangArgs)
+        moduleName + " -o " + outDir + outputFileName + " " + filePath + " -- " + String.join(cla.clangArgs, delimiter: " "))
 
     let cjbindArguments = ArrayList<String>(["--auto-cstring", "--array-pointers-in-args", "--no-layout-test"])
     if (cla.autoDect) {
         cjbindArguments.add("--no-detect-include-path")
     }
     cjbindArguments.add(all: ["-p", moduleName, "-o", outDir + outputFileName, filePath, "--"])
-    for (arg in cla.clangArgs.split(" ")) {
-        if (!arg.isEmpty()) { cjbindArguments.add(arg) }
-    }
+    cjbindArguments.add(all: cla.clangArgs)
 
     try {
         let returnCode = execute(cla.bindingsPath, cjbindArguments.toArray())
@@ -274,7 +313,6 @@ func parseCommandLine(pa: ParsedArguments): Unit {
     cla.is3rd = pa.options.contains("lib")
     cla.autoDect = pa.options.contains("no-detect-include-path")
     cla.bindings2C = pa.options.contains("c")
-    cla.clangArgs = (pa.options.get("clang-args") ?? "")
 
     @When[cjc_version < "0.59.4"]
     let pathName = pa.options.get("r") ?? installedDtsparserPath("node_modules/typescript")

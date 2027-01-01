@@ -12,7 +12,7 @@ import std.fs.*
 import cjpm.config.*
 
 // These compiler options can consume a separate string that itself looks like a flag.
-private let CJC_STRING_OPTIONS = HashSet<String>([
+let CJC_STRING_OPTIONS = HashSet<String>([
     "--diagnostic-format", "--backend", "--cfg", "--trimpath", "--mock", "-o", "--output", "--output-dir", "--output-javagen-dir", "--objc-interop-output-dir",
     "--runtime-abi", "--lto-staticlib-format", "--lto-keep-pkg-visibility", "--deserialize-chir-and-dump", "--chir-wfc",
     "--sanitizer-coverage-level", "--render-chir", "--int-overflow", "--opt-options", "--llc-options", "--link-option", "--link-options", "-L",
@@ -40,11 +40,11 @@ func hasLtoCompileOption(option: String): Bool {
     return false
 }
 
-func splitLinkOptionTokens(raw: String): ArrayList<String> {
-    splitOptionTokens(raw) |> filter { token => !token.isEmpty() } |> collectArrayList
+func splitLinkOptionTokens(raw: String, strict!: Bool = false): ArrayList<String> {
+    splitOptionTokens(raw, strict: strict) |> filter { token => !token.isEmpty() } |> collectArrayList
 }
 
-private func splitOptionTokens(raw: String, shellComments!: Bool = false): ArrayList<String> {
+private func splitOptionTokens(raw: String, shellComments!: Bool = false, strict!: Bool = false): ArrayList<String> {
     let tokens = ArrayList<String>()
     let current = ArrayList<Rune>()
     var quoteChar: ?Rune = None
@@ -92,6 +92,9 @@ private func splitOptionTokens(raw: String, shellComments!: Bool = false): Array
                     tokenStarted = true
                 }
         }
+    }
+    if (strict && quoteChar.isSome()) {
+        throw IllegalArgumentException("Unterminated quote")
     }
     if (escaped) {
         current.add(r'\\')

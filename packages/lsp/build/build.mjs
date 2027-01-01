@@ -1,6 +1,7 @@
 #!/usr/bin/env zx
 import {windows, frontendCxxLibraries, frontendLlvmLibraries, hostTriple, tuple, executable, buildEnv, loaderEnv, nativePackageOptions, installDlls} from '../../build/native-host.mjs';
 import fs from 'node:fs';
+import {prepareBuildDirectory} from '../../build/build-directory.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
@@ -28,7 +29,7 @@ const cjpmEnv={...buildEnv(sdk,cjpmSdk),
  ...loaderEnv([path.join(cjpmSdk,'runtime/lib',tuple),path.join(cjpmSdk,'lib',tuple),path.join(cjpmSdk,'third_party/llvm/lib'),path.join(cjpmSdk,'tools/lib')])};
 delete cjpmEnv.LD_PRELOAD;delete cjpmEnv.LD_AUDIT;
 const jobs=o.jobs??'4';if(!/^[1-9][0-9]*$/.test(jobs))throw Error('Invalid jobs');
-fs.mkdirSync(build,{recursive:true});
+prepareBuildDirectory(root,build,{inputs:[frontend??o['frontend-packages']]});
 // CJPM requires src-dir inside its module. This is the normal build workspace
 // copy of this tool's source; dependency packages remain the selected input.
 function copySource(from,to) {

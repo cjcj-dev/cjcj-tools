@@ -686,11 +686,12 @@ func scriptDepLinkUsesHostTargetNotRestoredCrossCompileTarget(): Unit {
         buildConfig.packageList = PackageList([item])
         buildConfig.resolveItemMap["helper"] = item
 
-        let linkArgs = getScriptDepLink(scratch.toString(), buildConfig) ?? throw Exception("Expected script link arguments")
-        let joined = String.join(linkArgs.toArray(), delimiter: " ")
-        @Assert(!joined.contains(".wasm"))
+        let linkArgs = getScriptDepLink(scratch.join("build.cj").toString(), buildConfig) ??
+            throw Exception("Expected script link arguments")
+        @Assert(buildConfig.requiresMap["build-script"].contains("helper"))
+        @Assert(!linkArgs.iterator().any { arg => arg.contains(".wasm") })
     } finally {
         crossCompileTarget = prevCross
-        try { remove(scratch, recursive: true) } catch (_: Exception) {}
+        remove(scratch, recursive: true)
     }
 }

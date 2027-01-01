@@ -29,4 +29,13 @@ for(const [label,extra]of [['default',[]],['explicit',['-b',binding]]]){
  }catch(e){checks.push({label,pass:false,error:e.stack});}save();
 }
 run('help-control',[hle,'--help']);
+const capture=path.join(work,'capture args');
+fs.writeFileSync(capture,'#!/usr/bin/env node\nconsole.log(JSON.stringify(process.argv.slice(2)))\n',{mode:0o755});
+const spaced=path.join(work,'include directory','one header.h');
+fs.mkdirSync(path.dirname(spaced),{recursive:true});fs.copyFileSync(header,spaced);
+const args=[hle,'-c','-i',spaced,'-o',work,'-b',capture,'--module-name','fixture','--clang-args'];
+const recorded=run('spaced',[...args,`-I"${path.dirname(spaced)}" -DNAME='two words' -IC:\\sdk\\include`]);
+const argv=JSON.parse(recorded.stdout.split('\n').find(line=>line.startsWith('["')));
+assert.deepEqual(argv.slice(-5),[spaced,'--','-I'+path.dirname(spaced),'-DNAME=two words','-IC:\\sdk\\include']);
+run('unclosed',[...args,'-I"unterminated'],1);
 console.log(JSON.stringify(checks));process.exitCode=checks.every(x=>x.pass)?0:1;

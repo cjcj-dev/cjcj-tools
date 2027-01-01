@@ -68,13 +68,22 @@ class IncrementalEngine {
             assertion { !id.isMonitor && !id.isGenerated }
             let input = taskContext.taskStorage.get(id) ?? throw TaskNotFoundException(id)
             input.compute()
-            let newHash = input.computedHash()
-            if (cache.readOutputHash(id) != newHash) {
-                cache.update(id, 0, newHash, input.asDataModel())
+            if (let Some(newHash) <- input.tryComputedHash()) {
+                if (cache.readOutputHash(id) != newHash) {
+                    cache.update(id, 0, newHash, input.asDataModel())
+                }
+            } else {
+                cache.remove(id)
+                dirtyTasks.add(id)
             }
         }
 
         for (id in graph.toposort where !dirtyTasks.contains(id)) {
+            // Root inputs were just read. Only consumers need their new hash.
+            match (id) {
+                case ReadPackageSource(_, _) | ReadCompilerOptions(_) => continue
+                case _ => ()
+            }
             var isClean = config.incremental
             let dependencies = graph.incoming(id)
             let areDepsClean = dependencies |> all { it => !dirtyTasks.contains(it) }

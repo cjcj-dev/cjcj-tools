@@ -30,15 +30,14 @@ func getForcedLibArgs(compileTask: CompileTask, buildConfig: BuildConfig): Array
         forcedLibSet.add(all: getDepSet(forcedLib, buildConfig))
     }
     for (depName in forcedLibSet where !linkSort.contains(depName)) {
+        let depRootName = getRootPkgName(depName)
         if (buildConfig.superPkgMap.contains(compileTask.fullName) &&
-            buildConfig.superPkgMap.contains(depName.split(".")[0]) &&
-            compileTask.fullName != depName.split(".")[0]) {
+            buildConfig.superPkgMap.contains(depRootName) && compileTask.fullName != depRootName) {
             // combined libs have been connected already
             // sub-packages of combined libs will not be forced-linked
             continue
         }
 
-        let depRootName: String = getRootPkgName(depName)
         if (buildConfig.packageList.isMacro(depName) || buildConfig.packageList.isTest(depName)) {
             continue
         }
@@ -161,7 +160,7 @@ public func getDepSet(fullName: String, requiresMap: HashMap<String, HashSet<Str
     let linkPkgs = HashSet<String>()
     let queue = ArrayDeque<String>()
     queue.addLast(fullName)
-    let currentRoot = fullName.split(".")[0]
+    let currentRoot = getRootPkgName(fullName)
     while (let Some(cur) <- queue.removeFirst()) {
         let dependencies = requiresMap.get(cur) ?? continue
         for (k in dependencies) {
@@ -176,10 +175,12 @@ public func getDepSet(fullName: String, requiresMap: HashMap<String, HashSet<Str
 
             // for sub packages in other combined module,
             // if current module is combined, use root lib instead
-            let finalRoot = k.split(".")[0]
-            if (let Some(superPkgMap) <- superPkgMap && superPkgMap.contains(finalRoot) && (finalRoot != currentRoot)) {
-                linkPkgs.add(finalRoot)
-                continue
+            if (let Some(combined) <- superPkgMap) {
+                let finalRoot = getRootPkgName(k)
+                if (finalRoot != currentRoot && combined.contains(finalRoot)) {
+                    linkPkgs.add(finalRoot)
+                    continue
+                }
             }
 
             if (linkPkgs.add(finalPkg)) {
@@ -195,9 +196,10 @@ public func printSuperPkgWarn(subPkgName: String): Unit {
         FIXED_SUBPACKAGE.add(subPkgName)
     }
     if (shouldWarn) {
+        let library = "lib${getRootPkgName(subPkgName)}${DYLIB_POSTFIX}"
         eprintln(tr("Warning: binary package '${subPkgName}' may be combined by " +
-            "'lib${subPkgName.split(".")[0]}${DYLIB_POSTFIX}', cjpm will use combined package instead",
-            "警告：二进制包 '${subPkgName}' 可能已合并到 'lib${subPkgName.split(".")[0]}${DYLIB_POSTFIX}'，cjpm 将改用合并后的包"))
+            "'${library}', cjpm will use combined package instead",
+            "警告：二进制包 '${subPkgName}' 可能已合并到 '${library}'，cjpm 将改用合并后的包"))
     }
 }
 

@@ -11,6 +11,17 @@ import std.sync.*
 import std.unittest.*
 import std.unittest.testmacro.*
 
+@Test
+func pathOptionsKeepArgumentBoundariesAndOrder(): Unit {
+    let options = Command(["-r", "first root", "--root=second root", "-rthird root", "--source", "src dir",
+        "-s", "more sources", "--exclude", "test data/*", "-i", "one file.cj", "-o", "output dir"])
+    @Expect(options.rootArr.toArray(), ["first root", "second root", "third root"])
+    @Expect(options.sourceArr.toArray(), ["src dir", "more sources"])
+    @Expect(options.excludeArr.toArray(), ["test data/*"])
+    @Expect(options.includeArr.toArray(), ["one file.cj"])
+    @Expect(options.output, "output dir")
+}
+
 @When[os != "Windows"]
 @Test
 func largeStderrDoesNotBlockTheChild(): Unit {

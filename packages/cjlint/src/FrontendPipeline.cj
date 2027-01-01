@@ -117,15 +117,13 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
     }
     configuration.importPaths.add(modules)
     let userImports = ArrayList<String>()
-    for (directory in options.importPath.split(" ")) {
-        if (!directory.isEmpty()) {
-            if (!exists(directory) || !FileInfo(directory).isDirectory()) {
-                fail(tr("Import directory is missing: " + directory, "缺少导入目录：" + directory))
-            }
-            let absolute = FileUtil.GetAbsPath(directory) ?? directory
-            configuration.importPaths.add(absolute)
-            userImports.add(absolute)
+    for (directory in options.importPaths) {
+        if (!exists(directory) || !FileInfo(directory).isDirectory()) {
+            fail(tr("Import directory is missing: " + directory, "缺少导入目录：" + directory))
         }
+        let absolute = FileUtil.GetAbsPath(directory) ?? directory
+        configuration.importPaths.add(absolute)
+        userImports.add(absolute)
     }
     // Keep compiler diagnostics on the same locale as cjlint's own output.
     setLocale(getLocale())

@@ -183,7 +183,7 @@ private func registerReadSourceTask(engine: IncrementalEngine, compileTask: Comp
 }
 
 // Create task which stores the hash code of compiler options, which are not affecting the stored location of the binary
-private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileTask: CompileTask,
+func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileTask: CompileTask,
     buildConfig: BuildConfig, wasmSdkInputs: Array<String>): Unit {
     let id = TaskId.ReadCompilerOptions(compileTask.id.toString())
 
@@ -203,8 +203,13 @@ private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileT
         res.add(all: buildScriptCacheOptions(compileTask))
         if (!compileTask.linkOption.isEmpty() && compileTask.outputType != Obj &&
             (compileTask.outputType != Static || compileTask.requiredForTests)) {
-            res.add(all: linkInputCacheOptions(compileTask.linkOption, buildConfig.globalConfig.rootPath,
-                compileTask.modulePath))
+            try {
+                res.add(all: linkInputCacheOptions(compileTask.linkOption, buildConfig.globalConfig.rootPath,
+                    compileTask.modulePath))
+            } catch (e: ResponseFileException) {
+                eprintln(e.message)
+                return CompilerOptions(0, cacheable: false)
+            }
         }
         res.add(all: externalDependencyCacheOptions(compileTask, buildConfig))
         if (isWasmTarget(compileTask.target)) {
