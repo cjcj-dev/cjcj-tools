@@ -98,15 +98,16 @@ public func runScriptPostCommand(cmdName: String): Bool {
 }
 
 public func postCommandScript(): Bool {
-    try {
-        // return build.cj.bak to build.cj
-        for (bakScript in RELOCATED_SCRIPT_MAP) {
+    var restored = true
+    for (bakScript in RELOCATED_SCRIPT_MAP) {
+        // Return build.cj.bak to build.cj. One failure must not leave the other scripts renamed.
+        try {
             rename(bakScript + ".bak", to: bakScript, overwrite: true)
+        } catch (e: Exception) {
+            eprintln(tr("${e.message}\nError: failed to restore build.cj, please check permission",
+                "${e.message}\n错误：无法恢复 build.cj，请检查权限"))
+            restored = false
         }
-        return true
-    } catch (e: Exception) {
-        eprintln(tr("${e.message}\nError: failed to restore build.cj, please check permission",
-            "${e.message}\n错误：无法恢复 build.cj，请检查权限"))
-        return false
     }
+    return restored
 }
