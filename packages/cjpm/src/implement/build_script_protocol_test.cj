@@ -9,6 +9,8 @@ package cjpm.implement
 import std.collection.*
 import std.env.*
 import std.fs.*
+@When[os != "Windows"]
+import std.process.execute
 import std.unittest.*
 import std.unittest.testmacro.*
 import cjpm.toml.*
@@ -221,6 +223,37 @@ func buildScriptRerunsWhenWatchedFileChanges(): Unit {
         // A missing file is never up to date.
         fixture.execute()
         @Assert(fixture.runs, 4)
+    }
+}
+
+@When[os != "Windows"]
+@Test
+func buildScriptDetectsLargeSameSecondRewrite(): Unit {
+    withScratch { root =>
+        let fixture = ScriptFixture(root, "cjpm::rerun-if-changed=watched.dat\n")
+        let path = root.join("watched.dat")
+        let bytes = Array<Byte>(1048577, repeat: b'A')
+        func rewrite(): Unit {
+            File.writeTo(path, bytes)
+            // Pin both writes to the same second even if the test spans a clock tick.
+            let env = HashMap<String, String>([("TZ", "UTC0")])
+            @Assert(execute("/usr/bin/touch", ["-t", "202311142213.20", path.toString()], environment: env), 0)
+            @Assert(FileInfo(path).lastModificationTime.toUnixTimeStamp().toSeconds(), 1700000000)
+        }
+        rewrite()
+        @Assert(fixture.execute().isSome())
+        @Assert(fixture.execute().isSome())
+        @Assert(fixture.runs, 1)
+        bytes.fill(b'B')
+        rewrite()
+        @Assert(fixture.execute().isSome())
+        @Assert(fixture.runs, 2)
+        // A change in just the short final chunk must also invalidate the record.
+        bytes[bytes.size - 1] = b'A'
+        rewrite()
+        @Assert(fixture.execute().isSome())
+        @Assert(fixture.execute().isSome())
+        @Assert(fixture.runs, 3)
     }
 }
 

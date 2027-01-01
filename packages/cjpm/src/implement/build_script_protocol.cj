@@ -416,31 +416,22 @@ func resolveAgainst(base: String, path: String): String {
     return Path(base).join(path).normalize().toString()
 }
 
-private func contentHash(content: Array<Byte>): Int64 {
-    var hasher = DefaultHasher()
-    for (byte in content) {
-        hasher.write(byte)
-    }
-    return hasher.finish()
-}
-
 private func summarize(entries: ArrayList<String>): String {
     sort(entries)
     return "n${entries.size}:${String.join(entries.toArray(), delimiter: "\n").hashCode()}"
 }
-
-// Modification times only have whole seconds, so the content of files up to this size is hashed as well.
-private const HASHED_FILE_SIZE = 1048576
 
 // An unreadable path is "missing", which is never up to date.
 func stampFile(path: String): String {
     try {
         let info = FileInfo(path)
         let stamp = "f${info.size}:${info.lastModificationTime.toUnixTimeStamp().toSeconds()}"
-        if (info.size > HASHED_FILE_SIZE || !info.isRegular()) {
+        if (!info.isRegular()) {
             return stamp
         }
-        return "${stamp}:${contentHash(File.readFrom(path))}"
+        // A same-size rewrite can keep the whole-second mtime. Stream every regular file.
+        let hash = hashArtifactFile(info.path) ?? return "missing"
+        return "${stamp}:${hash}"
     } catch (_: Exception) {
         return "missing"
     }
