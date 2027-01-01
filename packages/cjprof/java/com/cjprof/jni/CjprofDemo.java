@@ -24,10 +24,7 @@ public class CjprofDemo {
             Cjprof.initialize();
             System.out.println("JNI initialize success");
             System.out.println("\n=== parsing ===");
-            List<String> heapFiles = Arrays.asList(
-                "/root/demo1.data",
-                "/root/demo2.data"
-            );
+            List<String> heapFiles = Arrays.asList(args);
 
             if (!heapFiles.isEmpty() && !heapFiles.get(0).isEmpty()) {
                 boolean parseResult = Cjprof.parseHeapSnapshotFiles(heapFiles);

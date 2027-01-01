@@ -66,7 +66,7 @@ MyException: this is myexception
      at mymod.mod1.MyException::init(std.core::String)(mymod/mod1/mod1.cj)
      at mymod.mod1.my_common_func1()(mymod/mod1/mod1.cj)
      at mymod.mod1.MyClassA::myfunc1(Int64, Float64)(mymod/mod1/mod1.cj)
-     at default.main()(/home/zzx/repos/obf_test/test1/test.cj)
+     at default.main()(/path/to/obf_test/test1/test.cj)
 ```
 
 `cjtrace-recover` 会根据符号映射文件还原异常堆栈信息，并通过标准输出流（`stdout`）输出。

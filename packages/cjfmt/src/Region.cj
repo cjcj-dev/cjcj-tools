@@ -18,8 +18,7 @@ public func FormattingBegin(node: Node): Position {
     return begin
 }
 
-// Port of T271 RegionFormattingTracker. Positions and node kinds are the
-// compiler's Cangjie types, not an independently decoded AST representation.
+// Positions and node kinds use the compiler's Cangjie types directly.
 public class RegionFormattingTracker {
     public var shouldFormatBegin: Position
     public var shouldFormatEnd: Position

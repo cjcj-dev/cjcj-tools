@@ -20,8 +20,7 @@ const hash=async file=>createHash('sha256').update(await fs.readFile(file)).dige
 async function save(){await fs.writeFile(work+'/results.json',JSON.stringify({sourceRef:v['source-ref'],frontendRef:v['frontend-ref'],commands,checks},null,2));}
 async function run(label,argv,expected=0){
  if(process.env.CJFMT_RESOURCE_ROOT){
-  const dirs=[process.env.CJFMT_RESOURCE_ROOT,'/root/impl_cjfmt_cangjie_1027'];
-  const sizes=spawnSync('du',['-B1','-s',...dirs],{encoding:'utf8'});if(sizes.status!==0)throw Error('resource measurement failed');
+  const sizes=spawnSync('du',['-B1','-s','--',process.env.CJFMT_RESOURCE_ROOT],{encoding:'utf8'});if(sizes.status!==0)throw Error('resource measurement failed');
   const total=sizes.stdout.trim().split('\n').reduce((n,line)=>n+Number(line.split(/\s+/)[0]),0);
   const reserve=label==='default-build'?80000000:label==='legacy-explicit-release'?26000000:label==='cut-normal-build'?74000000:label.endsWith('-functional')?85000000:label.endsWith('-normal-install')||label==='legacy-install'||label==='fresh-unpack'?24000000:label==='same-install-package'?6500000:1000000;
   const snapshot={label,total,reserve,limit:Number(process.env.CJFMT_DISK_LIMIT)};

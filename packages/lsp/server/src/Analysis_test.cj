@@ -62,7 +62,7 @@ func workerRecoversFromErrorInProcessAndRespond(): Unit {
     @Assert(secondCount, 2)
     @Assert(synchronized(repliesMtx) { replies[1][0] }, -32603)
 
-    // 3. Wave-3 #1: after a failed generation, a subsequent deferred request must receive
+    // 3. After a failed generation, a subsequent deferred request must receive
     // -32603 "Analysis failed for current document generation" without invoking query().
     let queryCalled = AtomicBool(false)
     let failThird = AtomicBool(true)
