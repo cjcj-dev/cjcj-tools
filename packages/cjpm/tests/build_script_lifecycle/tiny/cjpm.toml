@@ -1,0 +1,5 @@
+[package]
+name = "tinyapp"
+version = "1.0.0"
+cjc-version = "1.0.0"
+output-type = "executable"
