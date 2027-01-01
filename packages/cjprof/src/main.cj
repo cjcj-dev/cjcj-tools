@@ -19,7 +19,7 @@ func heap(args: Array<String>): Int64 {
     var names = ""; var depth: Int64 = 10
     let parsed=parseCli(args,[CliSpec("depth","D",1),CliSpec("dump","d",1),CliSpec("dump-report","",2),
         CliSpec("help","h",0),CliSpec("incoming-reference","",0),CliSpec("input","i",1),CliSpec("output","o",1),
-        CliSpec("show-reference","",2),CliSpec("show-thread","t",0),CliSpec("verbose","V",0),CliSpec("legacy-r","r",2),CliSpec("json","",0)])
+        CliSpec("show-reference","",2),CliSpec("show-thread","t",0),CliSpec("verbose","V",0),CliSpec("json","",0)])
     if(!parsed.operands.isEmpty()) { throw IllegalArgumentException(tr("unexpected heap operand ${parsed.operands[0]}",
         "heap 命令不接受的参数 ${parsed.operands[0]}")) }
     for(option in parsed.options) {

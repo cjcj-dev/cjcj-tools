@@ -260,11 +260,9 @@ func installedHlePath(relative: String): String {
     return canonicalize(Path(getCommand())).parent.parent.join(relative).toString()
 }
 
-// SDKs install the parser in tools/dtsparser. Standalone builds stage it under share/hle.
+// The SDK and standalone installs both keep the parser in dtsparser, next to bin.
 func installedDtsparserPath(relative: String): String {
-    let official = installedHlePath("dtsparser/" + relative)
-    let legacy = installedHlePath("share/hle/dtsparser/" + relative)
-    return if (!exists(official) && exists(legacy)) { legacy } else { official }
+    return installedHlePath("dtsparser/" + relative)
 }
 
 func parseCommandLine(pa: ParsedArguments): Unit {
