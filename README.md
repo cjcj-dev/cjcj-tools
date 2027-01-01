@@ -15,7 +15,21 @@ This repository contains ten Cangjie development tools. Run `node build.mjs list
 | [cjcompat](packages/cjcompat/doc/developer_guide.md) | Compare library APIs and ABIs | Compiler frontend and LLVM |
 | [cjhead](packages/cjhead/README.md) | Generate declaration files | Compiler frontend and LLVM |
 | [cjprof](packages/cjprof/README.md) | Analyze heap dumps and CPU profiles | JDK, Lombok, C compiler and runtime headers |
-| [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | Recover stack traces from symbol maps | Compiler mangle sources, CMake and Ninja |
+| [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | Recover stack traces from symbol maps | Built compiler frontend |
+
+## Build all tools
+
+One `cjpm build` at the repository root builds every tool listed in [cjpm.toml](cjpm.toml):
+
+```sh
+source /path/to/sdk/envsetup.sh
+export CANGJIE_STDX_PATH=/path/to/stdx/linux_x86_64_cjnative/static/stdx
+export CANGJIE_FRONTEND_PATH=/path/to/cjcj/target/release
+export CANGJIE_FRONTEND_SHIM_PATH=/path/to/cjcj/runtime_shim
+cjpm build --target-dir "$PWD/target"
+```
+
+The executables are written to `target/release/bin`. The frontend must come from a compiler revision that matches these sources. The tools that link the frontend have manifests for Linux and macOS only. The cjprof shared library and Java bridge still come from `node build.mjs build --tool cjprof`.
 
 ## Build and install cjpm
 

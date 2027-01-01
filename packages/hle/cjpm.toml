@@ -1,0 +1,43 @@
+[package]
+name = "hle"
+version = "1.0.0"
+cjc-version = "1.1.0"
+output-type = "executable"
+src-dir = "src"
+
+[target.x86_64-unknown-linux-gnu]
+link-option = "-z noexecstack -z relro -z now -rpath ${ORIGIN}/../lib"
+
+[target.x86_64-unknown-linux-gnu.bin-dependencies]
+path-option = [
+    "${CANGJIE_STDX_PATH}",
+]
+
+[target.aarch64-unknown-linux-gnu]
+link-option = "-z noexecstack -z relro -z now -rpath ${ORIGIN}/../lib"
+
+[target.aarch64-unknown-linux-gnu.bin-dependencies]
+path-option = [
+    "${CANGJIE_STDX_PATH}",
+]
+
+[target.x86_64-apple-darwin]
+link-option = "-rpath @executable_path/../lib"
+
+[target.x86_64-apple-darwin.bin-dependencies]
+path-option = [
+    "${CANGJIE_STDX_PATH}",
+]
+
+[target.aarch64-apple-darwin]
+link-option = "-rpath @executable_path/../lib"
+
+[target.aarch64-apple-darwin.bin-dependencies]
+path-option = [
+    "${CANGJIE_STDX_PATH}",
+]
+
+[target.x86_64-w64-mingw32.bin-dependencies]
+path-option = [
+    "${CANGJIE_STDX_PATH}",
+]

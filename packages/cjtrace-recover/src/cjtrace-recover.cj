@@ -4,6 +4,8 @@
 //
 // See https://cangjie-lang.cn/pages/LICENSE for license information.
 
+package cjtrace_recover
+
 import std.argopt.*
 import std.collection.*
 import std.env.getVariable

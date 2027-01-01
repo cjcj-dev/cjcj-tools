@@ -24,19 +24,6 @@ function run(file, args, options, rc = 0) {
   return p.stdout;
 }
 
-for (const [system, host, expected, cross] of [
-  ['Windows','AMD64','windows_x86_64_cjnative'], ['Darwin','arm64','darwin_aarch64_cjnative'],
-  ['Darwin','x86_64','darwin_x86_64_cjnative'], ['Linux','x86_64','linux_x86_64_cjnative'],
-  ['Linux','aarch64','linux_aarch64_cjnative'],
-  ['Windows','aarch64','windows_x86_64_cjnative','amd64'], ['Darwin','x86_64','darwin_aarch64_cjnative','ARM64'],
-]) {
-  test('cjtrace CMake '+system+'/'+(cross ?? host)+(cross?' cross':' native'), () => {
-    run('cmake', ['-DSYSTEM='+system, '-DHOST_CPU='+host, '-DTARGET_CPU='+(cross ?? 'unused'),
-      '-DCMAKE_CROSSCOMPILING='+(cross?'ON':'OFF'), '-DEXPECTED='+expected,
-      '-P', 'tests/cjtrace-target.cmake']);
-  });
-}
-
 function fixture(t, platform, arch, success = '') {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'native host-'));
   t.after(() => fs.rmSync(work, {recursive:true, force:true}));
@@ -194,14 +181,11 @@ test('cjprof uses the C compiler launcher only to compile the JNI bootstrap', t 
 });
 
 test('cjtrace install consumes the normalized Windows SDK directory', t => {
-  const {at, write} = fixture(t,'win32','x64');
-  const build = at('trace build'), sdk = at('sdk');
+  const {at, write, tool, env} = fixture(t,'win32','x64');
   write('sdk/runtime/lib/windows_x86_64_cjnative/selected.dll','selected runtime');
-  run('cmake',['-S','packages/cjtrace-recover','-B',build,'-G','Ninja','-DCMAKE_SYSTEM_NAME=Windows',
-    '-DCMAKE_SYSTEM_PROCESSOR=AMD64','-DCANGJIE_TRIPLE=x86_64-windows-gnu','-Dcjc_path='+path.join(sdk,'bin/cjc'),
-    '-DCANGJIE_MANGLE_SOURCE_DIR='+at('mangle')]);
-  // Exercise the generated install rules without compiling the tool.
-  write('trace build/cjtrace-recover.exe','fixture executable');
-  run('cmake',['--install',build,'--prefix',at('prefix')]);
+  write('build/cjtrace-recover/release/bin/cjtrace_recover.exe','fixture executable');
+  env.CANGJIE_HOME = at('sdk');
+  tool('cjtrace-recover','install',[],0);
+  assert.equal(fs.readFileSync(at('prefix/bin/cjtrace-recover.exe'),'utf8'),'fixture executable');
   assert.equal(fs.readFileSync(at('prefix/bin/selected.dll'),'utf8'),'selected runtime');
 });

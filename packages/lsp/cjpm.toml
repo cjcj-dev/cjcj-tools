@@ -1,0 +1,93 @@
+[package]
+name = "cangjie_lsp_core"
+version = "0.1.0"
+cjc-version = "1.1.0"
+output-type = "static"
+src-dir = "src"
+
+[dependencies]
+cangjie_lsp_protocol = { path = "protocol" }
+
+[target.x86_64-unknown-linux-gnu.bin-dependencies]
+path-option = [
+    "${CANGJIE_FRONTEND_PATH}/utils@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/basic@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/option@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/lex@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/ast@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/parse@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/flatbuffers@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/conditional_compilation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/modules@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/macro_pkg@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/meta_transformation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/mangle@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/sema@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/chir@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/codegen@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/incremental_compilation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/frontend@cjcj",
+]
+
+[target.aarch64-unknown-linux-gnu.bin-dependencies]
+path-option = [
+    "${CANGJIE_FRONTEND_PATH}/utils@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/basic@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/option@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/lex@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/ast@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/parse@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/flatbuffers@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/conditional_compilation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/modules@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/macro_pkg@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/meta_transformation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/mangle@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/sema@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/chir@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/codegen@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/incremental_compilation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/frontend@cjcj",
+]
+
+[target.x86_64-apple-darwin.bin-dependencies]
+path-option = [
+    "${CANGJIE_FRONTEND_PATH}/utils@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/basic@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/option@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/lex@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/ast@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/parse@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/flatbuffers@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/conditional_compilation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/modules@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/macro_pkg@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/meta_transformation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/mangle@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/sema@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/chir@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/codegen@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/incremental_compilation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/frontend@cjcj",
+]
+
+[target.aarch64-apple-darwin.bin-dependencies]
+path-option = [
+    "${CANGJIE_FRONTEND_PATH}/utils@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/basic@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/option@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/lex@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/ast@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/parse@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/flatbuffers@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/conditional_compilation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/modules@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/macro_pkg@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/meta_transformation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/mangle@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/sema@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/chir@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/codegen@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/incremental_compilation@cjcj",
+    "${CANGJIE_FRONTEND_PATH}/frontend@cjcj",
+]
