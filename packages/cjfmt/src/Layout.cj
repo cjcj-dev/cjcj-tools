@@ -254,10 +254,17 @@ class Layout {
             docs.add(if (forced && previous >= 0 && syntax.tokens[previous].text == "," &&
                 t.token.kind != TokenKind.COMMENT) { hard() } else { separator(previous, i, inList) })
             if (t.first != skipGroup) {
-                if (let Some(end) <- syntax.enumGroups.get(t.first)) {
+                if (let Some((valuesEnd, end)) <- syntax.enumGroups.get(t.first)) {
                     let stop = tokenAt(end)
                     if (stop > i && stop <= last) {
-                        docs.add(group(sequence(i, stop, inList, skipGroup: t.first)))
+                        let valuesStop = tokenAt(valuesEnd)
+                        let values = group(sequence(i, valuesStop, inList, skipGroup: t.first))
+                        // The ellipsis may wrap without forcing a break between every constructor.
+                        if (valuesStop < stop) {
+                            let parts = ArrayList<Doc>([values, separator(valuesStop - 1, valuesStop, inList),
+                                sequence(valuesStop, stop, inList)])
+                            docs.add(group(concat(parts)))
+                        } else { docs.add(values) }
                         previous = stop - 1; i = stop; continue
                     }
                 }

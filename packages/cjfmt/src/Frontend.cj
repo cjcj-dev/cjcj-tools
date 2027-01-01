@@ -58,7 +58,7 @@ class Syntax {
     let blocks = HashSet<Int64>()
     let opaque = HashMap<Int64, Int64>()
     let annotationEnds = HashSet<Int64>()
-    let enumGroups = HashMap<Int64, Int64>()
+    let enumGroups = HashMap<Int64, (Int64, Int64)>()
     let enumPipes = HashSet<Int64>()
     let interpolations = HashMap<Int64, ArrayList<InterpolationExpr>>()
     let macroAttributes = HashMap<Int64, MacroInvocation>()
@@ -132,11 +132,14 @@ class Syntax {
                 }
             }
             if (let Some(decl) <- (node as Decl)) {
-                if ((node as FuncParam).isNone()) {
+                if ((node as FuncParam).isNone() && !decl.TestAttr(Attribute.ENUM_CONSTRUCTOR)) {
                     for (annotation in decl.annotations) { annotationEnds.add(sourceOffset(source, annotation.end)) }
                 }
             }
             if (let Some(member) <- (node as MemberAccess)) { chains.add((chainOf(member).toArray(), member.end)) }
+            if (let Some(closure) <- (node as TrailingClosureExpr)) {
+                chains.add((chainOf(closure).toArray(), closure.end))
+            }
             if (let Some(branch) <- (node as IfExpr)) {
                 if (let Some(body) <- branch.thenBody) {
                     ifBodies[sourceOffset(source, branch.begin)] = sourceOffset(source, body.leftCurlPos)
@@ -185,9 +188,9 @@ class Syntax {
                 if (!preserveLines && count > 0) {
                     var begin = sourceOffset(source, FormattingBegin(body.constructors[0]))
                     if (!body.bitOrPosVector.isEmpty()) { begin = min(begin, sourceOffset(source, body.bitOrPosVector[0])) }
-                    let end = if (body.hasEllipsis) { sourceOffset(source, body.ellipsisPos) + 3 }
-                        else { sourceOffset(source, body.constructors[count - 1].end) }
-                    enumGroups[begin] = end
+                    let valuesEnd = sourceOffset(source, body.constructors[count - 1].end)
+                    let end = if (body.hasEllipsis) { sourceOffset(source, body.ellipsisPos) + 3 } else { valuesEnd }
+                    enumGroups[begin] = (valuesEnd, end)
                 }
                 for (member in body.members) { addPosition(statements, member.begin) }
                 if (!body.members.isEmpty()) { addPosition(emptyLines, FormattingBegin(body.members[0])) }
@@ -312,6 +315,8 @@ class Syntax {
             result.add(member)
         } else if (let Some(call) <- (expr as CallExpr)) {
             if (let Some(base) <- call.baseFunc) { result.add(all: chainOf(base)) }
+        } else if (let Some(closure) <- (expr as TrailingClosureExpr)) {
+            if (let Some(base) <- closure.expr) { result.add(all: chainOf(base)) }
         } else if (let Some(subscript) <- (expr as SubscriptExpr)) {
             if (let Some(base) <- subscript.baseExpr) { result.add(all: chainOf(base)) }
         }

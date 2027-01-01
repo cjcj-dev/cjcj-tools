@@ -66,8 +66,9 @@ func parseArguments(args: Array<String>): Arguments {
                             "区域格式无效")) }
                     }
                 }
-                result.first = Int64.parse(parts[0]); result.last = Int64.parse(parts[1])
-                if (result.first > Int64(Int32.Max) || result.last > Int64(Int32.Max)) {
+                result.first = Int64.tryParse(parts[0], radix: 10) ?? -1
+                result.last = Int64.tryParse(parts[1], radix: 10) ?? -1
+                if (result.first < 1 || result.last < 1 || result.first > Int64(Int32.Max) || result.last > Int64(Int32.Max)) {
                     throw Exception(tr("Invalid region format, number out of range", "区域格式无效，数字超出范围"))
                 }
                 if (result.first > result.last) { throw Exception(tr("Invalid region format, start exceeds end",

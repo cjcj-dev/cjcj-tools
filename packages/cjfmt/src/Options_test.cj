@@ -23,3 +23,14 @@ func nonAsciiOptionLetterIsReported(): Unit {
     }
     @Expect(parseArguments(["-fé.cj"]).input, "é.cj")
 }
+
+@Test
+func explicitRegionsAreOneBasedAndBounded(): Unit {
+    for (region in ["0:1", "0:0", "1:2147483648", "1:999999999999999999999999"]) {
+        var rejected = false
+        try { parseArguments(["-f", "input.cj", "-l", region]) }
+        catch (_: Exception) { rejected = true }
+        @Expect(rejected)
+    }
+    @Expect(parseArguments(["-f", "input.cj", "-l", "1:2147483647"]).first, 1)
+}

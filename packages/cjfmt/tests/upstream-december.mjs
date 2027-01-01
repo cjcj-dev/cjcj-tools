@@ -56,6 +56,22 @@ const directive = '@Test\nfunc withDirective(): Unit { sleep(Duration.second) } 
 layout(directive, text => assert.match(text, /sleep\(Duration.second\).*\/\/ cjlint-ignore !G\.TST\.02/));
 
 write('width.toml', 'linelimitLength = 16\nindentWidth = 4\n');
+layout('enum E { A | B | C | ... }', text => assert.match(text, /A \| B \| C\n    \| \.\.\./));
+layout('func f(a:Int64,) {}', text => assert.match(text, /a: Int64,/));
+write('width.toml', 'linelimitLength = 60\nallowMultiLineMethodChain = true\nmultipleLineMethodChainLevel = 2\n');
+for (const name of ['Red', 'Red(Int64)']) {
+    layout(`enum Color { Blue | @Deprecated["use Blue"] ${name} | Green }`, text => {
+        assert(text.includes(`Blue | @Deprecated["use Blue"] ${name} | Green`), text);
+    });
+}
+layout('func f(){a.f().g(/* c */ 1) { x => x }}', text => {
+    assert(text.includes('        .g(/* c */ 1) {\n            x => x\n        }'), text);
+});
+layout('func f(){try { a.f() } catch (_: Exception) { a.f() }.g().h()}', text => {
+    assert.equal(text.match(/a\.f\(\)/g)?.length, 2);
+    assert(text.includes('        .g()\n        .h()'), text);
+});
+write('width.toml', 'linelimitLength = 16\nindentWidth = 4\n');
 layout('main() {\n    f(x, abcdefgh)\n}\n', text => {
     assert.equal(text, 'main() {\n    f(x,\n        abcdefgh\n    )\n}\n');
 });
