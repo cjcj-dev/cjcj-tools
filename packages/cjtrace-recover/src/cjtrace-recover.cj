@@ -188,7 +188,20 @@ func byteArrayListToString(arrList: ArrayList<Byte>) {
 	try {
 		return String.fromUtf8(bytes)
 	} catch (_: Exception) {
-		return String(Array<Rune>(bytes.size, { i => Rune(bytes[i]) }))
+		// Read only the invalid bytes as Latin-1 so that the rest of the line stays intact.
+		let text = StringBuilder()
+		var index = 0
+		while (index < bytes.size) {
+			try {
+				let (char, size) = Rune.fromUtf8(bytes, index)
+				text.append(char)
+				index += size
+			} catch (_: Exception) {
+				text.append(Rune(bytes[index]))
+				index++
+			}
+		}
+		return text.toString()
 	}
 }
 

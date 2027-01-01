@@ -58,3 +58,12 @@ func shortReadHasNoZeroTail(): Unit {
     @Expect(bytes.size > 0, true)
     @Expect(bytes.contains(0), false)
 }
+
+@Test
+func invalidByteKeepsValidTextOnTheSameLine(): Unit {
+    let line = ArrayList<Byte>("中 ".toArray())
+    line.add(0xFF)
+    line.add(all: " 文".toArray())
+    @Expect(byteArrayListToString(line), "中 \u{FF} 文")
+    @Expect(byteArrayListToString(ArrayList<Byte>([0x63, 0x61, 0x66, 0xE9])), "caf\u{E9}")
+}
