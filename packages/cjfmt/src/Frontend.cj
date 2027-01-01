@@ -113,10 +113,11 @@ class Syntax {
         if (let Some(file) <- (tree as File)) {
             markDeclarations(file.decls, true)
             for (spec in file.imports) { addPosition(statements, spec.begin) }
-            if (!file.imports.isEmpty() && (file.packageSpec.isSome() || file.feature.isSome())) {
+            let hasHeader = file.packageSpec.isSome() || file.feature.isSome()
+            if (!file.imports.isEmpty() && hasHeader) {
                 addPosition(emptyLines, file.imports[0].begin)
             }
-            if (!file.decls.isEmpty() && (!file.imports.isEmpty() || file.packageSpec.isSome() || file.feature.isSome())) {
+            if (!file.decls.isEmpty() && (!file.imports.isEmpty() || hasHeader)) {
                 addPosition(emptyLines, FormattingBegin(file.decls[0]))
             }
         }
@@ -132,7 +133,7 @@ class Syntax {
                 }
             }
             if (let Some(decl) <- (node as Decl)) {
-                if ((node as FuncParam).isNone() && !decl.TestAttr(Attribute.ENUM_CONSTRUCTOR)) {
+                if (!(node is FuncParam) && !decl.TestAttr(Attribute.ENUM_CONSTRUCTOR)) {
                     for (annotation in decl.annotations) { annotationEnds.add(sourceOffset(source, annotation.end)) }
                 }
             }
@@ -252,7 +253,7 @@ class Syntax {
                     return VisitAction.SKIP_CHILDREN
                 }
             }
-            if ((node as QuoteExpr).isSome()) {
+            if (node is QuoteExpr) {
                 if (node.begin.line > 0 && node.end.line > 0) {
                     opaque[sourceOffset(source, node.begin)] = sourceOffset(source, node.end)
                     return VisitAction.SKIP_CHILDREN
@@ -292,8 +293,8 @@ class Syntax {
             addPosition(statements, begin)
             if (i > 0) {
                 let previous = decls[i - 1]
-                let bothVariables = ((previous as VarDecl).isSome() || (previous as VarWithPatternDecl).isSome()) &&
-                    ((current as VarDecl).isSome() || (current as VarWithPatternDecl).isSome())
+                let bothVariables = (previous is VarDecl || previous is VarWithPatternDecl) &&
+                    (current is VarDecl || current is VarWithPatternDecl)
                 if ((top && !bothVariables) || hasBlankBetween(previous, current)) {
                     addPosition(emptyLines, begin)
                 }
@@ -325,7 +326,7 @@ class Syntax {
 
     func markMacro(node: Node, invocation: MacroInvocation): VisitAction {
         let begin = sourceOffset(source, node.begin)
-        if ((node as MacroExpandDecl).isSome() || (node as MacroExpandParam).isSome()) {
+        if (node is MacroExpandDecl || node is MacroExpandParam) {
             if (invocation.leftSquarePos.line > 0 && invocation.rightSquarePos.line > 0) { macroAttributes[begin] = invocation }
         }
         if (let Some(decl) <- invocation.decl) {
@@ -334,7 +335,7 @@ class Syntax {
             if (end > begin) {
                 opaque[begin] = begin + source.buffer[begin..end].trimAsciiEnd().size
             }
-            if ((node as MacroExpandDecl).isSome()) { addPosition(statements, declBegin) }
+            if (node is MacroExpandDecl) { addPosition(statements, declBegin) }
             return VisitAction.WALK_CHILDREN
         }
         opaque[begin] = sourceOffset(source, node.end)

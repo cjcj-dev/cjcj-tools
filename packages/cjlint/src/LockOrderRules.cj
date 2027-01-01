@@ -163,14 +163,11 @@ class LockOrderCheck {
         }
         for (startSeq in sequences) {
             for ((startLock, nextLock) in startSeq.edges) {
-                let queue = ArrayList<(String, ArrayList<LockSequence>)>()
+                let queue = ArrayDeque<(String, ArrayList<LockSequence>)>()
                 let initialPath = ArrayList<LockSequence>([startSeq])
-                queue.add((nextLock, initialPath))
+                queue.addLast((nextLock, initialPath))
                 let visitedLocks = HashSet<String>([nextLock])
-                var head: Int64 = 0
-                while (head < queue.size) {
-                    let (curr, path) = queue[head]
-                    head++
+                while (let Some((curr, path)) <- queue.removeFirst()) {
                     if (let Some(outgoing) <- adj.get(curr)) {
                         for ((dest, stepSeq) in outgoing) {
                             var dupFunc = false
@@ -193,7 +190,7 @@ class LockOrderCheck {
                             if (visitedLocks.add(dest)) {
                                 let nextPath = path.clone()
                                 nextPath.add(stepSeq)
-                                queue.add((dest, nextPath))
+                                queue.addLast((dest, nextPath))
                             }
                         }
                     }

@@ -57,7 +57,7 @@ func checkResolvedBinary(engine: RuleEngine, binary: BinaryExpr): Unit {
             if (let Some(leftType) <- left.GetTy()) {
                 if (let Some(rightType) <- right.GetTy()) {
                     if (engine.selected.contains("G.EXP.06") && leftType.IsBoolean() && rightType.IsBoolean() &&
-                        ((left as LitConstExpr).isSome() || (right as LitConstExpr).isSome())) {
+                        (left is LitConstExpr || right is LitConstExpr)) {
                         engine.findings.add(Finding(engine.path, binary.operatorPos, binary.operatorPos + 2,
                             "G_EXP_06_avoid_redundant_op_in_bool_type_comparisons", []))
                     }
@@ -110,13 +110,13 @@ func checkResolvedInterfaceTypes(engine: RuleEngine, function: FuncDecl): Unit {
 }
 
 func checkEnumCallOperator(engine: RuleEngine, declaration: Decl): Unit {
-    var enumeration = (declaration as EnumDecl).isSome()
-    if ((declaration as ExtendDecl).isSome()) {
+    var enumeration = declaration is EnumDecl
+    if (declaration is ExtendDecl) {
         if (let Some(ty) <- declaration.GetTy()) { enumeration = ty.kind == TypeKind.TYPE_ENUM }
     }
     if (!enumeration) { return }
     for (member in declaration.GetMemberDecls()) {
-        if ((member as FuncDecl).isSome() && member.TestAttr(Attribute.OPERATOR) && member.identifier.Val() == "()") {
+        if (member is FuncDecl && member.TestAttr(Attribute.OPERATOR) && member.identifier.Val() == "()") {
             engine.emit(member, "G_OPR_02_enum_parentheses_overload_information", [member.identifier.Val()])
         }
     }

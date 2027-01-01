@@ -191,21 +191,15 @@ private func evalConstInt(expr: Expr): Option<Int64> {
 
 private func forInGuaranteedNonEmpty(expr: ForInExpr): Bool {
     if (expr.patternGuard.isSome()) { return false }
-    if (let Some(src) <- expr.inExpression) {
-        let cur = peelParens(src)
-        if (let Some(arr) <- (cur as ArrayLit)) {
-            return !arr.children.isEmpty()
-        }
-        if (let Some(rng) <- (cur as RangeExpr)) {
-            if (rng.stepExpr.isSome()) { return false }
-            if ((let Some(s) <- rng.startExpr) && (let Some(e) <- rng.stopExpr)) {
-                if ((let Some(lo) <- evalConstInt(s)) && (let Some(hi) <- evalConstInt(e))) {
-                    return if (rng.isClosed) { lo <= hi } else { lo < hi }
-                }
-            }
-        }
+    let src = expr.inExpression ?? return false
+    match (peelParens(src)) {
+        case arr: ArrayLit => !arr.children.isEmpty()
+        case rng: RangeExpr where rng.stepExpr.isNone() =>
+            let lo = evalConstInt(rng.startExpr ?? return false) ?? return false
+            let hi = evalConstInt(rng.stopExpr ?? return false) ?? return false
+            if (rng.isClosed) { lo <= hi } else { lo < hi }
+        case _ => false
     }
-    return false
 }
 
 private func isAssertionMacro(node: Node): Bool {
@@ -293,7 +287,7 @@ private class TestQualityAnalyzer {
                 registerHelper(localFn, ownerType, Some(enclosingFn))
                 return VisitAction.SKIP_CHILDREN
             }
-            if ((cur as ClassDecl).isSome() || (cur as StructDecl).isSome()) {
+            if (cur is ClassDecl || cur is StructDecl) {
                 return VisitAction.SKIP_CHILDREN
             }
             return VisitAction.WALK_CHILDREN
@@ -417,7 +411,7 @@ private class TestQualityAnalyzer {
         Walker(root, visitPre: { node: Node =>
             if (found[0]) { return VisitAction.STOP_NOW }
             // Do not credit an uncalled local function declaration inside the body.
-            if ((node as FuncDecl).isSome() || (node as LambdaExpr).isSome()) {
+            if (node is FuncDecl || node is LambdaExpr) {
                 return VisitAction.SKIP_CHILDREN
             }
             if (isAssertionMacro(node)) {
@@ -446,7 +440,7 @@ private class TestQualityAnalyzer {
 
     private func evalFlow(node: Node, ownerType: String, currentFn: Option<FuncDecl>): CheckFlow {
         // Uncalled nested function or lambda literal does not execute its body directly.
-        if ((node as FuncDecl).isSome() || (node as LambdaExpr).isSome()) {
+        if (node is FuncDecl || node is LambdaExpr) {
             return FLOW_UNCHECKED
         }
         if (isAssertionMacro(node)) {
@@ -483,7 +477,7 @@ private class TestQualityAnalyzer {
             // An uncaught throw fails the test rather than silently passing.
             return FLOW_CHECKED
         }
-        if ((node as JumpExpr).isSome()) {
+        if (node is JumpExpr) {
             return CheckFlow(false, false, jumped: true)
         }
         if (let Some(ifExpr) <- (node as IfExpr)) {
@@ -520,7 +514,7 @@ private class TestQualityAnalyzer {
             for (mc in matchExpr.matchCases) {
                 if (mc.patternGuard.isNone()) {
                     for (pat in mc.patterns) {
-                        if ((pat as WildcardPattern).isSome() || (pat as VarPattern).isSome()) {
+                        if (pat is WildcardPattern || pat is VarPattern) {
                             hasCatchAll = true
                         }
                     }
@@ -534,7 +528,7 @@ private class TestQualityAnalyzer {
             }
             for (mco in matchExpr.matchCaseOthers) {
                 if (let Some(cond) <- mco.matchExpr) {
-                    if ((cond as WildcardExpr).isSome()) { hasCatchAll = true }
+                    if (cond is WildcardExpr) { hasCatchAll = true }
                 } else {
                     hasCatchAll = true
                 }
@@ -606,7 +600,7 @@ private class TestQualityAnalyzer {
                 return flow
             }
         }
-        if ((node as SpawnExpr).isSome()) {
+        if (node is SpawnExpr) {
             // Spawn runs asynchronously; do not treat its body as guaranteed before test return.
             return FLOW_UNCHECKED
         }
@@ -619,26 +613,22 @@ private class TestQualityAnalyzer {
         helperMust = Array<Bool>(n, repeat: false)
         if (n == 0) { return }
         // Least fixpoint: monotonic iteration terminates in at most n rounds.
-        var changed = true
-        var iter: Int64 = 0
-        while (changed && iter <= n) {
-            changed = false
-            iter++
+        for (_ in 0..=n) {
+            var changed = false
             for (i in 0..n) {
                 let h = helpers[i]
-                if (let Some(body) <- h.fn.funcBody) {
-                    if (let Some(block) <- body.body) {
-                        if (!helperAny[i] && nodeHasAnyCheck(block, h.ownerType, Some(h.fn))) {
-                            helperAny[i] = true
-                            changed = true
-                        }
-                        if (!helperMust[i] && evalFlow(block, h.ownerType, Some(h.fn)).mustCheck()) {
-                            helperMust[i] = true
-                            changed = true
-                        }
+                if (let Some(Some(block)) <- h.fn.funcBody?.body) {
+                    if (!helperAny[i] && nodeHasAnyCheck(block, h.ownerType, Some(h.fn))) {
+                        helperAny[i] = true
+                        changed = true
+                    }
+                    if (!helperMust[i] && evalFlow(block, h.ownerType, Some(h.fn)).mustCheck()) {
+                        helperMust[i] = true
+                        changed = true
                     }
                 }
             }
+            if (!changed) { break }
         }
     }
 
@@ -647,14 +637,12 @@ private class TestQualityAnalyzer {
         if (!visited.add(fn)) { return }
         let testName = entry.fn.identifier.Val()
         Walker(block, visitPre: { node: Node =>
-            if ((node as FuncDecl).isSome()) { return VisitAction.SKIP_CHILDREN }
+            if (node is FuncDecl) { return VisitAction.SKIP_CHILDREN }
             if (let Some(call) <- (node as CallExpr)) {
                 for (id in resolveCalleeIds(call, entry.ownerType, Some(fn))) {
                     let local = helpers[id]
-                    if (local.enclosingFn.isSome()) {
-                        if (let Some(Some(body)) <- local.fn.funcBody?.body) {
-                            checkSleepCalls(entry, local.fn, body, findings, visited)
-                        }
+                    if (local.enclosingFn.isSome() && (let Some(Some(body)) <- local.fn.funcBody?.body)) {
+                        checkSleepCalls(entry, local.fn, body, findings, visited)
                     }
                 }
                 if (isSleepCall(call)) {
@@ -663,14 +651,12 @@ private class TestQualityAnalyzer {
                 }
             } else if (let Some(me) <- (node as MacroExpandExpr)) {
                 let tokens = me.invocation.args
-                var i: Int64 = 0
-                while (i + 1 < tokens.size) {
-                    if (tokens[i].kind == TokenKind.IDENTIFIER && tokens[i].Value() == "sleep" &&
-                        tokens[i + 1].kind == TokenKind.LPAREN) {
-                        findings.add(Finding(entry.filePath, tokens[i].Begin(), tokens[i].End(),
+                for (i in 1..tokens.size where tokens[i].kind == TokenKind.LPAREN) {
+                    let name = tokens[i - 1]
+                    if (name.kind == TokenKind.IDENTIFIER && name.Value() == "sleep") {
+                        findings.add(Finding(entry.filePath, name.Begin(), name.End(),
                             "G_TST_02_sleep_in_test", [testName]))
                     }
-                    i++
                 }
             }
             return VisitAction.WALK_CHILDREN

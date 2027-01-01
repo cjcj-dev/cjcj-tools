@@ -4,11 +4,9 @@ import std.collection.*
 import cjcj::ast.*
 
 extend Comparison {
-    public func CompareVariable(a: Decl, b: Decl, owner: Option<Decl>): Unit {
-        let x = (a as VarDecl).getOrThrow()
-        let y = (b as VarDecl).getOrThrow()
-        let mode1 = VarMode(x)
-        let mode2 = VarMode(y)
+    public func CompareVariable(a: VarDecl, b: VarDecl, owner: Option<Decl>): Unit {
+        let mode1 = VarMode(a)
+        let mode2 = VarMode(b)
         if (let Some(p) <- owner) {
             let prefix = Prefix(p)
             let isStatic = a.TestAttr(Attribute.STATIC)
@@ -21,7 +19,7 @@ extend Comparison {
                     !b.TestAttr(Attribute.STATIC), a, b)
                 if (!visibleOld.contains(a) || !visibleNew.contains(b)) { return }
                 Check(if (prefix == "STRUCT") { "STRUCT_STATIC_VAR_INIT_MODIFIED" } else { "CLASS_STATIC_CONST_VAR_INIT_MODIFIED" },
-                    x.isConst && y.isConst && !SameValue(x, y), a, b)
+                    a.isConst && b.isConst && !SameValue(a, b), a, b)
                 if (prefix == "STRUCT" && mode1 != mode2 && mode1 != "LET" || prefix == "STRUCT" && mode1 == "LET" && mode2 == "CONST") {
                     let rule = "STRUCT_STATIC_MEMBER_" + mode1 + "_TO_" + mode2
                     Check(rule, true, a, b)
@@ -46,15 +44,15 @@ extend Comparison {
                     if (publicVar && Visible(b)) { "CLASS_PUBLIC_PROTECTED_MEMBER_VAR_TYPE_MODIFIED" } else { "CLASS_PRIVATE_INTERNAL_MEMBER_VAR_TYPE_MODIFIED" }
                 }
                 Check(typeRule, !SameType(a.GetTy(), b.GetTy()), a, b)
-                Check("STRUCT_CLASS_MEMBER_VAR_INIT_MODIFIED", !SameValue(x, y) && ConstOrFrozenInit(p) &&
-                    ConstOrFrozenInit(AfterOwner(p)) && !IsNamedParam(x) && !x.isMemberParam, a, b)
+                Check("STRUCT_CLASS_MEMBER_VAR_INIT_MODIFIED", !SameValue(a, b) && ConstOrFrozenInit(p) &&
+                    ConstOrFrozenInit(AfterOwner(p)) && !IsNamedParam(a) && !a.isMemberParam, a, b)
             }
         } else {
             if (!visibleOld.contains(a)) { return }
             Check("VAR_ACCESS_MODIFIER_MODIFIED", !visibleNew.contains(b), a, b)
             Check("VAR_NON_ACCESS_MODIFIER_MODIFIED", mode1 != "LET" && mode1 != mode2, a, b)
             Check("VAR_NON_ACCESS_MODIFIER_MODIFIED_LET_CONST", mode1 == "LET" && mode2 == "CONST", a, b)
-            Check("VAR_GLOBAL_INIT", x.isConst && y.isConst && !SameValue(x, y), a, b)
+            Check("VAR_GLOBAL_INIT", a.isConst && b.isConst && !SameValue(a, b), a, b)
             if (!SameType(a.GetTy(), b.GetTy())) {
                 let subtype = IsSubtype(b.GetTy(), a.GetTy())
                 Check("VAR_GLOBAL_TYPE_MOD", !subtype, a, b)

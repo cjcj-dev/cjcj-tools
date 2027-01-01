@@ -20,7 +20,7 @@ func irrefutableEnumPattern(pattern: EnumPattern): Bool {
 }
 
 func irrefutableMatchPattern(pattern: Pattern): Bool {
-    if ((pattern as WildcardPattern).isSome() || (pattern as VarPattern).isSome()) { return true }
+    if (pattern is WildcardPattern || pattern is VarPattern) { return true }
     if (let Some(tuple) <- (pattern as TuplePattern)) { return allIrrefutable(tuple.patterns) }
     if (let Some(enumeration) <- (pattern as EnumPattern)) { return irrefutableEnumPattern(enumeration) }
     if (let Some(variable) <- (pattern as VarOrEnumPattern)) {
@@ -50,20 +50,20 @@ func checkMatchDimensions(engine: RuleEngine, expression: MatchExpr): Unit {
         patterns.add(all: arm.patterns)
     }
     var firstIrrefutable: Option<Pattern> = None
-    var laterRefutable = false
+    var mixed: Option<Pattern> = None
     var hasTypePattern = false
     var hasValuePattern = false
     for (pattern in patterns) {
         if (irrefutableMatchPattern(pattern)) {
             if (firstIrrefutable.isNone()) { firstIrrefutable = pattern }
-        } else if (firstIrrefutable.isSome()) { laterRefutable = true }
-        if ((pattern as TypePattern).isSome()) { hasTypePattern = true }
-        if ((pattern as ConstPattern).isSome() || (pattern as VarPattern).isSome() ||
-            (pattern as VarOrEnumPattern).isSome() || (pattern as EnumPattern).isSome() ||
-            (pattern as TuplePattern).isSome()) { hasValuePattern = true }
+        } else { mixed = firstIrrefutable }
+        if (pattern is TypePattern) { hasTypePattern = true }
+        if (pattern is ConstPattern || pattern is VarPattern ||
+            pattern is VarOrEnumPattern || pattern is EnumPattern ||
+            pattern is TuplePattern) { hasValuePattern = true }
     }
-    if (laterRefutable) {
-        engine.emit(firstIrrefutable.getOrThrow(), "G_EXP_01_avoid_mixed_patterns_in_match_expr_01", [""])
+    if (let Some(first) <- mixed) {
+        engine.emit(first, "G_EXP_01_avoid_mixed_patterns_in_match_expr_01", [""])
     }
     if (hasTypePattern && hasValuePattern) {
         engine.emit(expression, "G_EXP_01_avoid_mixed_patterns_in_match_expr_02", [""])

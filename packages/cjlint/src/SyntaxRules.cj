@@ -15,17 +15,17 @@ func checkFinally(engine: RuleEngine, root: Node): Unit {
                                 else { "G_ERR_04_avoid_continue_finally" }, [])
                             return VisitAction.SKIP_CHILDREN
                         }
-                        if ((subnode as ReturnExpr).isSome()) {
+                        if (subnode is ReturnExpr) {
                             engine.emit(subnode, "G_ERR_04_avoid_return_finally", [])
                             return VisitAction.SKIP_CHILDREN
                         }
-                        if ((subnode as ThrowExpr).isSome()) {
+                        if (subnode is ThrowExpr) {
                             engine.emit(subnode, "G_ERR_04_avoid_throw_finally", [])
                             return VisitAction.SKIP_CHILDREN
                         }
-                        if ((subnode as WhileExpr).isSome() || (subnode as ForInExpr).isSome() ||
-                            (subnode as DoWhileExpr).isSome() || (subnode as FuncDecl).isSome() ||
-                            (subnode as LambdaExpr).isSome() || (subnode as TryExpr).isSome()) {
+                        if (subnode is WhileExpr || subnode is ForInExpr ||
+                            subnode is DoWhileExpr || subnode is FuncDecl ||
+                            subnode is LambdaExpr || subnode is TryExpr) {
                             return VisitAction.SKIP_CHILDREN
                         }
                         return VisitAction.WALK_CHILDREN
@@ -92,7 +92,7 @@ func checkFileName(engine: RuleEngine, file: File): Unit {
     var publicCount: Int64 = 0
     var publicName = ""
     for (decl in file.decls) {
-        if (((decl as ClassDecl).isSome() || (decl as InterfaceDecl).isSome() || (decl as StructDecl).isSome()) &&
+        if ((decl is ClassDecl || decl is InterfaceDecl || decl is StructDecl) &&
             hasModifier(decl, TokenKind.PUBLIC)) {
             publicCount++; publicName = decl.identifier.Val()
         }

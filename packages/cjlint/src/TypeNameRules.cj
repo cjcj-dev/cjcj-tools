@@ -84,7 +84,7 @@ func checkResolvedTypeNames(engine: RuleEngine, root: Node): Unit {
             diagnoseTypeName(engine, declaration)
             return VisitAction.SKIP_CHILDREN
         }
-        if ((node as InterfaceDecl).isSome() || (node as StructDecl).isSome() || (node as TypeAliasDecl).isSome()) {
+        if (node is InterfaceDecl || node is StructDecl || node is TypeAliasDecl) {
             if (let Some(declaration) <- (node as Decl)) { diagnoseTypeName(engine, declaration) }
             return VisitAction.SKIP_CHILDREN
         }

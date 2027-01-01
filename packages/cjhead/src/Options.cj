@@ -21,17 +21,15 @@ class HeadOptions {
 
     func parse(args: Array<String>): Unit {
         if (args.isEmpty()) { help = true; return }
-        var i: Int64 = 0
-        while (i < args.size) {
-            let arg = args[i]
+        let options = args.iterator()
+        while (let Some(arg) <- options.next()) {
             if (arg == "-h") { help = true; return }
-            if (arg == "--enable-local-mode") { localMode = true; i++; continue }
-            if (arg == "-p") { packageMode = true; i++; continue }
+            if (arg == "--enable-local-mode") { localMode = true; continue }
+            if (arg == "-p") { packageMode = true; continue }
             if (!["-i", "-o", "--import-path", "--macro-path", "--exclude", "--target"].contains(arg)) {
                 throw Exception(tr("Unknown option: ", "未知选项：") + arg)
             }
-            if (i + 1 >= args.size) { throw Exception(tr("Missing value for ", "缺少选项值：") + arg) }
-            let value = args[i + 1]
+            let value = options.next() ?? throw Exception(tr("Missing value for ", "缺少选项值：") + arg)
             if (arg == "-o") { output = value }
             else if (arg == "--target") { target = value }
             else {
@@ -51,7 +49,6 @@ class HeadOptions {
                     }
                 }
             }
-            i += 2
         }
         if (input.isEmpty()) { throw Exception(tr("Missing input: -i <file or directory>",
             "缺少输入：-i <文件或目录>")) }

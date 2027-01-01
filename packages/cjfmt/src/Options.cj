@@ -29,24 +29,23 @@ func parseArguments(args: Array<String>): Arguments {
     let result = Arguments()
     var file = ""; var directory = ""
     var invalid: Option<String> = None
-    var i: Int64 = 0
-    while (i < args.size) {
-        let arg = args[i]
+    let options = args.iterator()
+    while (let Some(arg) <- options.next()) {
         if (arg == "--") {
-            if (i + 1 < args.size) { invalid = Some(args[i + 1]) }
+            if (let Some(extra) <- options.next()) { invalid = extra }
             break
         }
-        if (arg.size < 2 || !arg.startsWith("-")) { invalid = Some(arg); i++; continue }
+        if (arg.size < 2 || !arg.startsWith("-")) { invalid = Some(arg); continue }
         // A non-ASCII letter spans several bytes and never names an option.
         let option = if (arg[1] < 0x80) { arg[..2] } else { "" }
         if (option == "-h") { result.help = true; return result }
         if (option == "-v") { result.version = true; return result }
-        if (!["-f", "-d", "-o", "-c", "-l"].contains(option) || (arg.size == 2 && i + 1 >= args.size)) {
-            throw Exception(tr("invalid option or option requires an argument: ${arg}",
-                "选项无效或缺少参数：${arg}"))
+        let argument: ?String = match (option) {
+            case "-f" | "-d" | "-o" | "-c" | "-l" => if (arg.size == 2) { options.next() } else { Some(arg[2..]) }
+            case _ => None
         }
-        if (arg.size == 2) { i++ }
-        let value = if (arg.size == 2) { args[i] } else { arg[2..] }
+        let value = argument ?? throw Exception(tr("invalid option or option requires an argument: ${arg}",
+            "选项无效或缺少参数：${arg}"))
         match (option) {
             case "-f" => file = value
             case "-d" =>
@@ -75,7 +74,6 @@ func parseArguments(args: Array<String>): Arguments {
                     "区域格式无效，起始行大于结束行")) }
             case _ => ()
         }
-        i++
     }
     if (let Some(value) <- invalid) { throw Exception(tr("invalid argument: ${value}",
         "无效的参数：${value}")) }
@@ -114,11 +112,11 @@ func readOptions(config: String): Options {
         let comment = line.indexOf("#")
         let text = (if (let Some(index) <- comment) { line[..index] } else { line }).trimAscii()
         if (text.isEmpty()) { continue }
-        let equal = text.indexOf("=")
-        if (equal.isNone()) { println(tr("Warning: invalid configuration entry", "警告：无效的配置项")); continue }
-        let index = equal.getOrThrow()
-        let key = text[..index].trimAscii(); let value = text[index + 1..].trimAscii()
-        values[key] = value
+        if (let Some(index) <- text.indexOf("=")) {
+            values[text[..index].trimAscii()] = text[index + 1..].trimAscii()
+        } else {
+            println(tr("Warning: invalid configuration entry", "警告：无效的配置项"))
+        }
     }
     for ((key, value) in values) {
         try {

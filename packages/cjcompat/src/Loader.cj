@@ -45,7 +45,7 @@ class Library {
             throw Exception(tr("Cannot load file ", "无法加载文件 ") + file + tr(": invalid or unsupported CJO format/version",
                 "：CJO 格式或版本无效或不受支持"))
         }
-        let name = GetPackage(bytes).GetFullPkgName().getOrThrow().str()
+        let name = GetPackage(bytes).GetFullPkgName()?.str() ?? throw Exception("CJO package has no name")
         if (let Some(existing) <- loaded.get(name)) { return existing }
         let pkg = Package(name)
         let loader = CjoSignatureMaterializer(name, pkg, HashMap<UInt32, File>(),

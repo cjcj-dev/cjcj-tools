@@ -15,7 +15,7 @@ class ShortCircuitCheck {
         if (let Some(body) <- function.funcBody) {
             if (let Some(block) <- body.body) {
                 Walker(block, visitPre: { node: Node =>
-                    if ((node as AssignExpr).isSome() || (node as IncOrDecExpr).isSome()) { state.add("operation") }
+                    if (node is AssignExpr || node is IncOrDecExpr) { state.add("operation") }
                     if (let Some(reference) <- (node as RefExpr)) {
                         if (reference.isBaseFunc) { state.add("operation") }
                         if (let Some(target) <- reference.ref.target) {

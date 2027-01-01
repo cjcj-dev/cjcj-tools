@@ -118,19 +118,17 @@ extend Comparison {
         Check("FUNC_RETURN_TYPE_CLASS_LIKE", subtype && !(ClassLike(old) && ClassLike(now)), a, b)
     }
 
-    public func CompareProperty(a: Decl, b: Decl, owner: Decl): Unit {
+    public func CompareProperty(a: PropDecl, b: PropDecl, owner: Decl): Unit {
         let prefix = Prefix(owner)
         let rule = if (prefix == "CLASS") { "CLASS_INSTANCE_MEMBER_PROP_RETURN_TYPE_CHANGED" }
             else { prefix + "_MEMBER_PROP_RETURN_TYPE_CHANGED" }
         Check(rule, !SameType(a.GetTy(), b.GetTy()), a, b)
-        let x = (a as PropDecl).getOrThrow()
-        let y = (b as PropDecl).getOrThrow()
         if (Frozen(a) && Frozen(b)) {
-            if (!x.getters.isEmpty() && !y.getters.isEmpty()) {
-                Check("CONST_OR_FROZEN_BODY_CHANGE", BodyHash(x.getters[0]) != BodyHash(y.getters[0]), x.getters[0], y.getters[0])
+            if (!a.getters.isEmpty() && !b.getters.isEmpty()) {
+                Check("CONST_OR_FROZEN_BODY_CHANGE", BodyHash(a.getters[0]) != BodyHash(b.getters[0]), a.getters[0], b.getters[0])
             }
-            if (!x.setters.isEmpty() && !y.setters.isEmpty()) {
-                Check("CONST_OR_FROZEN_BODY_CHANGE", BodyHash(x.setters[0]) != BodyHash(y.setters[0]), x.setters[0], y.setters[0])
+            if (!a.setters.isEmpty() && !b.setters.isEmpty()) {
+                Check("CONST_OR_FROZEN_BODY_CHANGE", BodyHash(a.setters[0]) != BodyHash(b.setters[0]), a.setters[0], b.setters[0])
             }
         }
     }

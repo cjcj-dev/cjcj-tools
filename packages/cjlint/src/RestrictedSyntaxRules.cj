@@ -94,12 +94,12 @@ func checkRestrictedSyntax(engine: RuleEngine, root: Node): Unit {
                     if (!body.paramLists.isEmpty()) {
                         for (parameter in body.paramLists[0].params) {
                             if (let Some(ty) <- parameter.typeNode) {
-                                if ((ty as FuncType).isSome()) { emitRestrictedSyntax(engine, selected, parameter, "HigherOrderFunc") }
+                                if (ty is FuncType) { emitRestrictedSyntax(engine, selected, parameter, "HigherOrderFunc") }
                             }
                         }
                     }
                     if (let Some(ty) <- body.retType) {
-                        if ((ty as FuncType).isSome()) { emitRestrictedSyntax(engine, selected, ty, "HigherOrderFunc") }
+                        if (ty is FuncType) { emitRestrictedSyntax(engine, selected, ty, "HigherOrderFunc") }
                     }
                 }
             }

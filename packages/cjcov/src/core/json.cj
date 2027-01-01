@@ -31,7 +31,7 @@ public class FileJson <: Serializable<FileJson> {
     }
 
     public static func deserialize(dm: DataModel): FileJson {
-        let dms = (dm as DataModelStruct).getOrThrow()
+        let dms = (dm as DataModelStruct) ?? throw DataModelException("Expected a file coverage object")
         var result = FileJson()
         result.filepath = String.deserialize(dms.get("filepath"))
         result.totalLines = Int64.deserialize(dms.get("totalLines"))
@@ -54,7 +54,7 @@ public class FileListJson <: Serializable<FileListJson> {
     }
 
     public static func deserialize(dm: DataModel): FileListJson {
-        let dms = (dm as DataModelStruct).getOrThrow()
+        let dms = (dm as DataModelStruct) ?? throw DataModelException("Expected a coverage file list object")
         var result = FileListJson()
         result.fileLists = ArrayList<FileJson>.deserialize(dms.get("fileLists"))
         return result

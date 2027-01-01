@@ -118,8 +118,7 @@ func serializationMethods(engine: RuleEngine, declaration: Node, keywords: Array
 func checkSensitiveSerialization(engine: RuleEngine, root: Node, extensions: HashSet<String>): Unit {
     let keywords = settingStrings(ruleSettings(engine, "G_SER_01"), "SensitiveKeyword")
     Walker(root, visitPre: { node: Node =>
-        if ((node as ClassDecl).isSome() || (node as StructDecl).isSome()) {
-            let declaration = (node as InheritableDecl).getOrThrow()
+        if ((node is ClassDecl || node is StructDecl) && (let Some(declaration) <- (node as InheritableDecl))) {
             if (implementsSerializable(declaration, extensions, HashSet<Decl>())) {
                 serializationMethods(engine, declaration, keywords)
                 return VisitAction.SKIP_CHILDREN
@@ -153,7 +152,7 @@ func checkDeserialization(engine: RuleEngine, declaration: InheritableDecl): Uni
     let fields = HashSet<String>()
     let assigned = HashSet<String>()
     for (member in declaration.GetMemberDecls()) {
-        if ((member as VarDecl).isSome()) { fields.add(member.identifier.Val()) }
+        if (member is VarDecl) { fields.add(member.identifier.Val()) }
     }
     Walker(declaration, visitPre: { node: Node =>
         if (let Some(function) <- (node as FuncDecl)) {
@@ -220,8 +219,7 @@ func runSerializationRules(engine: RuleEngine, root: Node): Unit {
     if (engine.selected.contains("G.SER.01")) { checkSensitiveSerialization(engine, root, extensions) }
     if (engine.selected.contains("G.SER.02")) {
         Walker(root, visitPre: { node: Node =>
-            if ((node as ClassDecl).isSome() || (node as StructDecl).isSome()) {
-                let declaration = (node as InheritableDecl).getOrThrow()
+            if ((node is ClassDecl || node is StructDecl) && (let Some(declaration) <- (node as InheritableDecl))) {
                 if (implementsSerializable(declaration, extensions, HashSet<Decl>())) {
                     checkDeserialization(engine, declaration)
                     return VisitAction.SKIP_CHILDREN

@@ -183,6 +183,7 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
             // checker. A failed stage without a typed AST must not be treated
             // as an empty successful analysis.
             compiler.GetTypeChecker()
+            let manager = compiler.typeManager ?? throw IllegalStateException("Missing frontend type manager")
             let lockOrder = LockOrderCheck()
             let flowSource = FlowSourceInfo()
             for (pkg in compiler.GetSourcePackages()) {
@@ -192,7 +193,7 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
                     engine.run(file)
                     if (selected.contains("G.VAR.01")) { flowSource.collect(file, file.filePath) }
                     if (selected.contains("P.01")) { lockOrder.collect(engine, file) }
-                    runResolvedTypeRules(engine, file, compiler.typeManager.getOrThrow().AsFaithfulSemaTypeManager())
+                    runResolvedTypeRules(engine, file, manager.AsFaithfulSemaTypeManager())
                 }
             }
             if (selected.contains("P.01")) { lockOrder.finish() }
@@ -213,7 +214,7 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
                 chirSucceeded = chirSucceeded && diagnostics.GetErrorCount() == 0 && compiler.PerformCHIRCompilation()
                 frontendSucceeded = chirSucceeded && diagnostics.GetErrorCount() == 0
                 if (frontendSucceeded) {
-                    let data = compiler.chirData.getOrThrow()
+                    let data = compiler.chirData ?? throw IllegalStateException("CHIR compilation produced no data")
                     let previous = data.GetCurrentArenaPackage()
                     try {
                         for (arena in data.GetAllArenaPackages()) {

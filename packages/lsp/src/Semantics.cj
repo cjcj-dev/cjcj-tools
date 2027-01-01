@@ -14,7 +14,7 @@ import cjcj::option.{CreateOptionTable, ArgList}
 import cjcj::basic.DiagnosticEngine as BasicDiagnosticEngine
 import cjcj::basic.{DiagnosticHandler, DiagHandlerKind, DiagSeverity, DiagCategory}
 import cjcj::frontend.{CompilerInvocation, CompilerInstance, CompileStage, DiagnosticEngine, SrcCodeCacheInfo}
-import cjcj::frontend.{PluginDiagnosticRecord, PluginSpan}
+import cjcj::frontend.{ImportManager, PluginDiagnosticRecord, PluginSpan}
 
 @When[os == "Windows"]
 func sdkCompilerEntry(sdk: String): String { sdk + "/bin/cjc.exe" }
@@ -104,6 +104,7 @@ public class SemanticDocument {
     public let snapshot: DocumentSnapshot
     public let diagnostics: DiagnosticEngine
     public let compiler: CompilerInstance
+    let imports: ImportManager
     public let noSubpackages: Bool
     public let succeeded: Bool
     public let records: ArrayList<Diagnostic>
@@ -115,6 +116,7 @@ public class SemanticDocument {
     public init(snapshot: DocumentSnapshot, shared: SemanticDocument) {
         this.snapshot = snapshot
         compiler = shared.compiler
+        imports = shared.imports
         diagnostics = shared.diagnostics
         noSubpackages = shared.noSubpackages
         succeeded = shared.succeeded
@@ -167,7 +169,8 @@ public class SemanticDocument {
         invocation.globalOptions.cangjieHome = targetSdk
         invocation.globalOptions.environment.cangjieHome.hasValue = false
         compiler = CompilerInstance(invocation, diagnostics)
-        let engine = compiler.importManager.getOrThrow().GetDiagnosticEngine()
+        imports = compiler.importManager ?? throw IllegalStateException("Missing frontend import manager")
+        let engine = imports.GetDiagnosticEngine()
         let handler = ServerDiagnosticHandler(engine)
         engine.RegisterHandler(handler)
         records = handler.records
@@ -457,7 +460,7 @@ public class SemanticDocument {
         }
         if (content.kind == ImportKind.IMPORT_ALL) { return }
         let lookup = if (content.kind == ImportKind.IMPORT_ALIAS) { content.aliasName.Val() } else { content.identifier.Val() }
-        let targets = compiler.importManager.getOrThrow().GetImportedDeclsByName(file, lookup)
+        let targets = imports.GetImportedDeclsByName(file, lookup)
         // Ambiguous import groups cannot supply an exact single-token rename.
         if (targets.size != 1) { for (decl in targets) { index.unsupportedImports.add(decl) }; return }
         add(targets[0], content.identifier, false, targets[0].GetTy())
@@ -589,7 +592,7 @@ public class SemanticDocument {
     }
     public func ImportedPackages(): Array<String> {
         let names = HashSet<String>()
-        for (pkg in compiler.importManager.getOrThrow().GetAllImportedPackages()) { names.add(pkg.fullPackageName) }
+        for (pkg in imports.GetAllImportedPackages()) { names.add(pkg.fullPackageName) }
         return names.toArray()
     }
     public func ExportCandidate(): Array<UInt8> {

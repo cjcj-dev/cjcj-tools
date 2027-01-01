@@ -4,7 +4,7 @@ import cjcj::ast.*
 
 func comparisonVariable(expression: Option<Expr>): Option<VarDecl> {
     if (let Some(value) <- expression) {
-        if ((value as RefExpr).isSome() || (value as MemberAccess).isSome()) {
+        if (value is RefExpr || value is MemberAccess) {
             if (let Some(target) <- value.GetTarget()) { return target as VarDecl }
         }
     }
@@ -45,8 +45,8 @@ func comparisonInterval(expression: BinaryExpr): Bool {
 func checkConstantComparisons(engine: RuleEngine, root: Node): Unit {
     Walker(root, visitPre: { node: Node =>
         if (let Some(binary) <- (node as BinaryExpr)) {
-            if (let Some(left) <- binary.leftExpr) { if ((left as TupleLit).isSome()) { return VisitAction.SKIP_CHILDREN } }
-            if (let Some(right) <- binary.rightExpr) { if ((right as TupleLit).isSome()) { return VisitAction.SKIP_CHILDREN } }
+            if (let Some(left) <- binary.leftExpr) { if (left is TupleLit) { return VisitAction.SKIP_CHILDREN } }
+            if (let Some(right) <- binary.rightExpr) { if (right is TupleLit) { return VisitAction.SKIP_CHILDREN } }
             if (binary.desugarExpr.isNone() && comparisonInterval(binary)) { return VisitAction.SKIP_CHILDREN }
             if (![TokenKind.EQUAL, TokenKind.NOTEQ, TokenKind.GE, TokenKind.GT, TokenKind.LE, TokenKind.LT].contains(binary.op)) {
                 return VisitAction.WALK_CHILDREN
@@ -57,7 +57,7 @@ func checkConstantComparisons(engine: RuleEngine, root: Node): Unit {
                         // Desugared operators use a member receiver and one
                         // explicit operand; the reference only accepts RefExpr.
                         if (let Some(argument) <- call.args[0].expr) {
-                            if ((argument as RefExpr).isSome()) {
+                            if (argument is RefExpr) {
                                 if (let Some(right) <- comparisonVariable(argument)) {
                                     if (let Some(base) <- call.baseFunc) {
                                         if (let Some(member) <- (base as MemberAccess)) {

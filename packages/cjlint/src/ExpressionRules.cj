@@ -41,15 +41,15 @@ func checkExpressionParentheses(engine: RuleEngine, file: File): Unit {
                     let symbol = match (unary.op) { case TokenKind.NOT => "!"; case TokenKind.SUB => "-"; case _ => "" }
                     parenthesesDiagnostic(engine, paren, 1, argument: symbol)
                 }
-                if ((inner as ParenExpr).isSome()) { parenthesesDiagnostic(engine, paren, 3) }
+                if (inner is ParenExpr) { parenthesesDiagnostic(engine, paren, 3) }
             }
         } else if (let Some(binary) <- (node as BinaryExpr)) {
             if (let Some(operand) <- binary.leftExpr) { checkBinaryParentheses(engine, operand, binary.op) }
             if (let Some(operand) <- binary.rightExpr) { checkBinaryParentheses(engine, operand, binary.op) }
         } else if (let Some(tuple) <- (node as TupleLit)) {
-            for (child in tuple.children) { if ((child as ParenExpr).isSome()) { parenthesesDiagnostic(engine, child, 3) } }
+            for (child in tuple.children) { if (child is ParenExpr) { parenthesesDiagnostic(engine, child, 3) } }
         } else if (let Some(array) <- (node as ArrayLit)) {
-            for (child in array.children) { if ((child as ParenExpr).isSome()) { parenthesesDiagnostic(engine, child, 3) } }
+            for (child in array.children) { if (child is ParenExpr) { parenthesesDiagnostic(engine, child, 3) } }
         }
         return VisitAction.WALK_CHILDREN
     }).Walk()

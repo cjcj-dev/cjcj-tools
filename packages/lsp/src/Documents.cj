@@ -6,7 +6,7 @@ import cjcj::ast.File
 import cjcj::basic.{SourceManager, DiagnosticEngine}
 
 // A parse result keeps the exact immutable document snapshot, source manager,
-// parser and diagnostics alive together. No C++ AST or borrowed native handle.
+// parser and diagnostics alive together for the lifetime of the AST.
 public class ParsedDocument {
     public let snapshot: DocumentSnapshot
     public let sources = SourceManager()

@@ -136,14 +136,14 @@ class CompletionIndex {
             let ty = decl.GetTy() ?? return ()
             let scope = GetScopeNameWithoutTail(decl.scopeName)
             if (!declarations.contains(scope)) { declarations[scope] = ArrayList<(String, Int64, String, String)>() }
-            let first = if (decl.TestAttr(Attribute.GLOBAL) || (decl as FuncDecl).isSome()) { -1 } else { start }
+            let first = if (decl.TestAttr(Attribute.GLOBAL) || decl is FuncDecl) { -1 } else { start }
             declarations[scope].add((path, first, decl.identifier.Val(), ty.String()))
         }
     }
 
     func collectImports(doc: SemanticDocument, file: File): Unit {
         let names = ArrayList<(String, String)>()
-        for (group in doc.compiler.importManager.getOrThrow().GetImportedDecls(file)) {
+        for (group in doc.imports.GetImportedDecls(file)) {
             for (decl in group.decls where visible(doc, decl)) {
                 if (let Some(ty) <- decl.GetTy()) { names.add((group.name, ty.String())) }
             }
@@ -157,12 +157,13 @@ class CompletionIndex {
         let names = ArrayList<(String, String)>()
         let ty = base.GetTy() ?? return ()
         if (ty.IsInvalid() || ty.HasInvalidTy()) { return }
-        let tm = compiler.typeManager.getOrThrow().AsFaithfulSemaTypeManager()
-        let ctx = compiler.GetASTContextByPackage(file.curPackage.getOrThrow()) ?? return ()
+        let tm = compiler.typeManager?.AsFaithfulSemaTypeManager() ?? return ()
+        let pkg = file.curPackage ?? return ()
+        let ctx = compiler.GetASTContextByPackage(pkg) ?? return ()
         let candidates = ArrayList<Decl>()
         let target = base.GetTarget()
         let instance = (base as RefExpr).map { ref => ref.isThis || ref.isSuper } ?? false
-        let staticAccess = !instance && (target.map { d => (d as InheritableDecl).isSome() } ?? false)
+        let staticAccess = !instance && (target.map { d => d is InheritableDecl } ?? false)
         if (let Some(decl) <- Ty.GetDeclPtrOfTy(ty)) {
             candidates.add(all: decl.GetMemberDecls())
             if (let Some(inherited) <- (decl as InheritableDecl)) {

@@ -66,7 +66,7 @@ func checkInterfaceFieldAssignment(engine: RuleEngine, assignment: AssignExpr, f
     var expression = assignment.leftValue
     while (let Some(current) <- expression) {
         let target = current.GetTarget()
-        if ((current as RefExpr).isSome()) {
+        if (current is RefExpr) {
             if (let Some(declaration) <- target) {
                 if (fields.contains(declaration)) {
                     engine.emit(requirement, "G_ITF_01_should_use_mut_modifier", [requirement.identifier.Val()])
@@ -127,7 +127,7 @@ func checkMutableInterface(engine: RuleEngine, contract: InterfaceDecl, manager:
         if (let Some(structure) <- (implementation as StructDecl)) {
             let fields = HashSet<Decl>()
             for (member in structure.GetMemberDecls()) {
-                if ((member as VarDecl).isSome() && !member.TestAttr(Attribute.STATIC) && Ty.IsTyCorrect(member.GetTy())) {
+                if (member is VarDecl && !member.TestAttr(Attribute.STATIC) && Ty.IsTyCorrect(member.GetTy())) {
                     if (let Some(ty) <- member.GetTy()) { if (!ty.IsArray()) { fields.add(member) } }
                 }
             }

@@ -93,8 +93,8 @@ func runHead(options: HeadOptions): Unit {
     let outputs = HashMap<String, String>()
     let packageBundles = HashMap<String, (String, ArrayList<(String, String)>, ArrayList<String>)>()
     for (unit in packages) {
-        let emitter = HeaderEmitter(unit.compiler.GetSourceManager(), visibility,
-            unit.compiler.typeManager.getOrThrow().AsFaithfulSemaTypeManager())
+        let manager = unit.compiler.typeManager ?? throw IllegalStateException("Missing frontend type manager")
+        let emitter = HeaderEmitter(unit.compiler.GetSourceManager(), visibility, manager.AsFaithfulSemaTypeManager())
         let files = ArrayList<File>()
         for (file in unit.pkg.files) {
             if (inputFile && file.filePath != options.input) { continue }

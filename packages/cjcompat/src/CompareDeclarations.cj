@@ -107,10 +107,12 @@ extend Comparison {
         if (let Some(p) <- owner) {
             let prefix = Prefix(p)
             if (b.TestAttr(Attribute.ENUM_CONSTRUCTOR)) {
-                let e = (p as EnumDecl).getOrThrow()
+                let e = (p as EnumDecl) ?? throw Exception("CJO enum constructor has no enum owner")
                 var nonExhaustive = e.hasEllipsis
                 for (decl in TopDecls(after.root)) {
-                    if (Identity(decl) == Identity(e)) { nonExhaustive = nonExhaustive && (decl as EnumDecl).getOrThrow().hasEllipsis }
+                    if (let Some(candidate) <- (decl as EnumDecl) && Identity(candidate) == Identity(e)) {
+                        nonExhaustive = nonExhaustive && candidate.hasEllipsis
+                    }
                 }
                 var allWithoutValues = true
                 var oldCount: Int64 = 0; var newCount: Int64 = 0
@@ -160,7 +162,9 @@ extend Comparison {
             this.CompareAnnotations(a, b, owner)
             this.CompareGenerics(a, b)
             if (a.astKind == ASTKind.FUNC_DECL) { this.CompareFunction(a, b, owner) }
-            if (a.astKind == ASTKind.PROP_DECL) { this.CompareProperty(a, b, owner.getOrThrow()) }
+            if ((let Some(x) <- (a as PropDecl)) && (let Some(y) <- (b as PropDecl))) {
+                this.CompareProperty(x, y, owner ?? throw Exception("CJO property has no owner"))
+            }
         } else if (IsVar(a) && a.TestAttr(Attribute.PROTECTED)) {
             // The native class-field annotation rule includes protected fields
             // without adding them to the module-visible declaration closure.
@@ -174,15 +178,15 @@ extend Comparison {
             Check("FUNC_CALLINGCONV_ANNO", a.TestAttr(Attribute.C) != b.TestAttr(Attribute.C) ||
                 a.TestAttr(Attribute.STD_CALL) != b.TestAttr(Attribute.STD_CALL), a, b)
         }
-        if (IsVar(a)) { this.CompareVariable(a, b, owner) }
-        if (let Some(x) <- (a as InheritableDecl)) {
-            this.CompareInheritance(x, (b as InheritableDecl).getOrThrow())
+        if (IsVar(a) && (let Some(x) <- (a as VarDecl)) && (let Some(y) <- (b as VarDecl))) {
+            this.CompareVariable(x, y, owner)
+        }
+        if ((let Some(x) <- (a as InheritableDecl)) && (let Some(y) <- (b as InheritableDecl))) {
+            this.CompareInheritance(x, y)
             CompareDecls(Members(a), Members(b), Some(a))
         }
-        if (a.astKind == ASTKind.TYPE_ALIAS_DECL) {
-            let x = (a as TypeAliasDecl).getOrThrow()
-            let y = (b as TypeAliasDecl).getOrThrow()
-            Check("MOD_TYPE_ALIAS", !SameType(x.typeNode.getOrThrow().GetTy(), y.typeNode.getOrThrow().GetTy()), a, b)
+        if ((let Some(x) <- (a as TypeAliasDecl)) && (let Some(y) <- (b as TypeAliasDecl))) {
+            Check("MOD_TYPE_ALIAS", !SameType(x.typeNode?.GetTy() ?? None, y.typeNode?.GetTy() ?? None), a, b)
         }
     }
 

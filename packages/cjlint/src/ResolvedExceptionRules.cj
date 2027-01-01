@@ -4,7 +4,7 @@ import cjcj::ast.*
 
 func catchesNoneValue(attempt: TryExpr): Bool {
     for (pattern in attempt.catchPatterns) {
-        if ((pattern as WildcardPattern).isSome()) { return true }
+        if (pattern is WildcardPattern) { return true }
         if (let Some(exception) <- (pattern as ExceptTypePattern)) {
             for (node in exception.types) {
                 if (let Some(reference) <- (node as RefType)) {
@@ -61,7 +61,7 @@ func checkMutexVisibility(engine: RuleEngine, root: Node): Unit {
                 else if (hasModifier(variable, TokenKind.PUBLIC)) { emitMutexVisibility(engine, variable, 0, "public") }
             }
             if (let Some(parent) <- variable.outerDecl) {
-                if ((parent as ClassDecl).isSome() || (parent as StructDecl).isSome()) {
+                if (parent is ClassDecl || parent is StructDecl) {
                     if (defaultPackage) {
                         if (!hasModifier(variable, TokenKind.PRIVATE)) { emitMutexVisibility(engine, variable, 1, "private") }
                     } else if (hasModifier(parent, TokenKind.PUBLIC)) {

@@ -9,8 +9,8 @@ func responsibilityMax(left: Int64, right: Int64): Int64 { return if (left > rig
 // Follow the reference rule's direct control-body edges. In particular, a nested
 // function or a control expression hidden in another expression is not an edge.
 func responsibilityControl(node: Node): Bool {
-    return (node as IfExpr).isSome() || (node as WhileExpr).isSome() ||
-        (node as DoWhileExpr).isSome() || (node as ForInExpr).isSome() || (node as MatchExpr).isSome()
+    return node is IfExpr || node is WhileExpr ||
+        node is DoWhileExpr || node is ForInExpr || node is MatchExpr
 }
 
 func responsibilityBlockDepth(block: Block): Int64 {
@@ -141,7 +141,7 @@ func eraseReferencedParameters(root: Node, parameters: HashMap<String, FuncParam
         }
         // This frontend also represents semantic recovery with an invalid Ty
         // on an otherwise ordinary expression (for example an unresolved call).
-        if ((node as Expr).isSome()) {
+        if (node is Expr) {
             if (let Some(ty) <- node.GetTy()) {
                 if (ty.IsInvalid()) { for ((_, parameter) in parameters) { uncertain.add(parameter) } }
             }

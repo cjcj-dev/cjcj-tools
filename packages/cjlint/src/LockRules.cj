@@ -13,7 +13,7 @@ func syncMutexType(ty: Ty): Bool {
 
 func lockVariable(node: Option<Expr>): Option<VarDecl> {
     if (let Some(expression) <- node) {
-        if ((expression as RefExpr).isSome() || (expression as MemberAccess).isSome()) {
+        if (expression is RefExpr || expression is MemberAccess) {
             if (let Some(target) <- expression.GetTarget()) { return target as VarDecl }
         }
     }
@@ -79,7 +79,7 @@ private class TryLockCheck {
                 for (arm in choice.matchCaseOthers) { if (let Some(body) <- arm.exprOrDecls) { arms.add(body) } }
                 alternatives(arms, acquiring)
                 return VisitAction.SKIP_CHILDREN
-            } else if (!acquiring && ((node as WhileExpr).isSome() || (node as ForInExpr).isSome())) {
+            } else if (!acquiring && (node is WhileExpr || node is ForInExpr)) {
                 // A loop in finally may execute zero times.
                 return VisitAction.SKIP_CHILDREN
             }

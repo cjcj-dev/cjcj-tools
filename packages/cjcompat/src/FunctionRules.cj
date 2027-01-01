@@ -30,27 +30,20 @@ func SameCallable(a: Decl, b: Decl): Bool {
 }
 
 func ExtendedClass(d: Decl): Bool {
-    if (let Some(e) <- (d as ExtendDecl)) {
-        if (let Some(t) <- e.extendedType) { return t.GetTy().getOrThrow().IsClass() }
+    if ((let Some(e) <- (d as ExtendDecl)) && (let Some(t) <- e.extendedType)) {
+        return RequiredType(t.GetTy()).IsClass()
     }
     return false
 }
 
 func ExportedExtend(d: Decl): Bool {
     if (let Some(e) <- (d as ExtendDecl)) {
-        let ty = e.extendedType.getOrThrow().GetTy()
+        let ty = e.extendedType?.GetTy() ?? None
         if (let Some(target) <- Ty.GetDeclPtrOfTy(ty)) {
             if (target.TestAttr(Attribute.PUBLIC)) { return true }
-            if (let Some(file) <- target.curFile) {
-                if (let Some(own) <- e.curFile) {
-                    if (let Some(pkg) <- file.curPackage) {
-                        if (let Some(ownPkg) <- own.curPackage) {
-                            if (refEq(pkg, ownPkg)) { return false }
-                        }
-                    }
-                }
-            }
-        } else if (!ty.getOrThrow().IsPrimitive()) { return false }
+            if ((let Some(Some(pkg)) <- target.curFile?.curPackage) &&
+                (let Some(Some(ownPkg)) <- e.curFile?.curPackage) && refEq(pkg, ownPkg)) { return false }
+        } else if (!RequiredType(ty).IsPrimitive()) { return false }
         for (base in e.inheritedTypes) {
             if (let Some(parent) <- Ty.GetDeclPtrOfTy(base.GetTy())) {
                 if (parent.TestAttr(Attribute.PRIVATE)) { return false }

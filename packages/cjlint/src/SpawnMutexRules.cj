@@ -225,7 +225,7 @@ class SpawnMutexCheck {
             })
         }
         for ((key, positions) in unlocked) {
-            if (!writes.contains(key) || positions.isEmpty()) { continue }
+            if (!writes.contains(key)) { continue }
             let lines = HashSet<UInt32>(); var first: Option<DebugLocation> = None
             for ((_, pos) in positions) {
                 lines.add(pos.GetBeginPos().line)
@@ -236,7 +236,9 @@ class SpawnMutexCheck {
             }
             let sorted = lines.toArray(); sort(sorted); var text = ""
             for (line in sorted) { text += "${line}," }
-            flowEmit(findings, first.getOrThrow(), "P_02_no_mutex", [targets[key].name, text])
+            if (let Some(location) <- first) {
+                flowEmit(findings, location, "P_02_no_mutex", [targets[key].name, text])
+            }
         }
         for ((key, locks) in locked) {
             if (locks.size <= 1) { continue }

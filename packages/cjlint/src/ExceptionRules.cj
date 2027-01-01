@@ -7,7 +7,7 @@ func checkDocumentedExceptions(engine: RuleEngine, body: FuncBody, comments: Arr
     if (let Some(block) <- body.body) {
         for (item in block.body) {
             Walker(item, visitPre: { node: Node =>
-                if ((node as FuncDecl).isSome()) { return VisitAction.SKIP_CHILDREN }
+                if (node is FuncDecl) { return VisitAction.SKIP_CHILDREN }
                 if (let Some(attempt) <- (node as TryExpr)) {
                     for (handler in attempt.catchBlocks) {
                         if (handler.body.isEmpty() || handler.body[0].TestAttr(Attribute.COMPILER_ADD)) {

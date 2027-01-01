@@ -19,10 +19,10 @@ func checkEnumDeclarationNames(engine: RuleEngine, root: File): Unit {
     }).Walk()
     for (declaration in root.decls) {
         if (hasModifier(declaration, TokenKind.COMMON) || hasModifier(declaration, TokenKind.SPECIFIC)) { continue }
-        if ((declaration as ClassDecl).isSome() || (declaration as InterfaceDecl).isSome() ||
-            (declaration as FuncDecl).isSome() || (declaration as VarDecl).isSome() ||
-            (declaration as EnumDecl).isSome() || (declaration as StructDecl).isSome() ||
-            (declaration as MacroDecl).isSome() || (declaration as TypeAliasDecl).isSome()) {
+        if (declaration is ClassDecl || declaration is InterfaceDecl ||
+            declaration is FuncDecl || declaration is VarDecl ||
+            declaration is EnumDecl || declaration is StructDecl ||
+            declaration is MacroDecl || declaration is TypeAliasDecl) {
             if (let Some(constructor) <- constructors.get(declaration.identifier.Val())) {
                 engine.emitIdentifier(declaration, "G_ENU_01_0_duplicate_name_information")
                 engine.emitIdentifier(constructor, "G_ENU_01_1_duplicate_name_information")

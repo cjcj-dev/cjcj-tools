@@ -32,9 +32,8 @@ func ParseOptions(args: Array<String>): Options {
             "找不到 CANGJIE_HOME 的真实路径，请设置 CANGJIE_HOME"))
     }
     if (args.isEmpty()) { Help(); opts.end = true; return opts }
-    var index: Int64 = 0
-    while (index < args.size) {
-        let arg = args[index]
+    let options = args.iterator()
+    while (let Some(arg) <- options.next()) {
         match (arg) {
             case "-h" => Help(); opts.end = true; return opts
             case "-v" => println("Cangjie Compliance: 1.3.0-alpha.08\nCangjie Compiler: " + CANGJIE_VERSION)
@@ -43,11 +42,10 @@ func ParseOptions(args: Array<String>): Options {
             case "--abi" => opts.abi = true
             case "--printDebugInfo" => opts.debug = true
             case "--old" | "--new" | "--import-path" =>
-                index++
-                if (index >= args.size || args[index].startsWith("--")) {
-                    throw Exception(tr("Option that requires an argument: ", "选项缺少参数：") + arg)
+                let value = match (options.next()) {
+                    case Some(v) where !v.startsWith("--") => v
+                    case _ => throw Exception(tr("Option that requires an argument: ", "选项缺少参数：") + arg)
                 }
-                let value = args[index]
                 if (arg == "--old") {
                     if (!opts.oldPath.isEmpty()) { throw Exception(tr("Argument: --old, used more than once!",
                         "参数 --old 重复指定！")) }
@@ -59,7 +57,6 @@ func ParseOptions(args: Array<String>): Options {
                 } else { opts.paths.add(value) }
             case _ => throw Exception(tr("Illegal option: ", "非法选项：") + arg)
         }
-        index++
     }
     if (!opts.oldPath.endsWith(".cjo")) { throw Exception(tr("Essential argument --old wrong or missing!",
         "必需参数 --old 错误或缺失！")) }

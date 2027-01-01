@@ -182,8 +182,7 @@ func checkGenericShadow(engine: RuleEngine, node: Node): Unit {
             if (let Some(block) <- body.body) { for (statement in block.body) { members.add(statement) } }
         }
     } else if ([ASTKind.ENUM_DECL, ASTKind.EXTEND_DECL, ASTKind.STRUCT_DECL, ASTKind.INTERFACE_DECL,
-        ASTKind.CLASS_DECL].contains(node.astKind)) {
-        let declaration = (node as Decl).getOrThrow()
+        ASTKind.CLASS_DECL].contains(node.astKind) && (let Some(declaration) <- (node as Decl))) {
         generic = declaration.generic
         for (member in declaration.GetMemberDecls()) { members.add(member) }
     }

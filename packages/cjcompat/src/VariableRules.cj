@@ -22,16 +22,13 @@ private func ExprHash(expr: Expr): UInt64 {
 
 private func SameExpr(leftExpr: Expr, rightExpr: Expr): Bool {
     if (leftExpr.astKind != rightExpr.astKind) { return false }
-    if (let Some(x) <- (leftExpr as LitConstExpr)) {
-        let y = (rightExpr as LitConstExpr).getOrThrow()
+    if ((let Some(x) <- (leftExpr as LitConstExpr)) && (let Some(y) <- (rightExpr as LitConstExpr))) {
         return x.kind == y.kind && x.stringValue == y.stringValue
     }
-    if (let Some(x) <- (leftExpr as RefExpr)) {
-        let y = (rightExpr as RefExpr).getOrThrow()
+    if ((let Some(x) <- (leftExpr as RefExpr)) && (let Some(y) <- (rightExpr as RefExpr))) {
         return x.ref.identifier == y.ref.identifier
     }
-    if (let Some(x) <- (leftExpr as CallExpr)) {
-        let y = (rightExpr as CallExpr).getOrThrow()
+    if ((let Some(x) <- (leftExpr as CallExpr)) && (let Some(y) <- (rightExpr as CallExpr))) {
         if (!SameOptExpr(x.baseFunc, y.baseFunc) || x.args.size != y.args.size) { return false }
         for (i in 0..x.args.size) {
             if (x.args[i].name != y.args[i].name || x.args[i].withInout != y.args[i].withInout) { return false }
@@ -39,28 +36,26 @@ private func SameExpr(leftExpr: Expr, rightExpr: Expr): Bool {
         }
         return true
     }
-    if (let Some(x) <- (leftExpr as UnaryExpr)) {
-        let y = (rightExpr as UnaryExpr).getOrThrow()
+    if ((let Some(x) <- (leftExpr as UnaryExpr)) && (let Some(y) <- (rightExpr as UnaryExpr))) {
         return x.op == y.op && SameOptExpr(x.expr, y.expr)
     }
-    if (let Some(x) <- (leftExpr as BinaryExpr)) {
-        let y = (rightExpr as BinaryExpr).getOrThrow()
+    if ((let Some(x) <- (leftExpr as BinaryExpr)) && (let Some(y) <- (rightExpr as BinaryExpr))) {
         return x.op == y.op && SameOptExpr(x.leftExpr, y.leftExpr) && SameOptExpr(x.rightExpr, y.rightExpr)
     }
-    if (let Some(x) <- (leftExpr as MemberAccess)) {
-        let y = (rightExpr as MemberAccess).getOrThrow()
+    if ((let Some(x) <- (leftExpr as MemberAccess)) && (let Some(y) <- (rightExpr as MemberAccess))) {
         return x.field == y.field && SameOptExpr(x.baseExpr, y.baseExpr)
     }
-    if (let Some(x) <- (leftExpr as ParenExpr)) {
-        let y = (rightExpr as ParenExpr).getOrThrow()
+    if ((let Some(x) <- (leftExpr as ParenExpr)) && (let Some(y) <- (rightExpr as ParenExpr))) {
         return SameOptExpr(x.expr, y.expr)
     }
     return ExprHash(leftExpr) == ExprHash(rightExpr)
 }
 
 func SameValue(a: VarDecl, b: VarDecl): Bool {
-    if (a.initializer.isNone() || b.initializer.isNone()) { return true }
-    return SameExpr(a.initializer.getOrThrow(), b.initializer.getOrThrow())
+    match ((a.initializer, b.initializer)) {
+        case (Some(left), Some(right)) => SameExpr(left, right)
+        case _ => true
+    }
 }
 
 
@@ -75,8 +70,8 @@ func OrderRelevant(d: Decl, owner: Decl, kind: String): Bool {
 }
 
 func SameNamelessDecls(old: ArrayList<Decl>, now: ArrayList<Decl>, owner: Option<Decl>): Bool {
-    if (owner.isNone() || old.size != now.size) { return false }
-    let parent = owner.getOrThrow()
+    let parent = owner ?? return false
+    if (old.size != now.size) { return false }
     if (!(parent.astKind == ASTKind.CLASS_DECL || parent.astKind == ASTKind.STRUCT_DECL)) { return false }
     for (i in 0..old.size) {
         let a = old[i]; let b = now[i]
@@ -86,10 +81,8 @@ func SameNamelessDecls(old: ArrayList<Decl>, now: ArrayList<Decl>, owner: Option
             if (Identity(a) != Identity(b)) { return false }
         } else {
             if (!SameType(a.GetTy(), b.GetTy())) { return false }
-            if (let Some(x) <- (a as VarDecl)) {
-                if (let Some(y) <- (b as VarDecl)) {
-                    if (x.TestAttr(Attribute.INITIALIZED) && y.TestAttr(Attribute.INITIALIZED) && !SameValue(x, y)) { return false }
-                }
+            if ((let Some(x) <- (a as VarDecl)) && (let Some(y) <- (b as VarDecl))) {
+                if (x.TestAttr(Attribute.INITIALIZED) && y.TestAttr(Attribute.INITIALIZED) && !SameValue(x, y)) { return false }
             }
         }
     }

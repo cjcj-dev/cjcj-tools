@@ -23,7 +23,7 @@ func BodyHash(d: Decl): UInt64 {
                     if (let Some(refExpr) <- (cloned as RefExpr)) {
                         if (let Some(target) <- refExpr.GetTarget()) {
                             target.rawMangleName = ""
-                            if (target.GetTy().getOrThrow().HasGeneric()) { refExpr.ref.target = None }
+                            if (RequiredType(target.GetTy()).HasGeneric()) { refExpr.ref.target = None }
                         }
                     }
                     if (let Some(call) <- (cloned as CallExpr)) { NormalizeCallNames(call) }

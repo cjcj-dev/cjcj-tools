@@ -126,7 +126,7 @@ func ReturnType(d: Decl): Option<Ty> {
 }
 
 func Identity(d: Decl): String {
-    if (let Some(ext) <- (d as ExtendDecl)) { return "extend:" + TypeName(ext.extendedType.getOrThrow().GetTy()) }
+    if (let Some(ext) <- (d as ExtendDecl)) { return "extend:" + TypeName(ext.extendedType?.GetTy() ?? None) }
     if (!d.mangledName.isEmpty()) { return d.mangledName }
     if (!d.rawMangleName.isEmpty()) { return d.rawMangleName }
     return BaseMangler().Mangle(d)

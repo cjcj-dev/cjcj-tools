@@ -27,7 +27,7 @@ func checkOverridableSecurityValue(engine: RuleEngine, node: Node): Unit {
 
 func configuredSecurityCall(call: CallExpr, settings: JsonValue): Bool {
     if (let Some(base) <- call.baseFunc) {
-        if (!(base as RefExpr).isSome() && !(base as MemberAccess).isSome()) { return false }
+        if (!(base is RefExpr) && !(base is MemberAccess)) { return false }
         if (let Some(target) <- base.GetTarget()) {
             if (target.astKind != ASTKind.FUNC_DECL) { return false }
             for (item in settings.field("SecurityCheckFunctionInfo").items) {
@@ -49,13 +49,10 @@ func checkDefensiveCopies(engine: RuleEngine, root: Node): Unit {
                         Walker(expression, visitPre: { nested: Node =>
                             if (let Some(reference) <- (nested as RefExpr)) {
                                 if (let Some(target) <- reference.ref.target) {
-                                    if (target.astKind == ASTKind.VAR_DECL) {
-                                        let variable = (target as VarDecl).getOrThrow()
-                                        if (let Some(value) <- variable.initializer) {
-                                            if (let Some(initializer) <- (value as CallExpr)) {
-                                                if (let Some(base) <- initializer.baseFunc) { checkOverridableSecurityValue(engine, base) }
-                                            }
-                                        }
+                                    if (target.astKind == ASTKind.VAR_DECL && (let Some(variable) <- (target as VarDecl)) &&
+                                        (let Some(value) <- variable.initializer) && (let Some(initializer) <- (value as CallExpr)) &&
+                                        (let Some(base) <- initializer.baseFunc)) {
+                                        checkOverridableSecurityValue(engine, base)
                                     }
                                 }
                             }

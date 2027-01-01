@@ -35,7 +35,7 @@ func exposesParentCall(function: FuncDecl, inherited: HashMap<String, Int64>,
                             if (let Some(target) <- member.GetTarget()) {
                                 if (let Some(called) <- (target as FuncDecl)) {
                                     if (let Some(owner) <- called.outerDecl) {
-                                        if ((owner as ClassDecl).isSome() &&
+                                        if (owner is ClassDecl &&
                                             (owner == parent || owner == child)) {
                                             if (let Some(previous) <- inherited.get(accessSignature(called))) {
                                                 if (previous < access) { exposingCalls.add(call) }
@@ -122,7 +122,7 @@ func runClassOperatorRules(engine: RuleEngine, root: Node): Unit {
                 if (let Some(ty) <- extension.GetTy()) {
                     if (ty.IsPrimitive()) {
                         for (member in extension.members) {
-                            if ((member as FuncDecl).isSome() && member.TestAttr(Attribute.OPERATOR)) {
+                            if (member is FuncDecl && member.TestAttr(Attribute.OPERATOR)) {
                                 engine.emit(member, "G_OPR_01_avoid_operator_overloading_that_violates_conventions_01", [member.identifier.Val()])
                             }
                         }

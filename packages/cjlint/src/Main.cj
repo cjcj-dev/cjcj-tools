@@ -56,27 +56,18 @@ Usage: cjlint [options]
 
 func configureLocale(args: Array<String>): Unit {
     resetLocaleFromEnv()
-    var index: Int64 = 0
-    while (index < args.size) {
-        let arg = args[index]
+    let options = args.iterator()
+    while (let Some(arg) <- options.next()) {
         if (arg == "--") { break }
-        if (arg == "--lang") {
-            if (index + 1 >= args.size || args[index + 1].startsWith("-")) {
-                fail(tr("Option requires an argument: --lang", "选项 --lang 需要参数。"))
+        let value = if (arg == "--lang") {
+            match (options.next()) {
+                case Some(v) where !v.startsWith("-") => v
+                case _ => fail(tr("Option requires an argument: --lang", "选项 --lang 需要参数。"))
             }
-            if (!applyLocaleOption(args[index + 1])) {
-                fail(tr("Invalid --lang value: " + args[index + 1], "--lang 值无效：" + args[index + 1]))
-            }
-            index += 2
-            continue
+        } else if (arg.startsWith("--lang=")) { arg[7..] } else { continue }
+        if (!applyLocaleOption(value)) {
+            fail(tr("Invalid --lang value: " + value, "--lang 值无效：" + value))
         }
-        if (arg.startsWith("--lang=")) {
-            let value = arg[7..]
-            if (!applyLocaleOption(value)) {
-                fail(tr("Invalid --lang value: " + value, "--lang 值无效：" + value))
-            }
-        }
-        index++
     }
 }
 
@@ -105,33 +96,30 @@ class Options {
     }
 
     func parse(args: Array<String>): Unit {
-        var index: Int64 = 0
-        while (index < args.size) {
-            let name = args[index]
-            if (name == "--lang") { index += 2; continue }
-            if (name.startsWith("--lang=")) { index++; continue }
+        let options = args.iterator()
+        while (let Some(name) <- options.next()) {
+            if (name == "--lang") { options.next(); continue }
+            if (name.startsWith("--lang=")) { continue }
             if (name == "-h" || name == "--help") { showHelp = true; return }
             if (name == "-v") { showVersion = true; return }
             if (name == "--freestanding") {
                 freestanding = true
                 frontendOptions.add(name)
-                index++
                 continue
             }
-            if (name.startsWith("--ratchet-diff=") || name.startsWith("--baseline=")) {
-                let split = name.indexOf("=").getOrThrow()
+            if ((name.startsWith("--ratchet-diff=") || name.startsWith("--baseline=")) &&
+                (let Some(split) <- name.indexOf("="))) {
                 setRatchet(name[..split], name[split + 1..])
-                index++
                 continue
             }
             let valueOptions = ["-f", "-o", "-r", "-c", "-m", "-e", "--import-path",
                 "--target", "--cfg", "--target-features", "--compile-option",
                 "--ratchet-diff", "--baseline"]
             if (!valueOptions.contains(name)) { fail(tr("Illegal option: " + name, "非法选项：" + name)) }
-            if (index + 1 >= args.size || valueOptions.contains(args[index + 1])) {
-                fail(tr("Option requires an argument: " + name, "选项需要参数：" + name))
+            let value = match (options.next()) {
+                case Some(v) where !valueOptions.contains(v) => v
+                case _ => fail(tr("Option requires an argument: " + name, "选项需要参数：" + name))
             }
-            let value = args[index + 1]
             match (name) {
                 case "-f" => source = value
                 case "-o" => output = value
@@ -146,7 +134,6 @@ class Options {
                 case "--compile-option" => frontendOptions.add(value)
                 case _ => fail(tr("Illegal option: " + name, "非法选项：" + name))
             }
-            index += 2
         }
         if (source.isEmpty()) { fail(tr("Source directory is required: -f <directory>", "必须指定源码目录：-f <目录>")) }
         if (format != "json" && format != "csv") {
