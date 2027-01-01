@@ -15,7 +15,7 @@ const env = {...process.env,CANGJIE_HOME:sdk,LD_LIBRARY_PATH:[
   path.join(sdk,'runtime/lib/linux_x86_64_cjnative'),path.join(sdk,'tools/lib'),
   process.env.LD_LIBRARY_PATH??''
 ].join(':')};
-for(const argv of [[path.join(sdk,'bin/cjc'),...sources,path.join(root,'tests/recorder-status.cj'),'-latomic','-lstdc++','-o',product],[product]]){
+for(const argv of [[path.join(sdk,'bin/cjc'),...sources,path.join(root,'tests/recorder-status.cj'),'-latomic','-o',product],[product]]){
   const result=spawnSync(argv[0],argv.slice(1),{env,stdio:'inherit'});
   assert.equal(result.status,0,argv[0]+' '+(result.error??result.signal??''));
 }

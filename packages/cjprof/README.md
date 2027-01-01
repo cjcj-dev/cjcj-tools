@@ -4,11 +4,13 @@
 
 Use a matching compiler, standard library and runtime for Linux x86-64 or Windows x64.
 
+Linux stack reports decode common Itanium function names, including class members, constructors, destructors and basic template types. Unsupported or malformed names are shown as recorded.
+
 ## Build and install
 
 On Windows select the native JDK (including win32 JNI headers), MinGW C compiler and x64 PE reader. The CLI analyzes saved heap files; Linux perf recording and live signal-based heap dumps return an error. Java loads cjprof-jni.dll from the installed lib directory; keep its dependent DLLs on the process DLL search path.
 
-The build uses Node.js, `cjc`, a C compiler, a JDK with JNI headers and Lombok. The C compiler builds the runtime bootstrap in `native/jni-bootstrap.c`. On Linux the linker also needs `libatomic`, `libstdc++` and `libdl`. Run the following from the repository root.
+The build uses Node.js, `cjc`, a C compiler, a JDK with JNI headers and Lombok. The C compiler builds the runtime bootstrap in `native/jni-bootstrap.c`. On Linux the linker also needs `libatomic` and `libdl`. Run the following from the repository root.
 
 ```console
 node packages/cjprof/build/build.mjs build --sdk /absolute/matching-sdk \

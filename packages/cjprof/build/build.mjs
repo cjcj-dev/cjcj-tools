@@ -25,7 +25,7 @@ if (action==='build') {
   if (!sdk || !path.isAbsolute(sdk)) throw Error('--sdk requires an absolute compiler SDK path');
   fs.mkdirSync(build,{recursive:true});
   const sources=profileSources(root,windows);
-  const cjc=executable(path.join(sdk,'bin/cjc')),sys=windows?[]:['-latomic','-lstdc++'];
+  const cjc=executable(path.join(sdk,'bin/cjc')),sys=process.platform==='linux'?['-latomic']:[];
   const argv=[cjc,...sources,...sys,'-o',path.join(build,product)];
   fs.writeFileSync(path.join(build,'command.json'),JSON.stringify({argv,sdk,root},null,2));
   run(argv);

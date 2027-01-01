@@ -6,7 +6,6 @@ import std.fs.*
 import std.sort.*
 import std.convert.*
 foreign func CJ_MRT_DemangleHandle(name: CString): CPointer<UInt8>
-foreign func __cxa_demangle(name: CString, output: CPointer<UInt8>, length: CPointer<UIntNative>, status: CPointer<Int32>): CPointer<UInt8>
 
 func nativeString(ptr: CPointer<UInt8>): String {
     let bytes = ArrayList<UInt8>(); var i: Int64 = 0
@@ -14,17 +13,14 @@ func nativeString(ptr: CPointer<UInt8>): String {
     String.fromUtf8(bytes.toArray())
 }
 func demangleSymbol(name: String): String {
+    if (name.startsWith("_Z")) { return demangleItanium(name) }
     let text = unsafe { LibC.mallocCString(name) }
     try {
         let cj = unsafe { CJ_MRT_DemangleHandle(text) }
         if (!cj.isNull()) {
-            let result = nativeString(cj); unsafe { LibC.free(cj) }
+            let result = try { nativeString(cj) } finally { unsafe { LibC.free(cj) } }
             if (!result.isEmpty() && result != name) { return result }
         }
-        let status: Array<Int32> = [-1]; let handle = unsafe { acquireArrayRawData(status) }
-        let cpp = try { unsafe { __cxa_demangle(text,CPointer<UInt8>(),CPointer<UIntNative>(),handle.pointer) } }
-                  finally { unsafe { releaseArrayRawData(handle) } }
-        if (!cpp.isNull()) { try { if (status[0] == 0) { return nativeString(cpp) } } finally { unsafe { LibC.free(cpp) } } }
     } finally { unsafe { LibC.free(text) } }
     return name
 }

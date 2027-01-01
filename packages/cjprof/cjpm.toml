@@ -6,13 +6,7 @@ output-type = "executable"
 src-dir = "src"
 
 [target.x86_64-unknown-linux-gnu]
-link-option = "-latomic -lstdc++"
+link-option = "-latomic"
 
 [target.aarch64-unknown-linux-gnu]
-link-option = "-latomic -lstdc++"
-
-[target.x86_64-apple-darwin]
-link-option = "-lc++"
-
-[target.aarch64-apple-darwin]
-link-option = "-lc++"
+link-option = "-latomic"
