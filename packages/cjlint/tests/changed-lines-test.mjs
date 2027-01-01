@@ -52,4 +52,4 @@ assert.deepEqual(lint('HEAD', 0), []);
 fs.writeFileSync(path.join(src, 'new_test.cj'), '@Test\nfunc newCase(): Unit {}\n');
 assert.deepEqual(lint('HEAD', 1), [['G_TST_01_assertless_test', 2]]);
 assert.equal(lint('no-such-ref', 1), null);
-console.log('PASS Git ref ratchet and named test rules');
+console.log('PASS changed lines against a Git ref and named test rules');

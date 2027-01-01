@@ -50,6 +50,8 @@ const diamond=[{id:1,refs:[2,3,2,0]},{id:2,refs:[4]},{id:3,refs:[4]},{id:4,refs:
 for(const version of [1,2])for(const width of [4,8]){
  const p=analyze('diamond-'+version+'-'+width,profile({version,width,objects:diamond,roots:[1],strings:['包:类']}));
  const byId=new Map(p.objects.map(x=>[x.id,x]));
+ check('diamond shallow sizes V'+version+'/'+width,p.objects.length===4&&p.objects.every(x=>x.shallowSize===8));
+ check('diamond second branch V'+version+'/'+width,byId.get(3).retainedSize===8);
  check('diamond retained V'+version+'/'+width,byId.get(1).retainedSize===32&&byId.get(2).retainedSize===8&&byId.get(4).dominator===1);
  check('diamond duplicate/null refs removed V'+version+'/'+width,byId.get(1).children.length===2&&byId.get(4).references.length===2);
  check('UTF8 class name V'+version+'/'+width,p.constructors[0].name==='包::类');

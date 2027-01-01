@@ -19,7 +19,7 @@ import ohos.ark_interop.*
 import ohos.ark_interop_helper.*
 import ohos.base.*
 
-public enum AutoGenType0Inissue_issue7 {
+public enum AutoGenType0Inissue_singleton_settings {
     | STRING(String)
     | NUMBER(Float64)
     | BOOLEAN(Bool)
@@ -33,7 +33,7 @@ public enum AutoGenType0Inissue_issue7 {
             case UNDEFINED => context.undefined().toJSValue()
         }
     }
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_issue7 {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_singleton_settings {
         
         if (input.isString()) {
             return STRING(String.fromJSValue(context, input))
@@ -65,13 +65,13 @@ public class AppSettings {
 	 * @brief getInstance(): AppSettings
 	 */
     public static func getInstance(): AppSettings {
-        jsObjApiCall < AppSettings >(getClassConstructorObj("my_module_issue7", "AppSettings"),  "getInstance", EMPTY_ARG) { ctx, info => AppSettings.fromJSValue(ctx, info) }
+        jsObjApiCall < AppSettings >(getClassConstructorObj("my_module_singleton_settings", "AppSettings"),  "getInstance", EMPTY_ARG) { ctx, info => AppSettings.fromJSValue(ctx, info) }
     }
     /**
 	 * @brief getSetting(key: string): String | number | boolean | undefined
 	 */
-    public func getSetting(key: String): AutoGenType0Inissue_issue7 {
-        jsObjApiCall < AutoGenType0Inissue_issue7 >( arkts_object, "getSetting", { ctx =>[key.toJSValue(ctx)] }) { ctx, info => AutoGenType0Inissue_issue7.fromJSValue(ctx, info) }
+    public func getSetting(key: String): AutoGenType0Inissue_singleton_settings {
+        jsObjApiCall < AutoGenType0Inissue_singleton_settings >( arkts_object, "getSetting", { ctx =>[key.toJSValue(ctx)] }) { ctx, info => AutoGenType0Inissue_singleton_settings.fromJSValue(ctx, info) }
     }
     
     func toJSValue(_: JSContext): JSValue {

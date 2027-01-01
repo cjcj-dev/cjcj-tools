@@ -3,21 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-const [exe,sdk,directory,project,requestedMode="project"]=process.argv.slice(2);
-const hostEnvironmentControl=requestedMode==='analysis-host';
-const mode=hostEnvironmentControl?'analysis':requestedMode;fs.mkdirSync(directory,{recursive:true});
+const [exe,sdk,directory,project,mode='project']=process.argv.slice(2);
+assert(['project','project-config','project-control','project-target'].includes(mode), 'unknown project mode');
+fs.mkdirSync(directory,{recursive:true});
 const cases=[];
 const encode=value=>{const body=typeof value==='string'?value:JSON.stringify(value);return Buffer.concat([Buffer.from(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n`),Buffer.from(body)]);};
 async function client(label,body,expected,selectedSdk=sdk){
- if(mode==='analysis'&&!label.startsWith('analysis-'))return;
- if(mode==='highlight'&&label!=='document-highlight')return;
- if(mode==='highlight-control'&&label!=='highlight-definition-control')return;
- if(mode==='snapshot'&&label!=='error-snapshot-queries')return;
- if(mode==='workspace'&&label!=='workspace-unopened-siblings')return;
- if(mode==='control'&&label!=='independent-shutdown')return;
- if(mode==='target'&&label!=='lifecycle-semantics')return;
- const env={...process.env};for(const key of ['LD_LIBRARY_PATH','LD_PRELOAD','LD_AUDIT','CANGJIE_HOME','CANGJIE_PATH']){if(key!=='CANGJIE_HOME'||!hostEnvironmentControl)delete env[key];}
- if(hostEnvironmentControl)assert(env.CANGJIE_HOME&&env.CANGJIE_HOME!==selectedSdk,'distinct real host home control');
+ const env={...process.env};for(const key of ['LD_LIBRARY_PATH','LD_PRELOAD','LD_AUDIT','CANGJIE_HOME','CANGJIE_PATH'])delete env[key];
  const started=new Date().toISOString(),p=spawn(exe,['--sdk',selectedSdk],{env,stdio:['pipe','pipe','pipe']});let data=Buffer.alloc(0),stderr='',ended=false;const transcript=[];const queue=[],waiters=[];
  const closed=new Promise(resolve=>{p.on('error',error=>resolve({error:String(error)}));p.on('close',(rc,signal)=>{ended=true;resolve({rc,signal})});});
  p.stderr.on('data',b=>stderr+=b);p.stdout.on('data',chunk=>{transcript.push({direction:'receive-bytes',base64:chunk.toString('base64')});data=Buffer.concat([data,chunk]);for(;;){const boundary=data.indexOf('\r\n\r\n');if(boundary<0)break;const header=data.subarray(0,boundary).toString();const match=/^Content-Length: (\d+)$/m.exec(header);assert(match,'stdout is framed JSON-RPC, no compiler chatter');const size=Number(match[1]);if(data.length<boundary+4+size)break;const value=JSON.parse(data.subarray(boundary+4,boundary+4+size));data=data.subarray(boundary+4+size);transcript.push({direction:"receive",value});queue.push(value);for(const wake of waiters.splice(0))wake();}});

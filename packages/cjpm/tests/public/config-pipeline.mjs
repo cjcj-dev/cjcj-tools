@@ -19,11 +19,22 @@ for(const name of ['normal','large','bom']){
 }
 const dir=work+'/normal';
 const lockCases={canonical:'version = 0\n[requires]\n',versionComment:'version = 0 # keep lock version\n[requires]\n',tableComment:'version = 0\n[requires] # dependencies\n',quotedKeys:'"version" = 0\n["requires"]\n',inlineRequires:'version = 0\nrequires = {}\n'};
-for(const [label,lock] of Object.entries(lockCases)){await write(dir+'/cjpm.lock',lock);await fs.writeFile(work+'/'+label+'.lock',lock);await run('lock-'+label,[cjpm,'build','-j',String(jobs)],dir);await check('lock-'+label+'-accepted',()=>assert.ok(true));}
+lockCases.bothComments='version = 0 # keep lock version\n[requires] # dependencies\n';
+for(const [label,lock] of Object.entries(lockCases)){
+ await write(dir+'/cjpm.lock',lock);
+ await run('lock-'+label,[cjpm,'build','-j',String(jobs)],dir);
+}
 // v1 is supported; the first unsupported version is now 2.
 for(const [label,lock] of Object.entries({badVersion:'version = 2\n[requires]\n',duplicateVersion:'version = 0\nversion = 0\n[requires]\n',duplicateTable:'version = 0\n[requires]\n[requires]\n'})){
- await write(dir+'/cjpm.lock',lock);await run('lock-'+label,[cjpm,'build','-j',String(jobs)],dir,1);await check('lock-'+label+'-rejected',()=>assert.ok(true));
+ await write(dir+'/cjpm.lock',lock);await run('lock-'+label,[cjpm,'build','-j',String(jobs)],dir,1);
  const after=await fs.readFile(dir+'/cjpm.lock','utf8');await check('lock-'+label+'-preserved',()=>assert.equal(after,lock));
 }
-// Public error compatibility and importer diagnostics are covered by diagnostics.mjs.
+const expected="toml: line 7 (last key metadata.probe): expected '.' or '=', but got @ instead\nError: parse the './cjpm.toml' file failed\nError: cjpm build failed\n";
+for(const [label,bom] of [['plain',''],['bom','\uFEFF']]){
+ const project=work+'/error-'+label;
+ await write(project+'/cjpm.toml',bom+base+'[metadata]\nprobe = @\n');
+ await write(project+'/src/main.cj','package consumer\nmain(): Int64 { 0 }\n');
+ const p=await run('error-'+label,[cjpm,'build','-j',String(jobs)],project,1);
+ await check(label+'-public-error',()=>assert.equal((p.stdout+p.stderr).replaceAll('\r',''),expected));
+}
 console.log('PASS public config/lock controls');

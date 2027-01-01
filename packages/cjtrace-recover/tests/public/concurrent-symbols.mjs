@@ -7,7 +7,7 @@ await fs.mkdir(work,{recursive:true});const records=[],checks=[];
 async function run(label,args){const p=await $({cwd:work,quiet:true,nothrow:true})`${args}`;await fs.writeFile(work+'/'+label+'.log',p.stdout+p.stderr);records.push({label,args,rc:p.exitCode});await fs.writeFile(work+'/commands.json',JSON.stringify(records,null,2));assert.equal(p.exitCode,0,label);return p.stdout;}
 // Compile an actual consumer of std.concurrent. Generic instantiation emits compressed std.concurrent symbols.
 await fs.writeFile(work+'/consumer.cj','import std.concurrent.*\nfunc ordinaryControl(): Int64 { 7 }\nmain(): Int64 {\n    threadScope<Int64, Unit> { group =>\n        group.launch { ordinaryControl() }\n        for (value in group) { println(value) }\n    }\n    return 0\n}\n');
-await run('producer-compile',[cjc,work+'/consumer.cj','-o',work+'/consumer']);
+await run('producer-compile',[cjc,work+'/consumer.cj','-g','-o',work+'/consumer']);
 const output=await run('producer-run',[work+'/consumer']);assert.equal(output.trim(),'7');
 const symbols=await run('producer-symbols',['nm','--defined-only',work+'/consumer']);
 const names=symbols.split('\n').map(s=>s.trim().split(/\s+/).at(-1));

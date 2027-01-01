@@ -37,7 +37,9 @@ function build(root, suffix) {
     fs.writeFileSync(path.join(dir, 'src', name + '.cj'), source(name));
     fs.writeFileSync(path.join(dir, 'cjpm.toml'), [
       '[package]', 'name = "' + name + '"', 'version = "1.0.0"', 'cjc-version = "1.2.0"',
-      'output-type = "' + (name === 'app' ? 'executable' : 'static') + '"', '[dependencies]',
+      'output-type = "' + (name === 'app' ? 'executable' : 'static') + '"',
+      // Imported declarations need absolute source paths in the CJO for related locations.
+      'compile-option = "-g"', '[dependencies]',
       ...deps.map(dep => dep + ' = { path = "../' + dep + '" }'), ''
     ].join('\n'));
   }
@@ -129,7 +131,8 @@ async function exercise(root, database, suffix) {
     const diagnostic = {
       source: 'cangjie.compose', severity: 1, code: 'COMPOSE001', range: range(5, 22, 34),
       message: 'Only composable functions can call Button',
-      relatedInformation: [{location: {uri: uri(lib), range: range(8, 0, 71)}, message: 'Declared here'}]
+      // The declaration starts at @Composable and ends after the function body.
+      relatedInformation: [{location: {uri: uri(lib), range: {start: point(7, 0), end: point(8, 71)}}, message: 'Declared here'}]
     };
     assert.deepEqual(await diagnostics(app, 1), [diagnostic]);
     assert.deepEqual(await actions(range(5, 0, 22)), []);

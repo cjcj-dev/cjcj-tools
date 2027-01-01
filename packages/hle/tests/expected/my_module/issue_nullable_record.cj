@@ -18,51 +18,31 @@ package my_module
 import ohos.ark_interop.*
 import ohos.ark_interop_helper.*
 import ohos.base.*
+import std.collection.{ HashMap }
 
-public enum AutoGenType0Inissue_issue8_generic {
-    | NUMBER(Float64)
+public enum AutoGenType0Inissue_nullable_record {
     | STRING(String)
+    | NUMBER(Float64)
     
     public func toJSValue(context: JSContext): JSValue {
         match(this) {
-            case NUMBER(x) => context.number(x).toJSValue()
             case STRING(x) => context.string(x).toJSValue()
+            case NUMBER(x) => context.number(x).toJSValue()
         }
     }
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_issue8_generic {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_nullable_record {
         
-        if (input.isNumber()) {
-            return NUMBER(Float64.fromJSValue(context, input))
-        }  
         if (input.isString()) {
             return STRING(String.fromJSValue(context, input))
-        }
+        } 
+        if (input.isNumber()) {
+            return NUMBER(Float64.fromJSValue(context, input))
+        } 
         throw Exception("unsupport type!")
     }
 }
 
 
-/*class ExportKeyword DeclareKeyword C {
-    f(p:T): number | String
-    }*/
+public type TB700 = Option<HashMap<String, AutoGenType0Inissue_nullable_record>>
 
-public class C {
-    protected C(var arkts_object: JSObject) { }
-    
-    
-    /**
-	 * @brief f(p:T): number | String
-	 */
-    public func f < T >(p: T): AutoGenType0Inissue_issue8_generic where T <: JSInteropType<T> {
-        jsObjApiCall < AutoGenType0Inissue_issue8_generic >( arkts_object, "f", { ctx =>[p.toJSValue(ctx)] }) { ctx, info => AutoGenType0Inissue_issue8_generic.fromJSValue(ctx, info) }
-    }
-    
-    func toJSValue(_: JSContext): JSValue {
-        arkts_object.toJSValue()
-    }
-    
-    static func fromJSValue(_: JSContext, input: JSValue): C {
-        C(input.asObject())
-    }
-}
 

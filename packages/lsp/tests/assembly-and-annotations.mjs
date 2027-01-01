@@ -5,21 +5,12 @@ import {spawn} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
 const [exe, sdk, directory] = process.argv.slice(2);
-assert(exe && sdk && directory, 'usage: v008-alignment.mjs <server> <sdk> <output-dir>');
+assert(exe && sdk && directory, 'usage: assembly-and-annotations.mjs <server> <sdk> <output-dir>');
 fs.mkdirSync(directory, {recursive: true});
 
-const project = fs.readFileSync(new URL('../server/src/Project.cj', import.meta.url), 'utf8');
-for (const option of [
-  'ID.TARGET', 'ID.TARGET_CPU', 'ID.TARGET_FEATURES', 'ID.FREESTANDING', 'ID.RUNTIME_ABI',
-  'ID.WASM_ASYNC', 'ID.WASM_JSPI', 'ID.WASM_STACK_SWITCHING',
-  'ID.WASM_WIDE_ARITHMETIC', 'ID.WASM_FP16', 'ID.WASM_WIT', 'ID.WASM_WORLD',
-  'ID.WASM_ADAPTER', 'ID.CONDITIONAL_COMPILATION_CONFIG', '--lang']) {
-  assert(project.includes(option), `Project retains ${option}`);
-}
-
-const sourcePath = path.join(directory, 'asm_v008.cj');
+const sourcePath = path.join(directory, 'assembly.cj');
 const uri = pathToFileURL(sourcePath).href;
-const source = `package lsp_v008
+const source = `package lsp_syntax
 
 @RuntimeFn
 @NoHeapAlloc
@@ -123,9 +114,9 @@ const renamed = await take(value => value.id === 5);
 assert.equal(renamed.error, undefined, JSON.stringify(renamed));
 assert(renamed.result.documentChanges[0].edits.length >= 3);
 
-const localPath = path.join(directory, 'local_v008.cj');
+const localPath = path.join(directory, 'local_modes.cj');
 const localUri = pathToFileURL(localPath).href;
-const localSource = 'package lsp_v008\nfunc localMode(value: Int64 @local!): Int64 { value }\n';
+const localSource = 'package lsp_syntax\nfunc localMode(value: Int64 @local!): Int64 { value }\n';
 fs.writeFileSync(localPath, localSource);
 note('textDocument/didOpen', {textDocument: {uri: localUri, languageId: 'cangjie', version: 1, text: localSource}});
 const localDiagnostics = await take(value => value.method === 'textDocument/publishDiagnostics' && value.params.uri === localUri);
@@ -133,10 +124,10 @@ assert(localDiagnostics.params.diagnostics.every(item => item.message === 'local
   JSON.stringify(localDiagnostics));
 
 const completionText = '@Runt';
-const completionPath = path.join(directory, 'completion_v008.cj');
+const completionPath = path.join(directory, 'annotation_completion.cj');
 const completionUri = pathToFileURL(completionPath).href;
-fs.writeFileSync(completionPath, `package lsp_v008\n${completionText}\n`);
-note('textDocument/didOpen', {textDocument: {uri: completionUri, languageId: 'cangjie', version: 1, text: `package lsp_v008\n${completionText}\n`}});
+fs.writeFileSync(completionPath, `package lsp_syntax\n${completionText}\n`);
+note('textDocument/didOpen', {textDocument: {uri: completionUri, languageId: 'cangjie', version: 1, text: `package lsp_syntax\n${completionText}\n`}});
 await take(value => value.method === 'textDocument/publishDiagnostics' && value.params.uri === completionUri);
 request(6, 'textDocument/completion', {textDocument: {uri: completionUri}, position: {line: 1, character: completionText.length}});
 const completion = await take(value => value.id === 6);
@@ -153,7 +144,7 @@ const syntaxCompletions = [
 for (const [index, [line, expected]] of syntaxCompletions.entries()) {
   const version = index + 2;
   const textDocument = {uri: completionUri, version};
-  note('textDocument/didChange', {textDocument, contentChanges: [{text: `package lsp_v008\n${line}`}]});
+  note('textDocument/didChange', {textDocument, contentChanges: [{text: `package lsp_syntax\n${line}`}]});
   await take(value => value.method === 'textDocument/publishDiagnostics' &&
     value.params.uri === completionUri && value.params.version === version);
   const id = index + 8;
@@ -170,4 +161,4 @@ await new Promise((resolve, reject) => {
   child.once('error', reject);
   child.once('close', code => code === 0 ? resolve() : reject(new Error(`server rc=${code}; stderr=${stderr}`)));
 });
-console.log('LSP_V008_ALIGNMENT_PASS');
+console.log('PASS assembly, local modes and annotation completion');

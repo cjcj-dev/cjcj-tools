@@ -19,7 +19,7 @@ import ohos.ark_interop.*
 import ohos.ark_interop_helper.*
 import ohos.base.*
 
-public enum AutoGenType0Inissue_issue3 {
+public enum AutoGenType0Inissue_array_object_union {
     | STRING(String)
     | NUMBER(Float64)
     
@@ -29,7 +29,7 @@ public enum AutoGenType0Inissue_issue3 {
             case NUMBER(x) => context.number(x).toJSValue()
         }
     }
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_issue3 {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_array_object_union {
         
         if (input.isString()) {
             return STRING(String.fromJSValue(context, input))
@@ -43,12 +43,12 @@ public enum AutoGenType0Inissue_issue3 {
 
 
 public enum MyUnion8 {
-    | AUTOGENTYPE0INISSUE_ISSUE3__(Array<AutoGenType0Inissue_issue3>)
+    | AUTOGENTYPE0INISSUE_ARRAY_OBJECT_UNION__(Array<AutoGenType0Inissue_array_object_union>)
     | LITERAL__KEY_STRING_(JSValue/* FIXME: `{ key: string }` */)
     
     public func toJSValue(context: JSContext): JSValue {
         match(this) {
-            case AUTOGENTYPE0INISSUE_ISSUE3__(x) => toJSArray < AutoGenType0Inissue_issue3 >(context, x, { ctx: JSContext, val: AutoGenType0Inissue_issue3 => val.toJSValue(ctx) })
+            case AUTOGENTYPE0INISSUE_ARRAY_OBJECT_UNION__(x) => toJSArray < AutoGenType0Inissue_array_object_union >(context, x, { ctx: JSContext, val: AutoGenType0Inissue_array_object_union => val.toJSValue(ctx) })
             case LITERAL__KEY_STRING_(x) => x
         }
     }

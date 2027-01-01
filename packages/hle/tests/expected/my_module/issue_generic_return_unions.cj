@@ -19,7 +19,7 @@ import ohos.ark_interop.*
 import ohos.ark_interop_helper.*
 import ohos.base.*
 
-public enum AutoGenType0Inissue_issue9_generic < T > where T <: JSInteropType<T> {
+public enum AutoGenType0Inissue_generic_return_unions < T > where T <: JSInteropType<T> {
     | T0(T)
     | STRING(String)
     
@@ -29,7 +29,7 @@ public enum AutoGenType0Inissue_issue9_generic < T > where T <: JSInteropType<T>
             case STRING(x) => context.string(x).toJSValue()
         }
     }
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_issue9_generic < T > {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_generic_return_unions < T > {
         
         if (input.isString()) {
             return STRING(String.fromJSValue(context, input))
@@ -38,7 +38,7 @@ public enum AutoGenType0Inissue_issue9_generic < T > where T <: JSInteropType<T>
     }
 }
 
-public enum AutoGenType1Inissue_issue9_generic < T, U > where T <: JSInteropType<T>, U <: JSInteropType<U> {
+public enum AutoGenType1Inissue_generic_return_unions < T, U > where T <: JSInteropType<T>, U <: JSInteropType<U> {
     | T0(T)
     | U0(U)
     | STRING(String)
@@ -50,7 +50,7 @@ public enum AutoGenType1Inissue_issue9_generic < T, U > where T <: JSInteropType
             case STRING(x) => context.string(x).toJSValue()
         }
     }
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType1Inissue_issue9_generic < T, U > {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType1Inissue_generic_return_unions < T, U > {
         
         if (input.isString()) {
             return STRING(String.fromJSValue(context, input))
@@ -59,7 +59,7 @@ public enum AutoGenType1Inissue_issue9_generic < T, U > where T <: JSInteropType
     }
 }
 
-public enum AutoGenType2Inissue_issue9_generic < T, W > where T <: JSInteropType<T>, W <: JSInteropType<W> {
+public enum AutoGenType2Inissue_generic_return_unions < T, W > where T <: JSInteropType<T>, W <: JSInteropType<W> {
     | T0(T)
     | W0(W)
     | STRING(String)
@@ -71,7 +71,7 @@ public enum AutoGenType2Inissue_issue9_generic < T, W > where T <: JSInteropType
             case STRING(x) => context.string(x).toJSValue()
         }
     }
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType2Inissue_issue9_generic < T, W > {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType2Inissue_generic_return_unions < T, W > {
         
         if (input.isString()) {
             return STRING(String.fromJSValue(context, input))
@@ -80,7 +80,7 @@ public enum AutoGenType2Inissue_issue9_generic < T, W > where T <: JSInteropType
     }
 }
 
-public enum AutoGenType3Inissue_issue9_generic < T, M > where T <: JSInteropType<T>, M <: JSInteropType<M> {
+public enum AutoGenType3Inissue_generic_return_unions < T, M > where T <: JSInteropType<T>, M <: JSInteropType<M> {
     | T0(T)
     | M0(M)
     | STRING(String)
@@ -92,7 +92,7 @@ public enum AutoGenType3Inissue_issue9_generic < T, M > where T <: JSInteropType
             case STRING(x) => context.string(x).toJSValue()
         }
     }
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType3Inissue_issue9_generic < T, M > {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType3Inissue_generic_return_unions < T, M > {
         
         if (input.isString()) {
             return STRING(String.fromJSValue(context, input))
@@ -115,14 +115,14 @@ public open class B<W, M> where W <: JSInteropType<W>, M <: JSInteropType<M> {
     /**
 	 * @brief f1(t:T): T | W | String
 	 */
-    public func f1 < T >(t: T): AutoGenType2Inissue_issue9_generic< T, W > where T <: JSInteropType<T> {
-        jsObjApiCall < AutoGenType2Inissue_issue9_generic< T, W > >( arkts_object, "f1", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType2Inissue_issue9_generic< T, W >.fromJSValue(ctx, info) }
+    public func f1 < T >(t: T): AutoGenType2Inissue_generic_return_unions< T, W > where T <: JSInteropType<T> {
+        jsObjApiCall < AutoGenType2Inissue_generic_return_unions< T, W > >( arkts_object, "f1", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType2Inissue_generic_return_unions< T, W >.fromJSValue(ctx, info) }
     }
     /**
 	 * @brief f2(t:T): T | M | String
 	 */
-    public func f2 < T >(t: T): AutoGenType3Inissue_issue9_generic< T, M > where T <: JSInteropType<T> {
-        jsObjApiCall < AutoGenType3Inissue_issue9_generic< T, M > >( arkts_object, "f2", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType3Inissue_issue9_generic< T, M >.fromJSValue(ctx, info) }
+    public func f2 < T >(t: T): AutoGenType3Inissue_generic_return_unions< T, M > where T <: JSInteropType<T> {
+        jsObjApiCall < AutoGenType3Inissue_generic_return_unions< T, M > >( arkts_object, "f2", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType3Inissue_generic_return_unions< T, M >.fromJSValue(ctx, info) }
     }
     
     public open func toJSValue(_: JSContext): JSValue {
@@ -146,14 +146,14 @@ public class A<T, U> where T <: JSInteropType<T>, U <: JSInteropType<U> {
     /**
 	 * @brief f1(t:T): T | String
 	 */
-    public func f1(t: T): AutoGenType0Inissue_issue9_generic< T > {
-        jsObjApiCall < AutoGenType0Inissue_issue9_generic< T > >( arkts_object, "f1", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType0Inissue_issue9_generic< T >.fromJSValue(ctx, info) }
+    public func f1(t: T): AutoGenType0Inissue_generic_return_unions< T > {
+        jsObjApiCall < AutoGenType0Inissue_generic_return_unions< T > >( arkts_object, "f1", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType0Inissue_generic_return_unions< T >.fromJSValue(ctx, info) }
     }
     /**
 	 * @brief f2(t:T): T | U | String
 	 */
-    public func f2(t: T): AutoGenType1Inissue_issue9_generic< T, U > {
-        jsObjApiCall < AutoGenType1Inissue_issue9_generic< T, U > >( arkts_object, "f2", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType1Inissue_issue9_generic< T, U >.fromJSValue(ctx, info) }
+    public func f2(t: T): AutoGenType1Inissue_generic_return_unions< T, U > {
+        jsObjApiCall < AutoGenType1Inissue_generic_return_unions< T, U > >( arkts_object, "f2", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType1Inissue_generic_return_unions< T, U >.fromJSValue(ctx, info) }
     }
     
     func toJSValue(_: JSContext): JSValue {
@@ -169,15 +169,15 @@ public class A<T, U> where T <: JSInteropType<T>, U <: JSInteropType<U> {
 /**
 	 * @brief testGeneric(t:T): T | String
 	 */
-public func testGeneric < T >(t: T): AutoGenType0Inissue_issue9_generic< T > where T <: JSInteropType<T> {
-    hmsGlobalApiCall < AutoGenType0Inissue_issue9_generic< T > >( "my_module_issue9-generic", "testGeneric", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType0Inissue_issue9_generic< T >.fromJSValue(ctx, info) }
+public func testGeneric < T >(t: T): AutoGenType0Inissue_generic_return_unions< T > where T <: JSInteropType<T> {
+    hmsGlobalApiCall < AutoGenType0Inissue_generic_return_unions< T > >( "my_module_generic_return_unions", "testGeneric", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType0Inissue_generic_return_unions< T >.fromJSValue(ctx, info) }
 }
 
 /**
 	 * @brief testGeneric1(t:T): T | U | String
 	 */
-public func testGeneric1 < T, U >(t: T): AutoGenType1Inissue_issue9_generic< T, U > where T <: JSInteropType<T>, U <: JSInteropType<U> {
-    hmsGlobalApiCall < AutoGenType1Inissue_issue9_generic< T, U > >( "my_module_issue9-generic", "testGeneric1", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType1Inissue_issue9_generic< T, U >.fromJSValue(ctx, info) }
+public func testGeneric1 < T, U >(t: T): AutoGenType1Inissue_generic_return_unions< T, U > where T <: JSInteropType<T>, U <: JSInteropType<U> {
+    hmsGlobalApiCall < AutoGenType1Inissue_generic_return_unions< T, U > >( "my_module_generic_return_unions", "testGeneric1", { ctx =>[t.toJSValue(ctx)] }) { ctx, info => AutoGenType1Inissue_generic_return_unions< T, U >.fromJSValue(ctx, info) }
 }
 
 

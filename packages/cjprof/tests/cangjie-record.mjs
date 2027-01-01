@@ -8,7 +8,7 @@ const env={...process.env,CANGJIE_HOME:sdk,LD_LIBRARY_PATH:sdk+'/runtime/lib/lin
 const commands=[],checks=[];function check(name,condition){checks.push({name,executed:true,pass:!!condition});fs.writeFileSync(work+'/assertions.json',JSON.stringify(checks,null,2));assert.ok(condition,name);}
 function run(name,argv,expected=0){const p=spawnSync(argv[0],argv.slice(1),{env,cwd:work,encoding:'utf8',timeout:20000,maxBuffer:8*1024*1024});commands.push({name,argv,rc:p.status,signal:p.signal,error:p.error?.message});fs.writeFileSync(work+'/commands.json',JSON.stringify(commands,null,2));fs.writeFileSync(work+'/'+name+'.stdout',p.stdout??'');fs.writeFileSync(work+'/'+name+'.stderr',p.stderr??'');check(name+' rc',p.status===expected);return p.stdout;}
 const binary=prefix+'/bin/cjprof',target=work+'/target';
-run('target-build',[sdk+'/bin/cjc',root+'/tests/CangjieRecordTarget.cj','-o',target]);
+run('target-build',[sdk+'/bin/cjc',root+'/tests/CangjieRecordTarget.cj','-g','-o',target]);
 run('help',[binary,'record','--help'],0);run('no-command',[binary,'record'],1);run('invalid-pid',[binary,'record','-p','-1'],1);
 const launched=work+'/launched.data';const text=run('launch',[binary,'record','-f','499','-o',launched,'--',target]);
 check('launch actual samples positive',/Recorded [1-9][0-9]* samples/.test(text));

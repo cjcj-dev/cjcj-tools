@@ -1,6 +1,5 @@
 #!/usr/bin/env zx
-// Normal public production; input file supplies the already selected per-tool closure.
-// This is an admitted integration gate, not part of the lightweight dispatcher test.
+// Build, install and package the native tools using the supplied per-tool inputs.
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';
 const cfg=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const root=path.resolve(import.meta.dirname,'..'),work=path.resolve(cfg.work),build=work+'/build',prefix=work+'/install';

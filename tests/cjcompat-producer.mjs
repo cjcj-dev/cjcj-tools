@@ -1,5 +1,4 @@
 #!/usr/bin/env zx
-// Planned native Linux integration gate. Execute only after qualified inputs/resource admission.
 // config: {sdk, jobs, work, control: [installed-independent-tool, ...business-args], consumeOnly?}
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +38,6 @@ if(!cfg.consumeOnly){
     run(`install-${i}-${type}`,[process.execPath,path.join(root,'build.mjs'),'install','--tool','cjcompat','--build-root',path.join(work,'build'),'--prefix',prefix]);
     check(`installed ${type}`,fs.statSync(path.join(prefix,'bin/cjcompat')).size>0);
   }
-  // Fresh component archive and unpack; SDK qualification remains the SDK writer's separate gate.
   run('package',['tar','-czf',path.join(work,'cjcompat-component.tar.gz'),'-C',prefix,'.']);
   fs.mkdirSync(path.join(work,'unpack'),{recursive:true});
   run('unpack',['tar','-xzf',path.join(work,'cjcompat-component.tar.gz'),'-C',path.join(work,'unpack')]);

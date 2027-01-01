@@ -8,7 +8,7 @@ const [prefix,jdk,fixtures,work]=process.argv.slice(2).map(x=>path.resolve(x));
 fs.mkdirSync(work,{recursive:true});
 const commands=[];
 const sdk=JSON.parse(fs.readFileSync(path.join(prefix,'build-facts.json'),'utf8')).sdk;
-const env={...process.env,CANGJIE_HOME:sdk,LD_LIBRARY_PATH:path.join(sdk,'runtime/lib/linux_x86_64_cjnative')+':'+path.join(sdk,'tools/lib')};
+const env={...process.env,CANGJIE_HOME:sdk,LD_LIBRARY_PATH:path.join(prefix,'lib')+':'+path.join(sdk,'runtime/lib/linux_x86_64_cjnative')+':'+path.join(sdk,'tools/lib')};
 function run(name,argv){
  const childEnv=name==='functional'?{...env,LD_PRELOAD:path.join(jdk,'lib','libjsig.so')}:env;
  if(name==='functional'&&!fs.existsSync(childEnv.LD_PRELOAD))throw Error('selected JDK must provide lib/libjsig.so for JVM/runtime signal chaining');

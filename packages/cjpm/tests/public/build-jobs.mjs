@@ -6,8 +6,8 @@ import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-const [sourceArg,outputArg,arm='green']=process.argv.slice(2);
-assert(sourceArg&&outputArg,'usage: build-jobs.mjs <cjpm-source> <evidence> [green|cut-*|restore]');
+const [sourceArg,outputArg]=process.argv.slice(2);
+assert(sourceArg&&outputArg,'usage: build-jobs.mjs <cjpm-source> <output>');
 const source=path.resolve(sourceArg),output=path.resolve(outputArg),src=path.join(source,'src'),repo=path.resolve(source,'../..'),build=path.join(output,'build/cjpm');
 fs.mkdirSync(output,{recursive:true});
 assert(!fs.existsSync(output+'/results.json')&&!fs.existsSync(output+'/commands.json'),'use fresh evidence; retain prior attempts');
@@ -90,24 +90,19 @@ function budget(name,args,jobs,extra={},nativeOnly=false){
 let fatal=null;
 try {
  budget('explicit',['--jobs','2','--set-rpath','$ORIGIN/../../runtime/lib/linux_x86_64_cjnative'],Math.min(2,affinity),{CANGJIE_BUILD_JOBS:'1',MAKEFLAGS:'-j1'});
- // Controls also execute after a budget cut. No C++ producer is reintroduced
- // to manufacture a native budget assertion after that graph was retired.
  for(const value of ['0','-1','word','1.5']){
   const r=run('invalid-'+value.replace(/[^a-z0-9]/g,'_'),['build','-t','release','--jobs',value]);
   check('invalid '+value+':argparse',r.rc===2&&/jobs must be a positive integer/.test(fs.readFileSync(r.stderr,'utf8')),{rc:r.rc});
   check('invalid '+value+':no-build',r.native.length===0&&r.cjc.length===0&&r.otherCompilers.length===0,{native:r.native,cjc:r.cjc});
  }
  budget('native-only-control',['--native-only','--jobs','2'],Math.min(2,affinity),{CANGJIE_BUILD_JOBS:'invalid',MAKEFLAGS:'-j1'},true);
- if(!arm.startsWith('cut')&&arm!=='restore'){
-  // Default/env/precedence must reach real CJ producers, not the empty phase.
-  budget('env-default',[],Math.min(1,affinity),{CANGJIE_BUILD_JOBS:'1',MAKEFLAGS:undefined});
-  budget('affinity-default',[],affinity,{CANGJIE_BUILD_JOBS:undefined,MAKEFLAGS:undefined});
-  budget('explicit-precedence-clipped',['-j',String(affinity+1)],affinity,{CANGJIE_BUILD_JOBS:'invalid',MAKEFLAGS:'-j1'});
-  const envBad=run('invalid-env',['build','-t','release','--native-only'],{CANGJIE_BUILD_JOBS:'0'});
-  check('invalid env:argparse',envBad.rc===2&&envBad.native.length===0&&envBad.cjc.length===0&&envBad.otherCompilers.length===0,{rc:envBad.rc});
-  const missing=run('missing-sdk',['build','-t','release','--jobs','2'],{CANGJIE_HOME:undefined});
-  check('missing SDK:exit propagates',missing.rc===1&&missing.native.length===0&&missing.cjc.length===0&&missing.otherCompilers.length===0,{rc:missing.rc});
- }
+ budget('env-default',[],Math.min(1,affinity),{CANGJIE_BUILD_JOBS:'1',MAKEFLAGS:undefined});
+ budget('affinity-default',[],affinity,{CANGJIE_BUILD_JOBS:undefined,MAKEFLAGS:undefined});
+ budget('explicit-precedence-clipped',['-j',String(affinity+1)],affinity,{CANGJIE_BUILD_JOBS:'invalid',MAKEFLAGS:'-j1'});
+ const envBad=run('invalid-env',['build','-t','release','--native-only'],{CANGJIE_BUILD_JOBS:'0'});
+ check('invalid env:argparse',envBad.rc===2&&envBad.native.length===0&&envBad.cjc.length===0&&envBad.otherCompilers.length===0,{rc:envBad.rc});
+ const missing=run('missing-sdk',['build','-t','release','--jobs','2'],{CANGJIE_HOME:undefined});
+ check('missing SDK:exit propagates',missing.rc===1&&missing.native.length===0&&missing.cjc.length===0&&missing.otherCompilers.length===0,{rc:missing.rc});
 }catch(error){fatal=error.stack;console.error(fatal);process.exitCode=1;}
-finally{fs.writeFileSync(output+'/results.json',JSON.stringify({arm,checks,passed:checks.filter(x=>x.passed).length,failed:checks.filter(x=>!x.passed).length,fatal,records},null,2));}
+finally{fs.writeFileSync(output+'/results.json',JSON.stringify({checks,passed:checks.filter(x=>x.passed).length,failed:checks.filter(x=>!x.passed).length,fatal,records},null,2));}
 if(fatal||checks.some(x=>!x.passed))process.exitCode=1;

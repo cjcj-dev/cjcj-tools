@@ -35,15 +35,15 @@ const cases=[
  {name:'multiline-block-interpolation',width:32,input:'main(){let s="""\n  ${let a=3\nlet b=4\na+b}\n"""\nprintln(s)}\n',output:'  7',pattern:/\$\{\n {6}let a = 3/,unbounded:true},
  {name:'tabbed-literal',width:32,input:'main(){println(#"\tword  . x"#)}\n',output:'\tword  . x',pattern:/\tword  \. x/,unbounded:true},
 ];
-for(const item of cases.filter(x=>filter==='all'||filter.split(',').includes(x.name))){
+const selected=cases.filter(x=>filter==='all'||filter.split(',').includes(x.name));
+assert(selected.length,'no matching line wrapping cases');
+for(const item of selected){
  try{
   const dir=path.join(work,item.name);fs.mkdirSync(dir,{recursive:true});const input=dir+'/input.cj',first=dir+'/first.cj',second=dir+'/second.cj',config=dir+'/format.toml';
   fs.writeFileSync(input,item.input);fs.writeFileSync(config,`indentWidth = 4\nlinelimitLength = ${item.width}\nmultipleLineMethodChainOverLineLength = true\n`);
   const formatted=run(item.name+'-format',[fmt,'-f',input,'-o',first,'-c',config]);
   assert.doesNotMatch(formatted.stdout,/original source retained/,'real layout passed sameProgram');
   const output=fs.readFileSync(first,'utf8');
-  // The target checks execute after the public formatter has emitted its file.
-  checks.push({label:item.name+'-target-reached',pass:true});save();
   if(item.pattern)assert.match(output,item.pattern,item.name+' layout target');
   if(item.expected)assert.equal(output,item.expected);
   if(!item.unbounded)for(const line of output.trimEnd().split('\n'))assert(line.length<=item.width,item.name+' width target '+JSON.stringify(line));

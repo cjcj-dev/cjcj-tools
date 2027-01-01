@@ -19,7 +19,7 @@ import ohos.ark_interop.*
 import ohos.ark_interop_helper.*
 import ohos.base.*
 
-public enum AutoGenType0Inissue_issue4 {
+public enum AutoGenType0Inissue_tuple_variants {
     | STRING(String)
     | NUMBER(Float64)
     
@@ -29,7 +29,7 @@ public enum AutoGenType0Inissue_issue4 {
             case NUMBER(x) => context.number(x).toJSValue()
         }
     }
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_issue4 {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_tuple_variants {
         
         if (input.isString()) {
             return STRING(String.fromJSValue(context, input))
@@ -63,6 +63,6 @@ public type TupleArray = Array<(Float64, String)>
 public type TwoDimensionalTuple = ((Float64, String), (Bool, JSValue/* FIXME: `Date` */))
 
 //元组与联合类型结合
-public type UnionTuple = (AutoGenType0Inissue_issue4, Bool, JSValue/* FIXME: `Date` */)
+public type UnionTuple = (AutoGenType0Inissue_tuple_variants, Bool, JSValue/* FIXME: `Date` */)
 
 

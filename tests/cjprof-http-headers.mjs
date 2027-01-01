@@ -1,6 +1,5 @@
 #!/usr/bin/env zx
 // Installed public consumer for the Cangjie HTTP/heap implementation.
-// Run under the admitted workflow after the public build.mjs build/install.
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';

@@ -1,6 +1,7 @@
 #!/usr/bin/env zx
 // Run the installed public HLE entry, then compile its unmodified CJ output.
 import assert from 'node:assert/strict';
+import { $ } from 'zx';
 import { parseArgs } from 'node:util';
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
@@ -15,8 +16,7 @@ const { values } = parseArgs({ args: process.argv.slice(scriptIndex + 1), option
   typescript: { type: 'string' }, 'import-path': { type: 'string', multiple: true },
   explicit: { type: 'boolean', default: false }, directory: { type: 'boolean', default: false },
   'generation-only': { type: 'boolean', default: false },
-  group: { type: 'string', multiple: true },
-  'collect-red': { type: 'boolean', default: false }
+  group: { type: 'string', multiple: true }
 }});
 for (const key of ['hle', 'cjc', 'out', 'install-dir']) assert.ok(values[key], `missing --${key}`);
 if (values.explicit) for (const key of ['analysis', 'typescript']) assert.ok(values[key], `missing --${key}`);
@@ -211,9 +211,6 @@ async function check(output, inputs) {
   console.log(`TARGET_ASSERTIONS_EXECUTED=${assertions.length} files=${sources.length}`);
   assert.ok(assertions.every(result => result.pass), 'NOTE_REMAINS_COMMENT / INPUT_MARKER_REACHED_CJ');
 }
-// Always finish the ordinary control first. The explicit finite profile leaves
-// generated-CJ compilation NOT_RUN; the default still requires the real cjc.
-let targetFailures = 0;
 const selected = values.group ?? ['control', 'const', 'type', 'method', 'object', 'generic', 'property'];
 assert.ok(selected.every(name => ['control', 'const', 'type', 'method', 'object', 'generic', 'property'].includes(name)), 'KNOWN_GROUP');
 const groups = values.directory ? [selected.filter(name => name === 'control'), selected.filter(name => name !== 'control')].filter(group => group.length) :
@@ -233,15 +230,7 @@ for (const group of groups) {
   if (values.explicit) args.push('-j', resolve(values.analysis), '-r', resolve(values.typescript));
   assert.equal(await command(`${name}-hle`, args), 0, 'PUBLIC_HLE_RC');
   assert.ok((await files(output, '.json')).length > 0, 'JS_JSON_PRODUCER_REACHED');
-  try {
-    await check(output, inputPaths);
-  } catch (error) {
-    if (!values['collect-red'] || group[0] === 'control' ||
-      !(error instanceof assert.AssertionError) ||
-      error.message !== 'NOTE_REMAINS_COMMENT / INPUT_MARKER_REACHED_CJ') throw error;
-    targetFailures++;
-    console.log(`EXPECTED_TARGET_RED=${name}`);
-  }
+  await check(output, inputPaths);
   if (values['generation-only']) {
     console.log(`GENERATED_CJ_COMPILE=NOT_RUN group=${name}`);
     continue;
@@ -252,8 +241,4 @@ for (const group of groups) {
   assert.equal(await command(`${name}-cjc`, [resolve(values.cjc), '-p', output, '--output-type=staticlib',
     '--output-dir', build, '-o', 'libhle_comments.a', ...imports]), 0, 'GENERATED_CJ_COMPILER_RC');
 }
-if (targetFailures) {
-  console.log(`TARGET_FAILURE_GROUPS=${targetFailures}`);
-  process.exitCode = 1;
-} else console.log(values['generation-only'] ? 'PUBLIC_HLE_GENERATION_SEMANTICS_PASS COMPILE=NOT_RUN' :
-  'PUBLIC_HLE_GENERATION_AND_REAL_CJ_COMPILE_PASS');
+console.log(values['generation-only'] ? 'PASS comment generation' : 'PASS comment generation and compilation');

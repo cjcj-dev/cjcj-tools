@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import {spawnSync, spawn} from 'node:child_process';
 import {once} from 'node:events';
 
-const [bin,dir] = process.argv.slice(2);
+const [bin,dir,otherDevice='/dev/shm'] = process.argv.slice(2);
 fs.mkdirSync(dir,{recursive:true});
-const other=fs.mkdtempSync('/dev/shm/cjprof-copy-');
+const other=fs.mkdtempSync(path.join(otherDevice,'cjprof-copy-'));
 const bytes=Buffer.alloc(140001, 42);
 const source=path.join(dir,'item_data.dat');
 const child=spawn(process.execPath,['-e',`process.on('SIGUSR1',()=>require('fs').writeFileSync('item_data.dat',Buffer.alloc(140001,42))); console.log('ready'); setInterval(()=>{},1000)`],{cwd:dir,stdio:['ignore','pipe','inherit']});
@@ -33,7 +33,7 @@ const previous=Buffer.from('previous dump');
 for(const phase of ['before-publish','after-publish']){
   const root=fs.mkdtempSync(path.join(dir,'permissions-'));
   const cwd=path.join(root,'producer'),ready=path.join(root,'ready');
-  const dstDir=fs.mkdtempSync('/dev/shm/cjprof-target-');
+  const dstDir=fs.mkdtempSync(path.join(otherDevice,'cjprof-target-'));
   const target=path.join(dstDir,'dump'),src=path.join(cwd,'item_data.dat');
   fs.mkdirSync(cwd);fs.mkdirSync(ready);
   fs.writeFileSync(target,previous);fs.writeFileSync(path.join(ready,'item_data.dat'),bytes);

@@ -45,4 +45,3 @@ SDK 已包含所需的 MinGW 工具链文件时可省略 `--target-sysroot`，�
 - `tests/public/compiler-reference.mjs`：实际对象未定义引用与已链接定义同名，验证两端及文件行消费者。
 - `tests/public/recovery-contract.mjs`：CLI、错误退出、重复映射、CRLF、Windows 路径、过滤、文件行及完整语法分支矩阵；可传旧工具做有限差分。
 - `tests/public/symbol-corpus.mjs`：真实 cjc ELF 的全部适用符号，经公开 map/trace 入口，与固定原生语法参考逐符号比较。
-- `tests/public/demangler-probe.cj`：直接测试产品所用同一模块的类型 API，用既有 primitive-types 测试验证裸 D 拒绝及 Dh/i 独立控制。此装置不安装。

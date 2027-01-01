@@ -622,7 +622,7 @@ check('ratchet-diff-invalid-baseline-fails-closed', () => {
   assert.equal(r.status, 1);
 });
 
-check('zh-locale-diagnostics-and-ratchet', () => {
+check('zh-locale-test-diagnostics', () => {
   const {root, src, report} = setupCase('zh-tst', ALL_TST, {
     'a_test.cj': `@Test
 class S {

@@ -2,6 +2,8 @@
 // Checks language selection of the built tool: '--lang', the environment and invalid values.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -13,10 +15,10 @@ const text = {
   wrong: {en: 'unexpected heap operand extra', zh: 'heap 命令不接受的参数 extra'},
 };
 
-function run(args, env = {}) {
+function run(args, env = {}, cwd) {
   const clean = {...process.env};
   for (const name of ['CJCJ_LANG', 'LC_ALL', 'LC_MESSAGES', 'LANG']) delete clean[name];
-  const result = spawnSync(tool, args, {env: {...clean, ...env}, encoding: 'utf8', timeout: 60000});
+  const result = spawnSync(tool, args, {cwd, env: {...clean, ...env}, encoding: 'utf8', timeout: 60000});
   assert.equal(result.error, undefined);
   return {code: result.status, out: result.stdout, all: result.stdout + result.stderr};
 }
@@ -74,9 +76,11 @@ test('an invalid or missing --lang value fails cleanly', () => {
     assert.doesNotMatch(result.all, /[Ee]xception|\bat /);
   }
 });
-test('arguments of the profiled command are not interpreted', () => {
+test('arguments of the profiled command are not interpreted', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cjprof-lang-'));
+  t.after(() => fs.rmSync(cwd, {recursive: true, force: true}));
   for (const args of [['record', '--', 'true', '--lang=invalid'], ['record', '-f', '100', 'true', '--lang=invalid']]) {
-    assert.doesNotMatch(run(args).all, /option '--lang'/);
+    assert.doesNotMatch(run(args, {}, cwd).all, /option '--lang'/);
   }
-  assert.match(run(['record', '-f', '100', '--lang=invalid', 'true']).all, /option '--lang'/);
+  assert.match(run(['record', '-f', '100', '--lang=invalid', 'true'], {}, cwd).all, /option '--lang'/);
 });

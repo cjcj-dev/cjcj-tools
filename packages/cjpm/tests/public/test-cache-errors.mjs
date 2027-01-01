@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-const [exeArg, outArg, phase = 'candidate'] = process.argv.slice(2);
+const [exeArg, outArg] = process.argv.slice(2);
 assert(exeArg && outArg);
 const exe=path.resolve(exeArg),out=path.resolve(outArg);
 // Explicit opt-in: the caller owns this private SDK exclusively for the test.
@@ -34,7 +34,7 @@ const knownCases=['skip-build','preserved-mtime','compiler-launch','dummy-failur
 const selected=process.env.CJPM_REGRESSION_CASES?.split(',')??knownCases;
 assert(selected.length>0&&selected.every(name=>knownCases.includes(name)),'unknown or empty regression filter');
 const assertExit=(p,rc)=>{assert.equal(p.error,undefined);assert.equal(p.signal,null);assert(Number.isInteger(p.status));assert.equal(p.status,rc);};
-const save=()=>{fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({phase,commands,checks,failures,completed},null,2));};
+const save=()=>{fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({commands,checks,failures,completed},null,2));};
 function check(name, body) {
  try {body();checks.push({name,pass:true});}
  catch(e){checks.push({name,pass:false,error:e.message});throw e;}
@@ -365,5 +365,5 @@ testcase('dummy-generation',()=>{
 });
 check('selected-cases-completed',()=>{assert(completed.length>0);assert.deepEqual([...completed].sort(),[...new Set(selected)].sort());});
 save();
-console.log(JSON.stringify({phase,failed:failures,checks:checks.length,completed}));
+console.log(JSON.stringify({failed:failures,checks:checks.length,completed}));
 process.exit(failures.length?1:0);

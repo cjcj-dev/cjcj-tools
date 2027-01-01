@@ -15,4 +15,6 @@ node build.mjs test --tool cjlint --suite tests/controls-test.mjs -- \
   --prefix "$work/lint" --work "$work/controls"
 ```
 
+替换 `--suite` 可运行其他测试，每个套件使用独立的新工作目录。`changed-lines-test.mjs` 在临时 Git 仓库中检查 `--ratchet-diff` 的改动行筛选，`test-rules-and-baselines.mjs` 检查测试规则和 JSON 基线比较。
+
 `product-test.mjs` 支持 `--rules`、`--case` 和 `--cli-only`。涉及 stdx 的用例还需通过 `--import-path` 指定与前端兼容的 stdx 模块目录。规则配置和告警屏蔽方法见[开发者指南](../doc/developer_guide_zh.md)。

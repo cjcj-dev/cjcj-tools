@@ -20,10 +20,10 @@ import ohos.ark_interop_helper.*
 import ohos.base.*
 
 
-/*interface AutoGenType0Inissue_issue6 {
+/*interface AutoGenType0Inissue_optional_index_signature {
     }*/
 
-public open class AutoGenType0Inissue_issue6 {
+public open class AutoGenType0Inissue_optional_index_signature {
     protected init() {
     }
     
@@ -33,9 +33,9 @@ public open class AutoGenType0Inissue_issue6 {
         obj.toJSValue()
     }
     
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_issue6 {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_optional_index_signature {
         let obj = input.asObject()
-        AutoGenType0Inissue_issue6(
+        AutoGenType0Inissue_optional_index_signature(
         
         )
     }
@@ -50,14 +50,14 @@ public class UserInfoManager {
     protected UserInfoManager(var arkts_object: JSObject) { }
     
     
-    public mut prop userPreferences: ?AutoGenType0Inissue_issue6 {
+    public mut prop userPreferences: ?AutoGenType0Inissue_optional_index_signature {
         get() {
-            checkThreadAndCall < ?AutoGenType0Inissue_issue6 >(getMainContext()) {
+            checkThreadAndCall < ?AutoGenType0Inissue_optional_index_signature >(getMainContext()) {
                 ctx: JSContext =>
                 if (arkts_object["userPreferences"].isNull()) {
-                    None < AutoGenType0Inissue_issue6 >
+                    None < AutoGenType0Inissue_optional_index_signature >
                 } else {
-                    AutoGenType0Inissue_issue6.fromJSValue(ctx, arkts_object["userPreferences"])
+                    AutoGenType0Inissue_optional_index_signature.fromJSValue(ctx, arkts_object["userPreferences"])
                 }
             }
         }

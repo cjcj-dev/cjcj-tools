@@ -35,8 +35,8 @@ for (const organization of ['', 'org']) {
   if (!fixtures) {
   await fs.mkdir(repo, { recursive: true });
   await command(repo, ['git', 'init', '-b', 'first']);
-  await command(repo, ['git', 'config', 'user.name', 'Zxilly']);
-  await command(repo, ['git', 'config', 'user.email', 'zxilly@outlook.com']);
+  await command(repo, ['git', 'config', 'user.name', 'Dependency Test']);
+  await command(repo, ['git', 'config', 'user.email', 'test@example.org']);
   await write(path.join(repo, 'cjpm.toml'), `[package]\nname = "dep"\norganization = "${organization}"\nversion = "1.0.0"\ncjc-version = "1.0.0"\noutput-type = "static"\n`);
   await write(path.join(repo, 'src/lib.cj'), `package ${fullName}\npublic func value(): Int64 { 11 }\n`);
   await command(repo, ['git', 'add', '.']);

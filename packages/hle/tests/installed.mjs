@@ -5,20 +5,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-const [prefix,sdk,out,mode='normal',nativeBody]=process.argv.slice(2);
-if(!prefix||!sdk||!out)throw Error('usage: installed.mjs prefix sdk fresh-evidence [normal|failure|control]');
+const [prefix,sdk,out,mode='normal']=process.argv.slice(2);
+if(!prefix||!sdk||!out||!['normal','failure','nested','flat-directory'].includes(mode))
+ throw Error('usage: installed.mjs prefix sdk work [normal|failure|nested|flat-directory]');
 fs.mkdirSync(out,{recursive:true});
 const caller=path.join(out,'unrelated cwd');fs.mkdirSync(caller);
-// Isolated product-cut arms may select the normally built native CLI body;
-// normal installed/unpacked runs use the standalone public CLI with its
-// own binary-relative dependencies and runtime.
-const hle=nativeBody??path.join(prefix,'bin/hle'),cjbind=path.join(prefix,'dtsparser/node_modules/.bin/cjbind');
+const hle=path.join(prefix,'bin/hle'),cjbind=path.join(prefix,'dtsparser/node_modules/.bin/cjbind');
 const env={...process.env,CANGJIE_HOME:sdk,PATH:'/usr/bin:/bin',LD_LIBRARY_PATH:'',LD_PRELOAD:'',LD_AUDIT:''};
 const rows=[];
 function run(name,argv,{compiler=false,expect=0}={}) {
- if(nativeBody&&argv[0]===hle&&!argv.includes('-b'))argv=[...argv,'-b',cjbind];
  const started=new Date().toISOString(),stdout=fs.openSync(path.join(out,name+'.stdout'),'wx'),stderr=fs.openSync(path.join(out,name+'.stderr'),'wx');
- const e={...env,...((compiler||(nativeBody&&argv[0]===hle))?{PATH:sdk+'/bin:/usr/bin:/bin',LD_LIBRARY_PATH:sdk+'/runtime/lib/linux_x86_64_cjnative:'+sdk+'/tools/lib'}:{})};
+ const e=compiler?{...env,PATH:sdk+'/bin:/usr/bin:/bin',LD_LIBRARY_PATH:sdk+'/runtime/lib/linux_x86_64_cjnative:'+sdk+'/tools/lib'}:env;
  const r=spawnSync(argv[0],argv.slice(1),{cwd:caller,env:e,stdio:['ignore',stdout,stderr]});fs.closeSync(stdout);fs.closeSync(stderr);
  rows.push({name,argv,cwd:caller,started,ended:new Date().toISOString(),rc:r.status,signal:r.signal,error:r.error?.message??null});fs.writeFileSync(path.join(out,'commands.json'),JSON.stringify(rows,null,2));
  assert.equal(r.signal,null,name);assert.equal(r.error,undefined,name);
@@ -27,9 +24,8 @@ function run(name,argv,{compiler=false,expect=0}={}) {
 }
 // Exercise directory traversal through the installed CLI and real cjbind. Each
 // header has a distinct basename: this tests recursion, not output collisions.
-if(['nested','nested-only','nested-failure','flat-directory'].includes(mode)) {
- const cases=mode==='nested'?['only','mixed','bad']:
-  [mode==='nested-only'?'only':mode==='nested-failure'?'bad':'flat'];
+if(mode==='nested'||mode==='flat-directory') {
+ const cases=mode==='nested'?['only','mixed','bad']:['flat'];
  for(const kind of cases) {
   const base=path.join(out,kind),headers=path.join(base,'headers'),gen=path.join(base,'generated');
   fs.mkdirSync(headers,{recursive:true});fs.mkdirSync(gen);
@@ -81,14 +77,12 @@ if(mode==='failure') {
  console.log('HLE_CHILD_FAILURE_TARGET_PASS');
 } else {
  run('default-bindings',[hle,'-c','-i',input+'/api.h','-o',generated,'--module-name','hle_case']);
- if(mode==='normal') {
-  const explicit=path.join(out,'explicit'),directory=path.join(out,'directory');fs.mkdirSync(explicit);fs.mkdirSync(directory);
-  run('explicit-bindings',[hle,'-c','-i',input+'/api.h','-o',explicit,'--module-name','hle_case','-b',cjbind]);
-  assert.equal(fs.readFileSync(explicit+'/api.cj','utf8'),fs.readFileSync(generated+'/api.cj','utf8'));
-  run('directory-bindings',[hle,'-c','-d',input,'-o',directory,'--module-name','hle_case']);
-  for(const name of ['api.cj','extra.cj'])assert(fs.statSync(directory+'/'+name).size>0);
-  run('missing-generator',[hle,'-c','-i',input+'/api.h','-o',generated,'--module-name','hle_case','-b',out+'/missing-cjbind'],{expect:'nonzero'});
- }
+ const explicit=path.join(out,'explicit'),directory=path.join(out,'directory');fs.mkdirSync(explicit);fs.mkdirSync(directory);
+ run('explicit-bindings',[hle,'-c','-i',input+'/api.h','-o',explicit,'--module-name','hle_case','-b',cjbind]);
+ assert.equal(fs.readFileSync(explicit+'/api.cj','utf8'),fs.readFileSync(generated+'/api.cj','utf8'));
+ run('directory-bindings',[hle,'-c','-d',input,'-o',directory,'--module-name','hle_case']);
+ for(const name of ['api.cj','extra.cj'])assert(fs.statSync(directory+'/'+name).size>0);
+ run('missing-generator',[hle,'-c','-i',input+'/api.h','-o',generated,'--module-name','hle_case','-b',out+'/missing-cjbind'],{expect:'nonzero'});
  fs.writeFileSync(path.join(out,'api.c'),'#include "headers/api.h"\nstatic int value=43; int hle_answer(int x){return x+1;} struct HlePoint hle_point(long x,long y){struct HlePoint p={x,y};return p;} int *hle_pointer(void){return &value;}\n');
  fs.writeFileSync(path.join(generated,'consumer.cj'),'package hle_case\nmain() {\n unsafe {\n  if (hle_answer(41) != 42) { return 41 }\n  let p = hle_point(17, 25)\n  if (p.x + p.y != 42) { return 42 }\n  if (hle_pointer().read() != 43) { return 43 }\n }\n println("HLE_REAL_C_TARGET scalar=42 struct=42 pointer=43")\n return 0\n}\n');
  run('c-compile',['cc','-c',out+'/api.c','-o',out+'/api.o']);

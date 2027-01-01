@@ -18,31 +18,51 @@ package my_module
 import ohos.ark_interop.*
 import ohos.ark_interop_helper.*
 import ohos.base.*
-import std.collection.{ HashMap }
 
-public enum AutoGenType0Inissue_issue2 {
-    | STRING(String)
+public enum AutoGenType0Inissue_generic_method_union {
     | NUMBER(Float64)
+    | STRING(String)
     
     public func toJSValue(context: JSContext): JSValue {
         match(this) {
-            case STRING(x) => context.string(x).toJSValue()
             case NUMBER(x) => context.number(x).toJSValue()
+            case STRING(x) => context.string(x).toJSValue()
         }
     }
-    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_issue2 {
+    public static func fromJSValue(context: JSContext, input: JSValue): AutoGenType0Inissue_generic_method_union {
         
-        if (input.isString()) {
-            return STRING(String.fromJSValue(context, input))
-        } 
         if (input.isNumber()) {
             return NUMBER(Float64.fromJSValue(context, input))
-        } 
+        }  
+        if (input.isString()) {
+            return STRING(String.fromJSValue(context, input))
+        }
         throw Exception("unsupport type!")
     }
 }
 
 
-public type TB700 = Option<HashMap<String, AutoGenType0Inissue_issue2>>
+/*class ExportKeyword DeclareKeyword C {
+    f(p:T): number | String
+    }*/
 
+public class C {
+    protected C(var arkts_object: JSObject) { }
+    
+    
+    /**
+	 * @brief f(p:T): number | String
+	 */
+    public func f < T >(p: T): AutoGenType0Inissue_generic_method_union where T <: JSInteropType<T> {
+        jsObjApiCall < AutoGenType0Inissue_generic_method_union >( arkts_object, "f", { ctx =>[p.toJSValue(ctx)] }) { ctx, info => AutoGenType0Inissue_generic_method_union.fromJSValue(ctx, info) }
+    }
+    
+    func toJSValue(_: JSContext): JSValue {
+        arkts_object.toJSValue()
+    }
+    
+    static func fromJSValue(_: JSContext, input: JSValue): C {
+        C(input.asObject())
+    }
+}
 

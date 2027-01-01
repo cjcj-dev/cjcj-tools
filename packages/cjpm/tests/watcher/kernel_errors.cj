@@ -5,7 +5,6 @@ import std.fs.*
 import std.convert.*
 import std.collection.*
 import std.sync.*
-import std.time.*
 
 foreign {
     func readlink(path: CString, buffer: CPointer<UInt8>, size: UIntNative): IntNative

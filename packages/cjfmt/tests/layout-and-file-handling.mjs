@@ -5,7 +5,7 @@ import {spawnSync} from 'node:child_process';
 
 const [binary, work] = process.argv.slice(2);
 fs.mkdirSync(work, {recursive:true});
-const root = fs.mkdtempSync(path.join(work, 'upstream-'));
+const root = fs.mkdtempSync(path.join(work, 'format-'));
 const file = name => path.join(root, name);
 const read = name => fs.readFileSync(file(name), 'utf8');
 const write = (name, value) => fs.writeFileSync(file(name), value);
@@ -134,4 +134,4 @@ assert(formattedLarge.includes('func f1499(a: Int64, b: Int64): Int64 {'));
 assert(elapsedMs < 10000, `Expected linear formatting on 6000-line file, took ${elapsedMs.toFixed(1)} ms`);
 run(0, '-f', 'large.cj');
 assert.equal(read('large.cj'), formattedLarge);
-console.log('Upstream formatter checks passed', checks, `large6000=${elapsedMs.toFixed(1)}ms`);
+console.log('Layout and file handling checks passed', checks, `large6000=${elapsedMs.toFixed(1)}ms`);

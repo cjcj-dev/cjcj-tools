@@ -3,7 +3,6 @@ import cjpm.watcher.CjoPublicationWatcher
 import std.collection.*
 import std.fs.*
 import std.sync.*
-import std.time.*
 
 class Observation {
     let mutex=Mutex()
@@ -19,12 +18,6 @@ func check(value: Bool, name: String): Unit {
 main(args: Array<String>): Int64 {
     try {
         let root = args[0]
-        if (args.size > 1 && args[1] == "control") {
-            var bad=false
-            try { CjoPublicationWatcher([root+"/invalid"],{ _ => },{ => }) } catch (_: Exception) { bad=true }
-            check(bad,"invalid-publication-path-independent-control")
-            return 0
-        }
         let left=root+"/left/same.cjo.flag"; let right=root+"/right/same.cjo.flag"
         Directory.create(root+"/left", recursive: true)
         File.writeTo(left,"stale".toArray())

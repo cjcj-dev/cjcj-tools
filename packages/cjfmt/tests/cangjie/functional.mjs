@@ -28,6 +28,8 @@ await fs.writeFile(work+'/chain-length.toml',defaultConfig.replace('Length = 120
 await fs.writeFile(work+'/chain-disabled.toml',defaultConfig.replace('Length = 120','Length = 25').replace('OverLineLength = true','OverLineLength = false'));
 const chainInput='class A{func next():A{return this}\nfunc value():Int64{return 7}}\nmain(){let a=A()\nprintln(a.next().next().value())}\n';
 const cases=[
+ {name:'asm-trailing-comment',input:await fs.readFile(new URL('./assembly-and-annotations.cj',import.meta.url),'utf8'),
+  output:'7',cjcArgs:['--experimental','--enable-local-mode'],pattern:/"mov \{dst\}, \{src\}", \/\/ preserve asm comment/},
  {name:'enum-inline',input:'enum E{| A | B}\nmain(){println(7)}\n',expected:'enum E {\n    | A | B\n}\n\nmain() {\n    println(7)\n}\n',output:'7'},
  {name:'enum-multiline',input:'enum E{\n| A\n| B\n}\nmain(){println(7)}\n',pattern:/\| A\n    \| B/,output:'7'},
  {name:'builtin-annotation',input:'@When[os == "Linux"] func value():Int64{return 7}\nmain(){println(value())}\n',pattern:/@When\[os == "Linux"\]\nfunc value/,output:'7'},
@@ -79,7 +81,7 @@ const cases=[
  {name:'named-argument',input:'func value(n!:Int64=7):Int64{return n}\nmain(){println(value(n:7))}\n',output:'7',pattern:/n!: Int64 = 7/},
  {name:'blank-line',input:'main(){let n=7\n\n\nprintln(n)}\n',expected:'main() {\n    let n = 7\n\n    println(n)\n}\n',output:'7'},
  {name:'annotated-import',input:'import std.collection.*\n@When[os == "Windows"]\nimport std.unittest.*\nmain(){println(7)}\n',output:'7',pattern:/import std.collection.\*\n@When/},
- {name:'asm-and-runtime-annotations-r2g',input:'@RuntimeFn @NoHeapAlloc @NoStackGrow func leaf(value:Int64):Int64{return value}\n@When[os == "JS"] @JS[module: "./host.mjs"] foreign func host():Int64\n@When[os == "JS"] @JSExport public func exported():Int64{return 1}\n@C[align:16] struct Aligned{var value:Int64=0}\n@C[packed] struct Packed{var value:Int64=0}\nfunc modal(value:Int64 @local!):Int64 @local? { value }\nunsafe func demo(value:Int64):Unit{var output:Int64=0\nasm(\n"mov {dst}, {src}",\n// preserve asm comment\ndst=out("rax") output,\nsrc=in(reg) value,\noptions(nomem,nostack),\nclobber_abi("C")\n)}\n@When[arch == "x86_64"]\nglobalAsm(\n".text",\n"nop",\noptions(att_syntax)\n)\nmain(){println(leaf(7))}\n',output:'7',cjcArgs:['--experimental','--enable-local-mode'],pattern:/\basm\(\n"mov \{dst\}, \{src\}"[\s\S]*preserve asm comment[\s\S]*options\(nomem,nostack\)[\s\S]*clobber_abi\("C"\)[\s\S]*\bglobalAsm\(/},
+ {name:'asm-and-runtime-annotations',input:'@RuntimeFn @NoHeapAlloc @NoStackGrow func leaf(value:Int64):Int64{return value}\n@When[os == "JS"] @JS[module: "./host.mjs"] foreign func host():Int64\n@When[os == "JS"] @JSExport public func exported():Int64{return 1}\n@C[align:16] struct Aligned{var value:Int64=0}\n@C[packed] struct Packed{var value:Int64=0}\nfunc modal(value:Int64 @local!):Int64 @local? { value }\nunsafe func demo(value:Int64):Unit{var output:Int64=0\nasm(\n"mov {dst}, {src}",\n// preserve asm comment\ndst=out("rax") output,\nsrc=in(reg) value,\noptions(nomem,nostack),\nclobber_abi("C")\n)}\n@When[arch == "x86_64"]\nglobalAsm(\n".text",\n"nop",\noptions(att_syntax)\n)\nmain(){println(leaf(7))}\n',output:'7',cjcArgs:['--experimental','--enable-local-mode'],pattern:/\basm\(\n"mov \{dst\}, \{src\}"[\s\S]*preserve asm comment[\s\S]*options\(nomem,nostack\)[\s\S]*clobber_abi\("C"\)[\s\S]*\bglobalAsm\(/},
  {name:'foreign-block',input:'foreign{func abs(n:Int32):Int32\nfunc labs(n:Int64):Int64}\nmain(){unsafe{println(abs(-7))}}\n',output:'7',pattern:/foreign \{\n\s+func abs/},
  {name:'chain-threshold',input:chainInput,config:'chain-threshold.toml',output:'7',pattern:/a\.next\(\)\.next\(\)\.value\(\)/},
  {name:'chain-length',input:chainInput,config:'chain-length.toml',output:'7',pattern:/a\n\s+\.next/},
@@ -105,7 +107,9 @@ for(const item of cases){
  const compiled=await run(item.name+'-compile',[cjc,...(item.cjcArgs??[]),first,'--set-runtime-rpath','-o',executable]);
  if(compiled.status===0){const p=await run(item.name+'-run',[executable]);await check(item.name+'-semantics',()=>assert.equal(p.stdout.trim(),item.output));}
 }
-await run('help',[fmt,'-h']);await run('version',[fmt,'-v']);
+await run('help',[fmt,'-h']);
+const version=await run('version',[fmt,'-v']);
+await check('version-banner',()=>assert.match(version.stdout,/cjfmt Version:/));
 for(const [name,args] of [['no-input',[]],['unknown',['-x']],['missing-option-value',['-f']],['missing-file',['-f',work+'/absent.cj']],['wrong-extension',['-f',work+'/wrong.txt']],['bad-region',['-f',work+'/basic.cj','-l','3:1']],['region-overflow',['-f',work+'/basic.cj','-l','1:99999999999999999999999999']]])await run(name,[fmt,...args],1);
 const malformed='main( {\n';await fs.writeFile(work+'/malformed.cj',malformed);
 await run('parse-failure-preserved',[fmt,'-f',work+'/malformed.cj','-o',work+'/malformed-out.cj']);
