@@ -555,7 +555,7 @@ public class Parser {
             if (isImplicit(keyContext)) {
                 removeImplicit(keyContext)
                 // Inline tables use a temporary table context while parsing their array literal.
-                if ((value as TomlArray).isSome() && (hash[key] as TomlArray).isSome()) {
+                if (value is TomlArray && hash[key] is TomlArray) {
                     hash.put(key, value)
                 }
                 return

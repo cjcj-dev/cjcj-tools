@@ -78,7 +78,7 @@ func scriptPinCannotChangeSourceOrOverrideManifest(): Unit {
         @Assert(creatLockFile(cfg.modulePath, lock))
         cfg.scriptDep["demo"] = DepInfo("./local")
         let local = getScriptDeps(cfg, false).getOrThrow()["demo"]
-        @Assert(local.path.getOrThrow(), "./local")
+        @Assert(local.path, Some("./local"))
         let declared = DepInfo()
         declared.git = pin.git
         declared.branch = "other"
@@ -490,8 +490,7 @@ func scanCjoCacheInvalidatesOnSameSecondReplacementAndTestModeToggle(): Unit {
         cached.sourceFingerprint = validFingerprint
         dm.binDepCacheMap.add(cjoPath, cached)
         let hit = dm.scanCjoInfo(cjoPath, false)
-        @Assert(hit.isSome())
-        @Assert(hit.getOrThrow().packageName, "demo")
+        @Assert(hit?.packageName, Some("demo"))
 
         // 3. Toggling isTest=true misses cache (does not reuse non-test entry).
         @Assert(dm.scanCjoInfo(cjoPath, true).isNone())
@@ -687,9 +686,8 @@ func scriptDepLinkUsesHostTargetNotRestoredCrossCompileTarget(): Unit {
         buildConfig.packageList = PackageList([item])
         buildConfig.resolveItemMap["helper"] = item
 
-        let linkArgs = getScriptDepLink(scratch.toString(), buildConfig)
-        @Assert(linkArgs.isSome())
-        let joined = String.join(linkArgs.getOrThrow().toArray(), delimiter: " ")
+        let linkArgs = getScriptDepLink(scratch.toString(), buildConfig) ?? throw Exception("Expected script link arguments")
+        let joined = String.join(linkArgs.toArray(), delimiter: " ")
         @Assert(!joined.contains(".wasm"))
     } finally {
         crossCompileTarget = prevCross

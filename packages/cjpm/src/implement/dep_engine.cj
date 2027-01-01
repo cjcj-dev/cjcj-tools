@@ -566,8 +566,7 @@ public class DepAnalysisEngine {
             let dep = DepInfo.deserialize(depModule.sourceInfo.serialize())
             dep.pathDepInGit = depModule.sourceInfo.pathDepInGit
             let names = HashSet<String>()
-            if (dep.isCenterRepoDep()) {
-                let version = dep.version.getOrThrow()
+            if (let Some(version) <- dep.registryVersion()) {
                 dep.source = "registry+${this.depot.baseUrl}"
                 let checksum = this.indexMap[name][version].sha256sum.toAsciiLower()
                 dep.checksum = if (checksum.isEmpty()) { "" } else { "sha256:${checksum}" }
@@ -813,7 +812,7 @@ public class DepRecord {
     public func getNextAvailable(lockRepoDepMap: HashMap<String, DepInfo>): String {
         // if any version is locked, use it first
         if (let Some(locked) <- lockRepoDepMap.get(this.fullName)) {
-            let lockedVersion = locked.version.getOrThrow()
+            let lockedVersion = locked.version ?? throw NoneValueException("Missing locked version for ${fullName}")
             if (this.available.contains(lockedVersion) && !this.banned.contains(lockedVersion)) {
                 return lockedVersion
             }

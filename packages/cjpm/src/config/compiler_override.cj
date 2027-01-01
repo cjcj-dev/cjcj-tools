@@ -54,22 +54,21 @@ func overriddenCjcPath(): ?String {
 public func extractCompilerOption(args: Array<String>): ?Array<String> {
     let rest = ArrayList<String>()
     var selected: ?String = None
-    var index = 0
-    while (index < args.size) {
-        let arg = args[index]
-        index++
+    let options = args.iterator()
+    while (let Some(arg) <- options.next()) {
         if (arg == "--") {
-            rest.add(all: args[index - 1..])
+            rest.add(arg)
+            for (remaining in options) { rest.add(remaining) }
             break
         }
         if (arg == CJC_OPTION) {
-            if (index >= args.size) {
+            if (let Some(nextArg) <- options.next()) {
+                selected = nextArg
+            } else {
                 eprintln(tr("Error: the '--cjc' option needs the path of a compiler",
                     "错误：选项 '--cjc' 需要编译器路径"))
                 return None
             }
-            selected = args[index]
-            index++
             continue
         }
         if (arg.startsWith("${CJC_OPTION}=")) {
@@ -77,9 +76,8 @@ public func extractCompilerOption(args: Array<String>): ?Array<String> {
             continue
         }
         rest.add(arg)
-        if (takesRawValue(arg) && index < args.size) {
-            rest.add(args[index])
-            index++
+        if (takesRawValue(arg) && (let Some(raw) <- options.next())) {
+            rest.add(raw)
         }
     }
     if (!selectCompiler(selected)) {

@@ -13,6 +13,14 @@ import stdx.serialization.serialization.*
 const TYPE_ERR_INFO: String = "  - incompatible import type, only one of 'path' or 'git' is allowed"
 const TYPE_ERR_INFO_ZH: String = "  - 导入类型不兼容，'path' 与 'git' 只能指定其一"
 
+func replaceDependencyPaths(groups: Array<HashMap<String, DepInfo>>): Unit {
+    for (deps in groups) {
+        for (dep in deps.values()) {
+            dep.path = dep.path.map { path => replaceEnvVars(path) }
+        }
+    }
+}
+
 public class DepInfo <: Serializable<DepInfo> & Equatable<DepInfo> {
     public var version: ?String = None
     public var path: ?String = None
@@ -68,7 +76,11 @@ public class DepInfo <: Serializable<DepInfo> & Equatable<DepInfo> {
     }
 
     public func isCenterRepoDep(): Bool {
-        return this.version.isSome() && this.path.isNone() && this.git.isNone()
+        registryVersion().isSome()
+    }
+
+    public func registryVersion(): ?String {
+        if (isPathDep() || isGitDep()) { None } else { version }
     }
 
     public func isPathDep(): Bool {
@@ -80,26 +92,20 @@ public class DepInfo <: Serializable<DepInfo> & Equatable<DepInfo> {
     }
 
     func isSameDep(other: DepInfo): String {
-        if (this.isPathDep()) {
-            if (this.path == other.path) {
+        if ((let Some(left) <- path) && (let Some(right) <- other.path)) {
+            if (left == right || pathInWorkspace == other.path || other.pathInWorkspace == path) {
                 return ""
             }
-            if (this.pathInWorkspace.isSome() && this.pathInWorkspace == other.path) {
-                return ""
-            }
-            if (other.pathInWorkspace.isSome() && this.path == other.pathInWorkspace) {
-                return ""
-            }
-            return "  - ${this.path.getOrThrow()}\n  - ${other.path.getOrThrow()}"
+            return "  - ${left}\n  - ${right}"
         } else if (this.isGitDep()) {
             let sameBranchSpecified = this.branch == other.branch
             let sameTagSpecified = this.tag == other.tag
             // for commitId it is ok to have one of them unspecified because it can be saved only in lock file
             let sameCommitSpecified = this.commitId.isNone() || other.commitId.isNone() ||
                 this.hasSameCommit(other)
-            let sameGitSpecified = this.git.isSome() && checkGitUrl(this.git, other.git) && sameCommitSpecified &&
+            let sameGitSpecified = checkGitUrl(this.git, other.git) && sameCommitSpecified &&
                 sameBranchSpecified && sameTagSpecified
-            if (this.isGitDep() && !sameGitSpecified) {
+            if (!sameGitSpecified) {
                 return tr("  - incompatible git dependency", "  - git 依赖不兼容")
             }
             return ""
@@ -125,7 +131,7 @@ public class DepInfo <: Serializable<DepInfo> & Equatable<DepInfo> {
     // 2. both are local, git or repository dependency, and with the same content
     // Arguments: (isReplaced, errInfo)
     public func isAlternative(other: DepInfo): (Bool, String) {
-        if (this.outputType.isSome() && other.outputType.isSome() && this.outputType != other.outputType) {
+        if ((let Some(left) <- outputType) && (let Some(right) <- other.outputType) && left != right) {
             return (false, tr("  - incompatible output type", "  - 输出类型不兼容"))
         }
 
@@ -194,10 +200,9 @@ extend DataModelStruct {
 
 extend<T> Option<T> {
     public func updatedWith(other: ?T): Option<T> {
-        if (other.isSome()) {
-            other
-        } else {
-            this
+        match (other) {
+            case Some(_) => other
+            case None => this
         }
     }
 }

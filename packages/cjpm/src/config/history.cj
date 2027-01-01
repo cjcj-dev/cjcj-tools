@@ -295,8 +295,8 @@ public func getExtraRuntimePaths(): Array<String> {
             maybeCangjieHome = cjcBinFileInfo?.path.toString()
         }
     }
-    if (maybeCangjieHome.isSome() && !maybeCangjieHome.getOrThrow().isEmpty()) {
-        return [Path("${maybeCangjieHome.getOrThrow()}/runtime/lib/darwin_${currentArch}_cjnative").toString()]
+    if (let Some(home) <- maybeCangjieHome && !home.isEmpty()) {
+        return [Path("${home}/runtime/lib/darwin_${currentArch}_cjnative").toString()]
     }
     return Array<String>()
 }

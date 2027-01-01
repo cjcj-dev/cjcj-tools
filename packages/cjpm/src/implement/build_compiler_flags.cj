@@ -27,16 +27,15 @@ private let CJC_STRING_OPTIONS = HashSet<String>([
 
 func hasLtoCompileOption(option: String): Bool {
     let tokens = splitOptionTokens(option, shellComments: true)
-    var i = 0
-    while (i < tokens.size) {
-        let token = tokens[i]
+    let options = tokens.iterator().enumerate()
+    while (let Some((i, token)) <- options.next()) {
         if (token == "--lto=thin" || token == "--lto=full") {
             return true
         }
         if (token == "--lto" && i + 1 < tokens.size && (tokens[i + 1] == "thin" || tokens[i + 1] == "full")) {
             return true
         }
-        i += if (CJC_STRING_OPTIONS.contains(token)) { 2 } else { 1 }
+        if (CJC_STRING_OPTIONS.contains(token)) { options.next() }
     }
     return false
 }
@@ -115,34 +114,36 @@ func compilerFlagsForTarget(flags: Collection<String>, target: String, secondary
     let isWasm = isWasmTarget(target)
     let isComponent = isWasmComponentTarget(target)
     let isWasip3 = isWasmWasip3Target(target)
-    let items = flags.iterator() |> collectArray
+    let items = flags.iterator()
     let filtered = ArrayList<String>()
-    var i: Int64 = 0
-    while (i < items.size) {
-        let flag = items[i]
-        if (flag == "--wasm-async" && !isWasip3) { i += 1; continue }
+    var skipPgoPath = false
+    while (let Some(flag) <- items.next()) {
+        if (skipPgoPath) {
+            skipPgoPath = false
+            if (!flag.startsWith("-")) { continue }
+        }
+        if (flag == "--wasm-async" && !isWasip3) { continue }
         if ((flag == "--wasm-jspi" || flag == "--wasm-stack-switching" ||
-            flag == "--wasm-wide-arithmetic" || flag == "--wasm-fp16") && !isWasm) { i += 1; continue }
+            flag == "--wasm-wide-arithmetic" || flag == "--wasm-fp16") && !isWasm) { continue }
         if (isWasmComponentOption(flag) && !isComponent) {
-            i += if (!flag.contains("=") && i + 1 < items.size) { 2 } else { 1 }
+            if (!flag.contains("=")) { items.next() }
             continue
         }
         if ((flag == "--pgo-gen" || flag.startsWith("--pgo-gen=")) && isWasm) {
-            i += if (flag == "--pgo-gen" && i + 1 < items.size && !items[i + 1].startsWith("-")) { 2 } else { 1 }
+            skipPgoPath = flag == "--pgo-gen"
             continue
         }
         if (secondaryGuest) {
             if (flag == "--freestanding" || flag.startsWith("--runtime-abi=") ||
                 flag.startsWith("--target-features=") || flag.startsWith("--pgo-use=")) {
-                i += 1; continue
+                continue
             }
             if (["--runtime-abi", "--target-features", "--pgo-use"].contains(flag)) {
-                i += if (i + 1 < items.size) { 2 } else { 1 }
+                items.next()
                 continue
             }
         }
         filtered.add(flag)
-        i += 1
     }
     filtered
 }

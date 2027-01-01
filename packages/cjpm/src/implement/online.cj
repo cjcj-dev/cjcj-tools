@@ -26,8 +26,8 @@ func freshGitPathDep(depInfo: DepInfo, globalConfig: GlobalConfig): Unit {
 func getDepPath(name: String, depInfo: DepInfo, prePath: String, globalConfig: GlobalConfig): (Bool, Bool, String) {
     var depPath: String = ""
     var isOnlineDep: Bool = false
-    if (depInfo.isCenterRepoDep()) {
-        let (loadFlag, sourcePath) = processRepoDependencyModule(name, depInfo.version.getOrThrow(), prePath)
+    if (let Some(version) <- depInfo.registryVersion()) {
+        let (loadFlag, sourcePath) = processRepoDependencyModule(name, version, prePath)
         if (!loadFlag) {
             return (false, false, "")
         }

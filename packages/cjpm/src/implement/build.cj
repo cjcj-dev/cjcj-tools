@@ -329,7 +329,7 @@ func prepareResolvedPackages(buildConfig: BuildConfig, tomlInfo: TomlInfo, dm: D
                 pkg.pluginTarget = None
                 pkg.outputType = Dynamic
             } else {
-                let target = buildConfig.pluginTarget ?? pkg.pluginTarget.getOrThrow()
+                let target = buildConfig.pluginTarget ?? (pkg.pluginTarget ?? throw NoneValueException("Missing plugin target"))
                 pkg.pluginTarget = target
                 pkg.outputType = if (!pkg.isPluginRoot()) { Static } else if (target == "wasm") { Exe } else { Dynamic }
             }

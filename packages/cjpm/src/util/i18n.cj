@@ -82,24 +82,23 @@ public func applyLocaleOption(raw: String): Bool {
  */
 public func extractLocaleOption(args: Array<String>): ?Array<String> {
     let rest = ArrayList<String>()
-    var index = 0
-    while (index < args.size) {
-        let arg = args[index]
-        index++
+    let options = args.iterator()
+    while (let Some(arg) <- options.next()) {
         if (arg == "--") {
-            rest.add(all: args[index - 1..])
+            rest.add(arg)
+            for (remaining in options) { rest.add(remaining) }
             break
         }
         if (arg == LANG_OPTION || arg.startsWith("${LANG_OPTION}=")) {
             var value = arg.removePrefix(LANG_OPTION).removePrefix("=")
             if (arg == LANG_OPTION) {
-                if (index >= args.size) {
+                if (let Some(nextArg) <- options.next()) {
+                    value = nextArg
+                } else {
                     eprintln(tr("Error: the '--lang' option needs a value, expected auto, zh or en",
                         "错误：选项 '--lang' 需要一个值，可选值为 auto、zh 或 en"))
                     return None
                 }
-                value = args[index]
-                index++
             }
             if (!applyLocaleOption(value)) {
                 eprintln(tr("Error: invalid value '${value}' for option '--lang', expected auto, zh or en",
@@ -109,9 +108,8 @@ public func extractLocaleOption(args: Array<String>): ?Array<String> {
             continue
         }
         rest.add(arg)
-        if (takesRawValue(arg) && index < args.size) {
-            rest.add(args[index])
-            index++
+        if (takesRawValue(arg) && (let Some(raw) <- options.next())) {
+            rest.add(raw)
         }
     }
     return Some(rest.toArray())

@@ -119,24 +119,19 @@ func getForcedBinDepPath(binDepMap: HashMap<String, BinDeps>, binDepSet: HashSet
 
 func addForcedLibArgs(res: ArrayList<String>, allOptions: ArrayList<String>, compileTarget: String): Unit {
     if (compileTarget.contains("darwin") || compileTarget.contains("apple")) {
-        var pathSet = HashSet<String>()
-        var linkArr = ArrayList<String>()
-        var index = 0
-        var optionsNameSet = HashSet<String>()
-        while (index < allOptions.size) {
-            if (allOptions[index] != "-L") {
-                res.add("--link-options=-force_load ${allOptions[index]}")
-                index += 1
+        let pathSet = HashSet<String>()
+        let linkArr = ArrayList<String>()
+        let optionsNameSet = HashSet<String>()
+        let options = allOptions.iterator()
+        while (let Some(option) <- options.next()) {
+            if (option != "-L") {
+                res.add("--link-options=-force_load ${option}")
                 continue
             }
-            if (pathSet.add(allOptions[index + 1])) {
-                linkArr.add(allOptions[index])
-                linkArr.add(allOptions[index + 1])
-            }
-            if (optionsNameSet.add(allOptions[index + 2])) {
-                linkArr.add(allOptions[index + 2])
-            }
-            index += 3
+            let path = options.next() ?? throw IllegalStateException("Missing library search path")
+            let name = options.next() ?? throw IllegalStateException("Missing library name")
+            if (pathSet.add(path)) { linkArr.add(option); linkArr.add(path) }
+            if (optionsNameSet.add(name)) { linkArr.add(name) }
         }
         res.add(all: linkArr)
     } else {

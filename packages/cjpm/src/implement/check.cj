@@ -111,10 +111,8 @@ func checkAccessLevel(topoData: DepModel): Bool {
 
     var checkFlag: Bool = true
     for (subPkg in topoData.readyPkgs) {
-        if (!subPkg.contains(".")) {
-            continue
-        }
-        let parentPkg: String = getParentPkg(subPkg)
+        let pos = subPkg.lastIndexOf(".") ?? continue
+        let parentPkg = subPkg[..pos]
         if (!levelMap.contains(parentPkg) || !levelMap.contains(subPkg)) {
             continue
         }
@@ -123,11 +121,6 @@ func checkAccessLevel(topoData: DepModel): Bool {
         }
     }
     return checkFlag
-}
-
-func getParentPkg(subPkg: String): String {
-    let pos = subPkg.lastIndexOf(".").getOrThrow()
-    return subPkg[0..pos]
 }
 
 func checkParentChildPkg(parentPkg: String, parentLevel: String, subPkg: String, subLevel: String): Bool {

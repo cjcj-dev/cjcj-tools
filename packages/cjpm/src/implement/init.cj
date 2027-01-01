@@ -28,11 +28,7 @@ public func doInit(name: String, path: String, outputType: OutputType, initExper
         modPath = DIR_CURRENT
         rootPkgName = WORKSPACE_NAME
     } else {
-        try {
-            (rootPkgName, modPath) = initModule(name, path).getOrThrow()
-        } catch (_: NoneValueException) {
-            return false
-        }
+        (rootPkgName, modPath) = initModule(name, path) ?? return false
     }
 
     if (initWorkspace) {

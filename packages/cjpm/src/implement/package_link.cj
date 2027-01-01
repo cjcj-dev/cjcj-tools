@@ -197,26 +197,17 @@ func getMinimizedCLibLinkStr(cLibLinkMap: HashMap<String, ArrayList<String>>, cL
 
     let res = ArrayList<String>()
 
-    var index: Int64 = 0
+    let options = cLibLinkStr.iterator()
     let cLibPathSet: HashSet<String> = HashSet<String>()
     let cLibNameSet: HashSet<String> = HashSet<String>()
-    while (index < cLibLinkStr.size) {
-        if (cLibLinkStr[index] == "-L") {
-            if (index + 1 < cLibLinkStr.size && !cLibPathSet.contains(cLibLinkStr[index + 1])) {
-                res.add(cLibLinkStr[index])
-                res.add(cLibLinkStr[index + 1])
-                cLibPathSet.add(cLibLinkStr[index + 1])
+    while (let Some(option) <- options.next()) {
+        if (option == "-L") {
+            if (let Some(path) <- options.next() && cLibPathSet.add(path)) {
+                res.add(option)
+                res.add(path)
             }
-            index += 2
-        } else if (cLibLinkStr[index].startsWith("-l")) {
-            if (!cLibNameSet.contains(cLibLinkStr[index])) {
-                res.add(cLibLinkStr[index])
-                cLibNameSet.add(cLibLinkStr[index])
-            }
-            index += 1
-        } else {
-            res.add(cLibLinkStr[index])
-            index += 1
+        } else if (!option.startsWith("-l") || cLibNameSet.add(option)) {
+            res.add(option)
         }
     }
 

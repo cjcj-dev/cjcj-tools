@@ -150,13 +150,14 @@ public func creatLockFile(rootPath: String, lockFile: ModuleLock): Bool {
 
 // Keep lock fields separate from DepInfo.serialize(), which also writes cjpm.toml.
 func serializeLockDep(dep: DepInfo): DataModelStruct {
-    if (dep.version.isNone() || dep.source.isNone()) {
-        throw Exception(tr("resolve dependencies before migrating cjpm.lock to v1", "请先解析依赖，再将 cjpm.lock 迁移到 v1"))
+    let (version, source) = match ((dep.version, dep.source)) {
+        case (Some(v), Some(s)) => (v, s)
+        case _ => throw Exception(tr("resolve dependencies before migrating cjpm.lock to v1", "请先解析依赖，再将 cjpm.lock 迁移到 v1"))
     }
     validateLockSource(dep)
     let result = DataModelStruct()
-    result.add(field("version", dep.version.getOrThrow()))
-    result.add(field("source", dep.source.getOrThrow()))
+    result.add(field("version", version))
+    result.add(field("source", source))
     if (let Some(checksum) <- dep.checksum) {
         result.add(field("checksum", checksum))
     }
@@ -267,7 +268,9 @@ public func gitLockSource(dep: DepInfo): String {
     } else if (let Some(tag) <- dep.tag) {
         "?tag=" + encodeLockRef(tag)
     } else { "" }
-    return "git+${dep.git.getOrThrow()}${selector}#${dep.commitId.getOrThrow().toAsciiLower()}"
+    let url = dep.git ?? throw NoneValueException("Missing Git URL")
+    let commit = dep.commitId ?? throw NoneValueException("Missing Git commit")
+    return "git+${url}${selector}#${commit.toAsciiLower()}"
 }
 
 func encodeLockRef(ref: String): String {

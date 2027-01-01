@@ -97,26 +97,7 @@ public class TargetInfo <: Serializable<TargetInfo> {
         this.compileOption = replaceEnvVars(this.compileOption)
         this.overrideCompileOption = replaceEnvVars(this.overrideCompileOption)
         this.linkOption = replaceEnvVars(this.linkOption.replace(#"${ORIGIN}"#, "$ORIGIN"))
-        for ((_, dep) in this.dependencies) {
-            if (dep.path.isSome()) {
-                dep.path = replaceEnvVars(dep.path.getOrThrow())
-            }
-        }
-        for ((_, dep) in this.testDependencies) {
-            if (dep.path.isSome()) {
-                dep.path = replaceEnvVars(dep.path.getOrThrow())
-            }
-        }
-        for ((_, dep) in this.scriptDependencies) {
-            if (dep.path.isSome()) {
-                dep.path = replaceEnvVars(dep.path.getOrThrow())
-            }
-        }
-        for ((_, dep) in this.replaceDeps) {
-            if (dep.path.isSome()) {
-                dep.path = replaceEnvVars(dep.path.getOrThrow())
-            }
-        }
+        replaceDependencyPaths([dependencies, testDependencies, scriptDependencies, replaceDeps])
         let pathList = ArrayList<String>()
         for (k in this.binDependencies.pathOption) {
             pathList.add(replaceEnvVars(k))
@@ -136,24 +117,9 @@ public class TargetInfo <: Serializable<TargetInfo> {
         res.add(this.compileOption)
         res.add(this.overrideCompileOption)
         res.add(this.linkOption)
-        for ((_, v) in this.dependencies) {
-            if (v.path.isSome()) {
-                res.add(v.path.getOrThrow())
-            }
-        }
-        for ((_, v) in this.testDependencies) {
-            if (v.path.isSome()) {
-                res.add(v.path.getOrThrow())
-            }
-        }
-        for ((_, v) in this.scriptDependencies) {
-            if (v.path.isSome()) {
-                res.add(v.path.getOrThrow())
-            }
-        }
-        for ((_, v) in this.replaceDeps) {
-            if (v.path.isSome()) {
-                res.add(v.path.getOrThrow())
+        for (deps in [dependencies, testDependencies, scriptDependencies, replaceDeps]) {
+            for (dep in deps.values()) {
+                if (let Some(path) <- dep.path) { res.add(path) }
             }
         }
         res.add(all: getChecker(this.binDependencies.packageOption))

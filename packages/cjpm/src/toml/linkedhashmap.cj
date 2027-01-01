@@ -116,26 +116,16 @@ public class LinkedHashMap<K, V> <: Map<K, V> where K <: Hashable & Equatable<K>
 
 extend<K, V> LinkedHashMap<K, V> <: ToString where V <: ToString, K <: ToString {
     public func toString(): String {
-        if (size == 0) {
-            return "[]"
-        }
         let sb = StringBuilder("[")
-        let it = iterator()
-        var tmp: (K, V) = it.next().getOrThrow()
-        while (let Some(next) <- it.next()) {
-            //"(${k}, ${v})"
+        for ((i, (key, value)) in iterator().enumerate()) {
+            if (i > 0) { sb.append(", ") }
             sb.append(r'(')
-            sb.append(tmp[0])
-            unsafe { sb.appendFromUtf8Unchecked(", ".toArray()) }
-            sb.append(tmp[1])
-            unsafe { sb.appendFromUtf8Unchecked("), ".toArray()) }
-            tmp = next
+            sb.append(key)
+            sb.append(", ")
+            sb.append(value)
+            sb.append(r')')
         }
-        sb.append(r'(')
-        sb.append(tmp[0])
-        unsafe { sb.appendFromUtf8Unchecked(", ".toArray()) }
-        sb.append(tmp[1])
-        unsafe { sb.appendFromUtf8Unchecked(")]".toArray()) }
+        sb.append(r']')
         return sb.toString()
     }
 }
@@ -167,10 +157,7 @@ class LinkedHashMapKeys<K, V> <: EquatableCollection<K> where K <: Hashable & Eq
     }
 
     init(map: LinkedHashMap<K, V>) {
-        keys = Array<K>(map.size, repeat: unsafe { zeroValue<K>() })
-        for (i in 0..map.ordering.size) {
-            keys[i] = map.ordering.nodeAt(i).getOrThrow().value
-        }
+        keys = map.ordering.toArray()
     }
 
     public func isEmpty(): Bool {
@@ -201,10 +188,7 @@ class LinkedHashMapValues<K, V> <: Collection<V> where K <: Hashable & Equatable
     }
 
     init(map: LinkedHashMap<K, V>) {
-        values = Array<V>(map.size, repeat: unsafe { zeroValue<V>() })
-        for (i in 0..map.ordering.size) {
-            values[i] = map.table[map.ordering.nodeAt(i).getOrThrow().value]
-        }
+        values = map.iterator().map { entry => entry[1] } |> collectArray
     }
 
     public func isEmpty(): Bool {

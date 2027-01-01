@@ -49,10 +49,8 @@ public func getParseOption(sysArgs: Array<String>, shortArg: String, longArgList
     }
     let argMap = HashMap<String, String>()
     let unparsed = ArrayList<String>()
-    var index = 0
-    while (index < sysArgs.size) {
-        let arg = sysArgs[index]
-        index++
+    let args = sysArgs.iterator()
+    while (let Some(arg) <- args.next()) {
         if (let Some((key, takesValue, suffix)) <- matchOption(arg, shortArg, longOptions)) {
             if (let Some(value) <- suffix) {
                 values?.add((key, value))
@@ -64,10 +62,9 @@ public func getParseOption(sysArgs: Array<String>, shortArg: String, longArgList
                 continue
             }
             // Legacy cjpm permits an option value that starts with '-'.
-            if (index < sysArgs.size) {
-                values?.add((key, sysArgs[index]))
-                argMap.add(key, sysArgs[index])
-                index++
+            if (let Some(value) <- args.next()) {
+                values?.add((key, value))
+                argMap.add(key, value)
                 continue
             }
         }

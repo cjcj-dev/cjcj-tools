@@ -4,6 +4,22 @@ import std.unittest.*
 import std.unittest.testmacro.*
 
 @Test
+func orderedViewsSnapshotUpdatedEntries(): Unit {
+    let map = LinkedHashMap<String, Int64>()
+    @Assert(map.toString(), "[]")
+    map["b"] = 1
+    map["a"] = 2
+    map["b"] = 3
+    @Assert(map.toString(), "[(b, 3), (a, 2)]")
+    let keys = map.keys()
+    let values = map.values()
+    map.remove("b")
+    @Assert(keys.iterator().next(), Some("b"))
+    @Assert(values.iterator().next(), Some(3))
+    @Assert(map.toString(), "[(a, 2)]")
+}
+
+@Test
 func indexedWritesPreserveInsertionOrder(): Unit {
     let map = LinkedHashMap<String, Int64>()
     map["x"] = 7

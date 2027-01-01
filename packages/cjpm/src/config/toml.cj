@@ -120,7 +120,7 @@ public class TomlInfo <: Serializable<TomlInfo> {
         result.testDependencies = HashMap<String, DepInfo>.deserialize(
             (dms.get(TEST_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
         result.scriptDependencies = deserializeScriptDependencies(dms)
-        result.pkg.hasBuildDependencies = (dms.get(BUILD_DEPENDENCIES) as DataModelStruct).isSome()
+        result.pkg.hasBuildDependencies = dms.get(BUILD_DEPENDENCIES) is DataModelStruct
         result.replaceDeps = HashMap<String, DepInfo>.deserialize(
             (dms.get(REPLACE_DEP) as DataModelStruct) ?? DataModelStruct())
         result.ffi = ForeignInterfaces.deserialize((dms.get("ffi") as DataModelStruct) ?? DataModelStruct())
@@ -169,10 +169,9 @@ public class TomlInfo <: Serializable<TomlInfo> {
             checkList.add(all: targetConfig.getCheckEnvVars())
         }
 
-        checkList.addIfSome(all: this.dependencies |> map { it => it[1].path})
-        checkList.addIfSome(all: this.testDependencies |> map { it => it[1].path})
-        checkList.addIfSome(all: this.scriptDependencies |> map { it => it[1].path})
-        checkList.addIfSome(all: this.replaceDeps |> map { it => it[1].path})
+        for (deps in [dependencies, testDependencies, scriptDependencies, replaceDeps]) {
+            checkList.addIfSome(all: deps |> map { it => it[1].path })
+        }
 
         checkList = checkList |>
             concat(this.ffi.cLibs.values()) |>
@@ -190,29 +189,7 @@ public class TomlInfo <: Serializable<TomlInfo> {
     }
 
     public func replaceJsonEnvVars(): Unit {
-        for ((_, v) in this.dependencies) {
-            if (v.path.isSome()) {
-                v.path = replaceEnvVars(v.path.getOrThrow())
-            }
-        }
-
-        for ((_, v) in this.testDependencies) {
-            if (v.path.isSome()) {
-                v.path = replaceEnvVars(v.path.getOrThrow())
-            }
-        }
-
-        for ((_, v) in this.scriptDependencies) {
-            if (v.path.isSome()) {
-                v.path = replaceEnvVars(v.path.getOrThrow())
-            }
-        }
-
-        for ((_, v) in this.replaceDeps) {
-            if (v.path.isSome()) {
-                v.path = replaceEnvVars(v.path.getOrThrow())
-            }
-        }
+        replaceDependencyPaths([dependencies, testDependencies, scriptDependencies, replaceDeps])
 
         for ((cLibName, cLibPath) in this.ffi.cLibs) {
             this.ffi.cLibs[cLibName] = replaceEnvVars(cLibPath)
@@ -312,11 +289,11 @@ public class TomlInfo <: Serializable<TomlInfo> {
 
     func replaceScriptDepEnv(scriptDep: HashMap<String, DepInfo>): Bool {
         for ((_, v) in scriptDep) {
-            if (v.path.isSome()) {
-                if (!checkEnvVars(v.path.getOrThrow(), this.pkg.path)) {
+            if (let Some(path) <- v.path) {
+                if (!checkEnvVars(path, this.pkg.path)) {
                     return false
                 }
-                v.path = replaceEnvVars(v.path.getOrThrow())
+                v.path = replaceEnvVars(path)
             }
         }
         return true

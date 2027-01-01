@@ -134,21 +134,16 @@ public class RequireVersion {
         if (!isValidRequirement(versionStr)) {
             throw NoneValueException(tr("Invalid version requirement '${versionStr}'", "无效的版本要求 '${versionStr}'"))
         }
-        let brokenRequireArr = versionStr.split(",").map { part => part.trimAscii() }
-        var index = 0
-        while (index < brokenRequireArr.size) {
-            if (!brokenRequireArr[index].startsWith("[") && !brokenRequireArr[index].startsWith("(")) {
-                // a single version, always valid
-                // create a RequireRange whose floor and ceil is the same
-                ranges.add(RequireRange(SingleVersion(brokenRequireArr[index]), SingleVersion(brokenRequireArr[index])))
-                index += 1
+        let parts = versionStr.split(",").iterator().map { part => part.trimAscii() }
+        while (let Some(part) <- parts.next()) {
+            if (!part.startsWith("[") && !part.startsWith("(")) {
+                ranges.add(RequireRange(SingleVersion(part), SingleVersion(part)))
                 continue
             }
-            // a version range, broken by ','
-            // create a RequireRange and make it an closed interval
+            // Convert the two endpoints to a closed interval.
             var valid = true
-            let floorSign = brokenRequireArr[index][..1]
-            let floorStr = brokenRequireArr[index].removePrefix(floorSign).trimAscii()
+            let floorSign = part[..1]
+            let floorStr = part.removePrefix(floorSign).trimAscii()
             let floor = if (floorStr.isEmpty()) { SingleVersion.minVersion() } else { SingleVersion(floorStr) }
             if (!floorStr.isEmpty() && (floorSign == "(")) {
                 if (floor == SingleVersion.maxVersion()) {
@@ -158,8 +153,9 @@ public class RequireVersion {
                 }
             }
 
-            let ceilSign = brokenRequireArr[index + 1][brokenRequireArr[index + 1].size - 1..]
-            let ceilStr = brokenRequireArr[index + 1].removeSuffix(ceilSign).trimAscii()
+            let upper = parts.next() ?? throw NoneValueException("Missing upper version bound")
+            let ceilSign = upper[upper.size - 1..]
+            let ceilStr = upper.removeSuffix(ceilSign).trimAscii()
             let ceil = if (ceilStr.isEmpty()) { SingleVersion.maxVersion() } else { SingleVersion(ceilStr) }
             if (!ceilStr.isEmpty() && (ceilSign == ")")) {
                 if (ceil == SingleVersion.minVersion()) {
@@ -173,8 +169,6 @@ public class RequireVersion {
             if (valid && floor <= ceil) {
                 ranges.add(RequireRange(floor, ceil))
             }
-
-            index += 2
         }
 
         // if all ranges are invalid, throw exception

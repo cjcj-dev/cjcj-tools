@@ -216,20 +216,14 @@ func externalDependencyCacheOptions(compileTask: CompileTask, buildConfig: Build
 
 func collectLinkInputCacheOptions(tokens: ArrayList<String>, rootPath: String, modulePath: String,
     out: ArrayList<String>, visitedRsp: HashSet<String>, rspDir!: ?String = None): Unit {
-    var index = 0
-    while (index < tokens.size) {
-        let token = tokens[index]
-        index += 1
+    let options = tokens.iterator()
+    while (let Some(token) <- options.next()) {
         if (token == "-rpath" || token == "-install_name") {
-            if (index < tokens.size) {
-                index += 1
-            }
+            options.next()
             continue
         }
         if (token == "--dynamic-list" || token == "--version-script" || token == "-exported_symbols_list") {
-            if (index < tokens.size) {
-                let scriptPath = tokens[index]
-                index += 1
+            if (let Some(scriptPath) <- options.next()) {
                 let resolved = resolveLinkInputPath(scriptPath, rootPath, modulePath)
                 out.add("cjpm-link-script:${scriptPath.size}:${scriptPath}:${fingerprintLinkInputFile(resolved)}")
             }

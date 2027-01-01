@@ -220,8 +220,8 @@ func appendLtoCompileArgs(res: ArrayList<String>, compileTask: CompileTask): Uni
     }
 
     if ((compileTask.outputType == Dynamic || isIosLtoCombineLinkTask(compileTask)) &&
-        flags.keepPkgVisibility.isSome()) {
-        let keepPkgVisibilityStr = String.join(flags.keepPkgVisibility.getOrThrow(), delimiter: ",")
+        (let Some(packages) <- flags.keepPkgVisibility)) {
+        let keepPkgVisibilityStr = String.join(packages, delimiter: ",")
         res.add(all: extractOptionByString("--lto-keep-pkg-visibility=\"${keepPkgVisibilityStr}\""))
     }
     if (isIosLtoCombineLinkTask(compileTask)) {
