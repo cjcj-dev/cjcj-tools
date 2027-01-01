@@ -37,11 +37,8 @@ public func doRun(runConfig: RunConfig): Bool {
         Path(runConfig.targetPath).join(BIN).toString()
     }
 
-    let exeName = if (runConfig.target.isEmpty()) {
-        makeExeName(runConfig.name)
-    } else {
-        makeTargetExeName(runConfig.name, runConfig.target)
-    }
+    let target = if (runConfig.target.isEmpty()) { targetConfigName } else { runConfig.target }
+    let exeName = makeTargetExeName(runConfig.name, target)
     runConfig.filePath = Path(binPath).join(exeName).toString()
 
     if (!fileExists(runConfig.filePath)) {

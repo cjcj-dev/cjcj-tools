@@ -48,7 +48,11 @@ extend DepModel {
                             pkgInfo.hasTestFiles = pkg.hasTestFiles
                             pkgInfo.features = features
                             pkgInfo.featureDeducer = deducer
-                            return runPackageTask(pkgInfo, pkg.timeStamp, directDeps)
+                            let name = sourcePackageName(pkgInfo.packagePath._sources[0], pkgInfo)
+                            let options = tomlInfo.pkg.packageConfiguration.get(name)?.compileOption ?? ""
+                            let scanOptions = combineOptionString(combineOptionString(pkgInfo.compileOption, options),
+                                globalConfig.overrideCompileOption)
+                            return runPackageTask(pkgInfo, pkg.timeStamp, directDeps, scanOptions)
                         } finally {
                             scanDepSem.release()
                         }
@@ -90,9 +94,10 @@ extend DepModel {
         return (checkSuccessful, mockUsed)
     }
 
-    func runPackageTask(pkgInfo: ResolveItem, timeStamp: Int64, directDeps: HashSet<String>): BuildCheckResult {
+    func runPackageTask(pkgInfo: ResolveItem, timeStamp: Int64, directDeps: HashSet<String>,
+        scanOptions: String): BuildCheckResult {
 
-        let info = getPackageInfo(pkgInfo.packagePath, pkgInfo.modulePath, pkgInfo.compileOption, pkgInfo.customizedOption, timeStamp) ??
+        let info = getPackageInfo(pkgInfo.packagePath, pkgInfo.modulePath, scanOptions, pkgInfo.customizedOption, timeStamp) ??
             return FAILED_BUILD_CHECK_RESULT
 
         pkgInfo.fullName = info.packageName
@@ -164,8 +169,8 @@ extend DepModel {
         let dependency = depAnalysisEngine.finalDepMap.get(rootPkgName) ?? return false
         let pkg = dependency.tomlInfo.pkg
         let isExecutable = match (pkg.packageConfiguration.get(dep)) {
-            case Some(config) => config.outputType == Exe
-            case None => dep == rootPkgName && pkg.outputType == Exe
+            case Some(config) where config.outputType.isValid => config.outputType == Exe
+            case _ => dep == rootPkgName && pkg.outputType == Exe
         }
 
         if (isExecutable) {
@@ -178,14 +183,17 @@ extend DepModel {
         return isExecutable
     }
 
+    private func sourcePackageName(source: CJMPPackageInfo, pkgInfo: ResolveItem): String {
+        let root = getPath(pkgInfo.modulePath, source.sourceSetDir.toString())
+        return getActualName(source.srcDir.toString().removePrefix(root), pkgInfo.rootPkgName)
+    }
+
     // consistency check between package name and path.
     func packageCheck(pkgInfo: ResolveItem): Bool {
         var isValid = true
         for (source in pkgInfo.packagePath._sources) {
-            let canonicalizedPath = getPath(pkgInfo.modulePath, source.sourceSetDir.toString())
             let packagePath = source.srcDir.toString()
-            let pkgPath = packagePath.removePrefix(canonicalizedPath)
-            let actualName = getActualName(pkgPath, pkgInfo.rootPkgName)
+            let actualName = sourcePackageName(source, pkgInfo)
             if (pkgInfo.fullName != actualName) {
                 synchronized (this.errPrintMtx) {
                     eprintln(tr("Error: the package name in ${packagePath} is wrong, the right name should be '${actualName}'",

@@ -74,6 +74,10 @@ extend DepModel {
 
             // check central-repository replacement
             for ((name, replaceModule) in this.replaceMap) {
+                // Transitive users resolve replacements relative to the declaring module.
+                if (let Some(relative) <- replaceModule.path && Path(relative).isRelative()) {
+                    replaceModule.path = getPath(this.globalConfig.rootPath, relative)
+                }
                 if (let Some(version) <- replaceModule.version) {
                     let versionReq = RequireVersion(name, version)
                     if (!versionReq.isSingleVersion()) {

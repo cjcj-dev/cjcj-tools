@@ -13,9 +13,110 @@ import std.sync.*
 import std.time.*
 import std.unittest.*
 import std.unittest.testmacro.*
+import stdx.compress.TarGzip
 import stdx.encoding.json.*
 import stdx.serialization.serialization.*
 import cjpm.config.*
+
+@Test
+func emptyEnvironmentValuesHaveNoPathSeparator(): Unit {
+    let builder = EnvironmentBuilder()
+    builder.append("FIRST", "one")
+    builder.prepend("SECOND", "two")
+    let result = builder.finish([("FIRST", ""), ("SECOND", "")])
+    @Assert(result["FIRST"], "one")
+    @Assert(result["SECOND"], "two")
+}
+
+@Test
+func registryDependencyNamesAreCompleteIdentifiers(): Unit {
+    for (name in ["lib", "team::lib", "../lib", "team::", "lib\n", "lib/sub"]) {
+        var valid = false
+        try {
+            let dep = IndexDep(name, "1.0.0", None, None, Static)
+            valid = IndexDep.deserialize(dep.serialize()).name == name
+        } catch (_: Exception) {}
+        @Assert(valid, name == "lib" || name == "team::lib")
+    }
+}
+
+@Test
+func sourceArchiveRequiresExactlyTheDeclaredPackageTree(): Unit {
+    let scratch = Directory.createTemp(getTempDirectory())
+    try {
+        let source = scratch.join("input")
+        let pkg = source.join("demo-1.0.0")
+        Directory.create(pkg, recursive: true)
+        let archive = scratch.join("demo.cjp")
+        File.writeTo(pkg.join("data"), "original".toArray())
+        TarGzip.archive(fromDir: source, destFile: archive, includeBaseDirectory: false)
+        let (ok, _) = uncompressCjp("", "demo", "1.0.0", File.readFrom(archive), scratch.toString())
+        @Assert(ok)
+        File.writeTo(pkg.join("data"), "changed".toArray())
+        File.writeTo(source.join("extra"), [0])
+        TarGzip.archive(fromDir: source, destFile: archive, includeBaseDirectory: false)
+        let (accepted, _) = uncompressCjp("", "demo", "1.0.0", File.readFrom(archive), scratch.toString())
+        @Assert(!accepted)
+        let cached = scratch.join("source").join("default").join("demo-1.0.0").join("data")
+        @Assert(String.fromUtf8(File.readFrom(cached)), "original")
+    } finally { remove(scratch, recursive: true) }
+}
+
+@Test
+func scriptPinCannotChangeSourceOrOverrideManifest(): Unit {
+    let scratch = Directory.createTemp(getTempDirectory())
+    try {
+        let cfg = ScriptConfig()
+        cfg.modulePath = scratch.toString()
+        let lock = ModuleLock()
+        let pin = DepInfo()
+        pin.git = "https://example.invalid/project.git"
+        pin.version = "1.0.0"
+        pin.commitId = "1234567890123456789012345678901234567890"
+        pin.source = gitLockSource(pin)
+        lock.scripts["demo"] = pin
+        @Assert(creatLockFile(cfg.modulePath, lock))
+        cfg.scriptDep["demo"] = DepInfo("./local")
+        let local = getScriptDeps(cfg, false).getOrThrow()["demo"]
+        @Assert(local.path.getOrThrow(), "./local")
+        let declared = DepInfo()
+        declared.git = pin.git
+        declared.branch = "other"
+        cfg.scriptDep["demo"] = declared
+        @Assert(getScriptDeps(cfg, false).getOrThrow()["demo"].commitId.isNone())
+        declared.branch = None
+        @Assert(getScriptDeps(cfg, false).getOrThrow()["demo"].commitId, pin.commitId)
+    } finally { remove(scratch, recursive: true) }
+}
+
+@Test
+func targetChecksOnlyUseTheSelectedProfile(): Unit {
+    let before = targetConfigName
+    try {
+        targetConfigName = "x86_64-unknown-linux-gnu"
+        let targets = HashMap<String, TargetConfig>()
+        let config = TargetConfig()
+        targets[targetConfigName] = config
+        config.debugTargetInfo.binDependencies.pathOption.add("missing-debug-directory")
+        @Assert(verifyTargetConfig(targets, ".", "cjpm.toml"))
+        @Assert(!verifyTargetConfig(targets, ".", "cjpm.toml", isDebug: true))
+        config.commonTargetInfo.binDependencies.pathOption.add("missing-common-directory")
+        @Assert(!verifyTargetConfig(targets, ".", "cjpm.toml"))
+    } finally { targetConfigName = before }
+}
+
+@Test
+func targetRuntimeAndScopedObjectNames(): Unit {
+    @Assert(makeTargetExeName("team::app", "windows-gnu"), "app@team.exe")
+    @Assert(makeTargetExeName("app@team.exe", "windows-gnu"), "app@team.exe")
+    @Assert(makeTargetObjName("team::lib", "x86_64-w64-mingw32"), "lib@team.obj")
+    @Assert(makeTargetObjName("team::lib", "x86_64-unknown-linux-gnu"), "lib@team.o")
+    let (platform, arch) = getTargetKeywords("aarch64-linux-android")
+    @Assert(platform, "android")
+    @Assert(checkRuntimeLibDir("linux_android_aarch64_cjnative", platform, arch))
+    @Assert(!checkRuntimeLibDir("linux_android_aarch64_cjnative", "linux", arch))
+    @Assert(!checkRuntimeLibDir("linux_ohos_aarch64_cjnative", "linux", arch))
+}
 
 private func writeMockIndex(localRepo: Path, name: String, entries: Array<String>): Unit {
     let firstLevel = name[..2]

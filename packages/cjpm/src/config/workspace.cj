@@ -140,7 +140,7 @@ public func checkForWorkspace(rootPath: String, tomlInfo: TomlInfo, memberModule
     }
     COMMON_INFO.inWorkspace = true
 
-    if (!verifyModuleConfig(tomlInfo, rootPath, rootPath, isTest: isTest, requireCLibs: requireCLibs)) {
+    if (!verifyModuleConfig(tomlInfo, rootPath, rootPath, isTest: isTest, isDebug: isDebug, requireCLibs: requireCLibs)) {
         return false
     }
     let configFilePath: String = Path(rootPath).join(CONFIG_FILE_NAME).toString()
@@ -238,20 +238,23 @@ public func verifyMembers(rootPath: String, members: ArrayList<String>, buildMem
         COMMON_INFO.members.add(absoluteMemberPath)
     }
 
-    let memberSize = COMMON_INFO.members.size
-    for (k in 0..memberSize) {
-        for (v in 0..memberSize) {
-            if (k == v) {
-                continue
+    // Compare canonical path components, not every pair of directories.
+    let paths = HashSet<String>(COMMON_INFO.members)
+    let seen = HashSet<String>()
+    for (member in COMMON_INFO.members) {
+        var ancestor = member
+        if (seen.add(member)) {
+            while (let Some(index) <- ancestor.lastIndexOf(PATH_SPLIT_CHAR)) {
+                ancestor = ancestor[..index]
+                if (paths.contains(ancestor)) { break }
             }
-            if (checkParentDir(COMMON_INFO.members[k], COMMON_INFO.members[v])) {
-                eprintln(tr("Error: member modules are not allowed to be nested at ${tomlDir}",
-                    "错误：${tomlDir} 中的成员模块不允许嵌套"))
-                eprintln("    ${COMMON_INFO.members[k]}")
-                eprintln("    ${COMMON_INFO.members[v]}")
-                return false
-            }
+            if (!paths.contains(ancestor)) { continue }
         }
+        eprintln(tr("Error: member modules are not allowed to be nested at ${tomlDir}",
+            "错误：${tomlDir} 中的成员模块不允许嵌套"))
+        eprintln("    ${ancestor}")
+        eprintln("    ${member}")
+        return false
     }
 
     if (!verifyBuildMembers(rootPath, buildMembers, tomlDir)) {

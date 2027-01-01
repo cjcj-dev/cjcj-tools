@@ -52,8 +52,9 @@ public func makeTargetExeName(exeName: String, target: String): String {
 }
 
 public func makeTargetObjName(objName: String, target: String): String {
+    let name = swapOrgName(objName)
     if (target.contains("mingw32") || target.contains("windows-gnu")) {
-        return "${objName}.obj"
+        return "${name}.obj"
     }
-    return "${objName}.o"
+    return "${name}.o"
 }

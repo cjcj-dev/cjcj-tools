@@ -201,23 +201,14 @@ extend DepModel {
             return FAILED_BUILD_CHECK_RESULT
         }
 
-        for (name in this.depAnalysisEngine.finalDepMap.keys()) {
-            this.globalConfig.modulePath = this.depAnalysisEngine.finalDepMap[name].rootModulePath
-            let (checkStatus, mockFlag) = this.moduleCheck(
-                this.depAnalysisEngine.finalDepMap[name].sourcePath,
-                this.depAnalysisEngine.finalDepMap[name].tomlInfo
-            )
-            checkFlag = checkFlag && checkStatus
-            mockUsed = mockUsed || mockFlag
-            if (!checkFlag) {
-                return (checkFlag, mockUsed)
-            }
-        }
+        return checkResolvedModules(mockUsed)
+    }
 
+    private func checkResolvedModules(memberMockUsed: Bool): BuildCheckResult {
+        var mockUsed = memberMockUsed
         if (COMMON_INFO.inWorkspace) {
             this.globalConfig.overrideCompileOption = COMMON_INFO.overrideCompileOption
             this.globalConfig.nativeOverrideOption = COMMON_INFO.nativeOverrideCompileOption
-            this.globalConfig.rootName = WORKSPACE_NAME
         } else {
             this.globalConfig.overrideCompileOption =
                 this.depAnalysisEngine.finalDepMap[this.globalConfig.rootName].tomlInfo.pkg.overrideCompileOption
@@ -233,6 +224,13 @@ extend DepModel {
             return (overrideEnvFlag, mockUsed)
         }
 
+        for ((_, dep) in this.depAnalysisEngine.finalDepMap) {
+            this.globalConfig.modulePath = dep.rootModulePath
+            let (checkStatus, mockFlag) = this.moduleCheck(dep.sourcePath, dep.tomlInfo)
+            mockUsed = mockUsed || mockFlag
+            if (!checkStatus) { return (false, mockUsed) }
+        }
+        if (COMMON_INFO.inWorkspace) { this.globalConfig.rootName = WORKSPACE_NAME }
         if (this.globalConfig.resolveType == RESOLVE_BUILD) {
             updateDepIncrementalCache()
         }

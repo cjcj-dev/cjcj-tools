@@ -322,7 +322,7 @@ func verifyConfigForTest(cfg: TomlInfo, testConfig: TestConfig): Bool {
         testConfig.ltoValue = testConfig.profile.ltoValue
     }
 
-    if (!verifyTargetConfig(cfg.targetConfigMap, DIR_CURRENT, configFilePath, isTest: true)) {
+    if (!verifyTargetConfig(cfg.targetConfigMap, DIR_CURRENT, configFilePath, isTest: true, isDebug: testConfig.isDebug)) {
         return false
     }
 

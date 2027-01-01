@@ -168,10 +168,7 @@ public func makeDylibName(file: String): String {
 
 @When[os == "Windows"]
 public func makeExeName(name: String): String {
-    if (name.endsWith(".exe")) {
-        return name
-    }
-    return name + ".exe"
+    return makeTargetExeName(name, "windows-gnu")
 }
 
 @When[os == "Windows"]

@@ -37,6 +37,25 @@ func verifyMembersDefaultsTestMembersToBuildMembersSubset(): Unit {
 }
 
 @Test
+func workspaceComparesCompleteCanonicalComponents(): Unit {
+    let previous = COMMON_INFO
+    let scratch = Directory.createTemp(getTempDirectory())
+    try {
+        Directory.create(scratch.join("app").join("lib"), recursive: true)
+        Directory.create(scratch.join("apple"))
+        for ((names, valid) in [(["app", "apple"], true), (["app", "./app"], false),
+            (["app/lib", "app"], false)]) {
+            COMMON_INFO = CommonInfo()
+            @Assert(verifyMembers(scratch.toString(), ArrayList<String>(names), ArrayList<String>(),
+                ArrayList<String>(), true), valid)
+        }
+    } finally {
+        COMMON_INFO = previous
+        remove(scratch, recursive: true)
+    }
+}
+
+@Test
 func versionChecksEnforceInt64Components(): Unit {
     let path = "cjpm.toml"
     let maximum = SingleVersion.maxVersion().toString()

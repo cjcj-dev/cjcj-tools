@@ -168,6 +168,10 @@ public class TargetConfig <: Serializable<TargetConfig> {
     public var debugTargetInfo: TargetInfo = TargetInfo()
     public var releaseTargetInfo: TargetInfo = TargetInfo()
 
+    func profileTargetInfo(isDebug: Bool): TargetInfo {
+        return if (isDebug) { debugTargetInfo } else { releaseTargetInfo }
+    }
+
     // Serialize of toml is useless.
     public func serialize(): DataModel {
         return DataModelStruct()
@@ -256,12 +260,7 @@ func resolveTargetInfo(path: String, targetConfigMap: HashMap<String, TargetConf
     if (!replaceTargetInfo(path, targetInfo, targetConfig.commonTargetInfo, targetName, true)) {
         return (false, None)
     }
-    let profileTargetInfo = if (isDebug) {
-        targetConfig.debugTargetInfo
-    } else {
-        targetConfig.releaseTargetInfo
-    }
-    if (!replaceTargetInfo(path, targetInfo, profileTargetInfo, targetName, isTest)) {
+    if (!replaceTargetInfo(path, targetInfo, targetConfig.profileTargetInfo(isDebug), targetName, isTest)) {
         return (false, None)
     }
     return (true, Some(targetInfo))
@@ -282,21 +281,15 @@ func mergeTargetConfig(path: String, oriInfo: TargetInfo, targetConfigMap: HashM
 }
 
 public func verifyTargetConfig(targetConfigMap: HashMap<String, TargetConfig>, path: String, configFilePath: String,
-    isTest!: Bool = false, requireCLibs!: Bool = true): Bool {
+    isTest!: Bool = false, isDebug!: Bool = false, requireCLibs!: Bool = true): Bool {
     if (isWasmCrossCompile() && !checkWasmTargetSections(targetConfigMap, configFilePath)) {
         return false
     }
-    if (targetConfigMap.contains(targetConfigName) && (!verifyTargetInfo(
-        targetConfigMap[targetConfigName].commonTargetInfo, path, configFilePath, isTest, requireCLibs) ||
-        !verifyTargetInfo(targetConfigMap[targetConfigName].debugTargetInfo, path, configFilePath, isTest, requireCLibs) ||
-        !verifyTargetInfo(targetConfigMap[targetConfigName].releaseTargetInfo, path, configFilePath, isTest, requireCLibs))) {
-        return false
-    }
-    if (!crossCompileTarget.isEmpty() && targetConfigMap.contains(crossCompileTarget) && (!verifyTargetInfo(
-        targetConfigMap[crossCompileTarget].commonTargetInfo, path, configFilePath, isTest, requireCLibs) ||
-        !verifyTargetInfo(targetConfigMap[crossCompileTarget].debugTargetInfo, path, configFilePath, isTest, requireCLibs) ||
-        !verifyTargetInfo(targetConfigMap[crossCompileTarget].releaseTargetInfo, path, configFilePath, isTest, requireCLibs))) {
-        return false
+    for (name in [targetConfigName, crossCompileTarget] where !name.isEmpty()) {
+        let config = targetConfigMap.get(name) ?? continue
+        for (info in [config.commonTargetInfo, config.profileTargetInfo(isDebug)]) {
+            if (!verifyTargetInfo(info, path, configFilePath, isTest, requireCLibs)) { return false }
+        }
     }
     return true
 }

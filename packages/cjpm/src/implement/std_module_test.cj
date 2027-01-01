@@ -26,7 +26,7 @@ private func scannedEdges(root: String, name: String, source: String): ArrayList
         item.modulePath = scratch.toString()
         item.outputType = Static
         item.packagePath = CJMPSource(scratch.toString(), "src").dirs().iterator().next().getOrThrow()
-        let (checked, _) = DepModel(GlobalConfig()).runPackageTask(item, 0, HashSet<String>())
+        let (checked, _) = DepModel(GlobalConfig()).runPackageTask(item, 0, HashSet<String>(), item.compileOption)
         @Assert(checked)
         @Assert(item.fullName, "${root}.${name}")
         let edges = ArrayList<String>()

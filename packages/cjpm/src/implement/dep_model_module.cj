@@ -30,7 +30,7 @@ extend DepModel {
             globalConfig.scriptList.add(scriptConfig)
         }
 
-        if (!verifyModuleConfigPost(tomlInfo, path, isTest: this.globalConfig.isTest)) {
+        if (!verifyModuleConfigPost(tomlInfo, path, isTest: globalConfig.isTest, isDebug: globalConfig.isDebug)) {
             return FAILED_BUILD_CHECK_RESULT
         }
 

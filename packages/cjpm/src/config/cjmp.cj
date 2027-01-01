@@ -132,7 +132,7 @@ public struct CJMPSource <: Serializable<CJMPSource> {
         let result = ArrayList<CJMPSource>()
         for (subpackage in subpackages) {
             let packageDag = sourceSets.filterVertices { _, source =>
-                source.map { info => exists(info.srcDir.join(subpackage).toString()) } ?? false
+                source.map { info => directoryExists(info.srcDir.join(subpackage).toString()) } ?? false
             }
             let newDag = packageDag.map { _, source: CJMPPackageInfo =>
                 let res = CJMPPackageInfo(

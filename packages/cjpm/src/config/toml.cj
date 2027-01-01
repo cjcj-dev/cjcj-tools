@@ -516,9 +516,9 @@ public func loadStringFromFile(file: String): (String, Bool) {
 }
 
 public func verifyModuleConfig(cfg: TomlInfo, path: String, rootPath: String, isTest!: Bool = false,
-    requireCLibs!: Bool = true): Bool {
+    isDebug!: Bool = false, requireCLibs!: Bool = true): Bool {
     return verifyModuleConfigPre(cfg, path, rootPath, true, isTest: isTest) && verifyModuleConfigPost(cfg, path,
-        isTest: isTest, requireCLibs: requireCLibs)
+        isTest: isTest, isDebug: isDebug, requireCLibs: requireCLibs)
 }
 
 // verify cjpm.toml field before resolving
@@ -594,14 +594,14 @@ public func verifyModuleConfigPre(cfg: TomlInfo, path: String, rootPath: String,
 
 // verify cjpm.toml field after resolving
 public func verifyModuleConfigPost(cfg: TomlInfo, path: String, isTest!: Bool = false,
-    requireCLibs!: Bool = true): Bool {
+    isDebug!: Bool = false, requireCLibs!: Bool = true): Bool {
     let configFilePath: String = Path(path).join(CONFIG_FILE_NAME).toString()
 
     var isValid = true
     isValid = verifyCLibConfig(cfg.ffi.cLibs, path, configFilePath, requireCLibs: requireCLibs) && isValid
     isValid = verifyCLibConfig(cfg.crossFfi.cLibs, path, configFilePath, requireCLibs: requireCLibs) && isValid
     isValid = verifyTargetConfig(cfg.targetConfigMap, path, configFilePath, isTest: isTest,
-        requireCLibs: requireCLibs) && isValid
+        isDebug: isDebug, requireCLibs: requireCLibs) && isValid
     return isValid
 }
 

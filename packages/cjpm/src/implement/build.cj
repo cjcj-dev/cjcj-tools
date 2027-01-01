@@ -417,13 +417,14 @@ func prepareBuild(buildConfig: BuildConfig, curResolveData: ModuleResolve): Unit
         }
     }
 
-    for (pkgName in buildConfig.packageList.all) {
-        if (buildConfig.packageList.isExe(pkgName)) {
-            continue
-        }
-        let parentPkg: String = getParentPkgName(pkgName)
-        if (buildConfig.packageList.all.contains(parentPkg) || buildConfig.requiredForTests) {
-            buildConfig.hasSubPkgs.add(parentPkg)
+    let packages = HashSet<String>(buildConfig.packageList.all)
+    for (pkgName in packages) {
+        var ancestor = pkgName
+        while (let Some(dot) <- ancestor.lastIndexOf(".")) {
+            ancestor = ancestor[..dot]
+            if (buildConfig.requiredForTests || packages.contains(ancestor)) {
+                buildConfig.hasSubPkgs.add(ancestor)
+            }
         }
     }
 

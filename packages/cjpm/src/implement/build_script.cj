@@ -288,25 +288,19 @@ private func resolveScriptModulePath(depName: String, path: String): Option<Stri
 
 func getScriptDeps(scriptConfig: ScriptConfig, updateLocks: Bool): ?HashMap<String, DepInfo> {
     let deps = scriptConfig.scriptDep
+    if (deps.isEmpty()) { return deps }
     let (loadFlag, lockFile) = loadLockFile(scriptConfig.modulePath)
     if (!loadFlag) {
         return None
     }
     if (updateLocks) { return deps }
 
-    for ((depName, depInfo) in lockFile.scripts) {
-        if (deps.contains(depName)) {
-            if (depInfo.isGitDep()) {
-                let (_, error) = depInfo.isAlternative(deps[depName])
-                if (!error.isEmpty()) {
-                    eprintln(tr("Error: locked script dependency '${depName}' changed",
-                        "错误：锁定的脚本依赖 '${depName}' 已变更"))
-                    return None
-                }
-                deps.add(depName, depInfo)
-            }
-            // Registry requirements remain declarations. The nested resolver
-            // applies the original lock metadata without hiding a changed range.
+    // Only borrow a compatible commit. The nested resolver checks registry ranges and checksums.
+    for ((name, declared) in deps where declared.isGitDep() && !declared.isPathDep()) {
+        let locked = lockFile.scripts.get(name) ?? continue
+        if (locked.isGitDep() && !locked.isPathDep()) {
+            let (_, error) = locked.isAlternative(declared)
+            if (error.isEmpty()) { declared.commitId = declared.commitId ?? locked.commitId }
         }
     }
     return deps
