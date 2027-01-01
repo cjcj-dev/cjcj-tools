@@ -13,7 +13,8 @@ import cjpm.util.tr
 import cjpm.config.*
 
 class ScriptArgs {
-    ScriptArgs(let isDebug: Bool, let isVerbose: Bool, let isCross: Bool, let isSkip: Bool) {}
+    ScriptArgs(let isDebug: Bool, let isVerbose: Bool, let isCross: Bool, let isSkip: Bool,
+        let targetDir!: String = "") {}
 }
 
 var scriptConfig: ScriptConfig = ScriptConfig()
@@ -33,6 +34,10 @@ func getArgList(cmdName: String, args: Array<String>): (Bool, ScriptArgs) {
 
     if (CROSS_CMD.contains(cmdName)) {
         longOption.add("target=")
+    }
+
+    if (TARGET_DIR_CMD.contains(cmdName)) {
+        longOption.add("target-dir=")
     }
 
     let (argMap, unparseArgs) = getParseOption(args, shortOption, longOption.toArray())
@@ -56,7 +61,8 @@ func getArgList(cmdName: String, args: Array<String>): (Bool, ScriptArgs) {
     let debug: Bool = getBoolOption(argMap, "-g")
     let verbose: Bool = getBoolOption(argMap, "-V", "--verbose")
 
-    return (true, ScriptArgs(debug, verbose, cross, skip))
+    let targetDir = argMap.get("--target-dir") ?? ""
+    return (true, ScriptArgs(debug, verbose, cross, skip, targetDir: targetDir))
 }
 
 // Updating scripts and ordinary dependencies must use the same refreshed index.
@@ -79,7 +85,8 @@ public func runScriptPreCommand(cmdName: String, args: Array<String>): Bool {
     if (scriptArgs.isSkip) {
         return true
     }
-    scriptConfig = makeScriptConfig(DIR_CURRENT, scriptArgs.isDebug, scriptArgs.isVerbose, scriptArgs.isCross) ?? return false
+    scriptConfig = makeScriptConfig(DIR_CURRENT, scriptArgs.isDebug, scriptArgs.isVerbose, scriptArgs.isCross,
+        cmdTargetDir: scriptArgs.targetDir) ?? return false
     return runScript(scriptConfig, Pre, cmdName)
 }
 

@@ -145,8 +145,6 @@ public func getNativeLdLibraryConfig(ldPath: HashSet<String>): String {
 }
 
 @When[os == "Windows"]
-public const PATH_SPLIT_CHAR: String = "\\"
-@When[os == "Windows"]
 public const COMPILE_TOOL: String = "cjc.exe"
 @When[os == "Windows"]
 public const CJPM_TOOL: String = "cjpm.exe"
@@ -186,17 +184,23 @@ public func getLdLibraryConfig(ldPath: HashSet<String>): String {
 }
 
 @When[os == "Linux" || os == "macOS"]
+public const PATH_SPLIT_CHAR: String = "/"
+@When[os == "Windows"]
+public const PATH_SPLIT_CHAR: String = "\\"
+@When[os == "Linux" || os == "macOS"]
 public let HOME_ENV: String = "HOME"
 @When[os == "Windows"]
 public let HOME_ENV: String = "USERPROFILE"
-public let DEFAULT_CONFIG_LOCATION: String = getVariable(HOME_ENV).getOrDefault {
-    eprintln(tr("Error: no ${HOME_ENV}", "错误：未设置 ${HOME_ENV}"));
-    ""
+// Services and containers can run without a home directory. An empty path is invalid, so use the root directory,
+// which is also what '~' expands to in this case.
+public let DEFAULT_CONFIG_LOCATION: String = match (getVariable(HOME_ENV)) {
+    case Some(home) where !home.isEmpty() => home
+    case _ =>
+        eprintln(tr("Warning: ${HOME_ENV} is not set, using '${PATH_SPLIT_CHAR}.cjpm'",
+            "警告：未设置 ${HOME_ENV}，将使用 '${PATH_SPLIT_CHAR}.cjpm'"))
+        PATH_SPLIT_CHAR
 }
 
-// posix guarantees that there must be $HOME set so no need to git valid alternative if it doesn't exist
-@When[os == "Linux" || os == "macOS"]
-public const PATH_SPLIT_CHAR: String = "/"
 @When[os == "Linux" || os == "macOS"]
 public const COMPILE_TOOL: String = "cjc"
 @When[os == "Linux" || os == "macOS"]
@@ -717,7 +721,7 @@ public class CommandInfo <: Serializable<CommandInfo> {
 }
 
 public var GLOBAL_CJPM_CONFIG_DIR: Path = Path(getVariable("CJPM_CONFIG") ??
-    DEFAULT_CONFIG_LOCATION + PATH_SPLIT_CHAR + ".cjpm")
+    Path(DEFAULT_CONFIG_LOCATION).join(".cjpm").toString())
 
 public let FINAL_CJPM_CONFIG_INFO: SettingsConfig = loadConfigInfo()
 
@@ -1098,6 +1102,8 @@ public class ScriptConfig {
     // Whether the script talks to cjpm with `cjpm::` directives, see implement/build_script_stage.cj.
     public var usesDirectives: Bool = false
     public var scriptOutDir: String = ""
+    // Root of the build products, without the target triple and the profile.
+    public var targetDir: String = ""
     public var watchExcludes: HashSet<String> = HashSet<String>()
     // Native libraries required by the `[build-dependencies]` linked into the script.
     public var hostLinkArgs: ArrayList<String> = ArrayList<String>()
@@ -1124,6 +1130,7 @@ public class ScriptConfig {
         this.scriptText = scriptConfig.scriptText
         this.usesDirectives = scriptConfig.usesDirectives
         this.scriptOutDir = scriptConfig.scriptOutDir
+        this.targetDir = scriptConfig.targetDir
         this.watchExcludes = scriptConfig.watchExcludes
         this.hostLinkArgs = scriptConfig.hostLinkArgs
     }

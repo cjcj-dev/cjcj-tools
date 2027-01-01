@@ -27,6 +27,7 @@ KEEP_WORK=1 node --test --test-name-pattern='compile C, archive' native.test.mjs
 | `inputs.test.mjs` | Debug and release inputs, output location, script selection and host build dependencies. The Windows and WASI cases intentionally terminate via a script diagnostic before target compilation. |
 | `cache.test.mjs` | Execution counts across edits, ignored inputs, default watches, replacement watches, diagnostic streams and failure recovery. |
 | `compiler.test.mjs` | Compiler selection, per-package arguments, conditional compilation, environment, cache replay and linker map generation. |
+| `environment.test.mjs` | The target directory seen by every hook, scripts of packages which differ only in the organization, paths with spaces and a missing home directory. |
 | `dependencies.test.mjs` | Metadata from direct dependencies, normalization, cache reuse, isolation and missing `links`. |
 | `native.test.mjs` | The `tiny/` project, changes to C and Cangjie sources, library and search path forms, shared libraries and macOS frameworks. |
 

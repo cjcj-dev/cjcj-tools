@@ -235,7 +235,8 @@ func setBuildScriptOutDir(scriptConfig: ScriptConfig, targetDir: String): Unit {
     if (scriptConfig.isEmpty() || targetDir.isEmpty()) {
         return
     }
-    scriptConfig.scriptOutDir = Path(getPath(getCanonicalPath(DIR_CURRENT), targetDir))
+    scriptConfig.targetDir = getPath(getCanonicalPath(DIR_CURRENT), targetDir)
+    scriptConfig.scriptOutDir = Path(scriptConfig.targetDir)
         .join(BUILD_SCRIPT_OUT_ROOT)
         .join(if (scriptConfig.isDebug) { "debug" } else { "release" })
         .join(Path(scriptConfig.scriptTargetDir).fileName)
@@ -272,6 +273,7 @@ func makeBuildScriptContext(scriptConfig: ScriptConfig): BuildScriptContext {
     createDirectory(scriptConfig.scriptOutDir)
     let inputs = BuildScriptInputs()
     inputs.outDir = getCanonicalPath(scriptConfig.scriptOutDir)
+    inputs.targetDir = getCanonicalPath(scriptConfig.targetDir)
     inputs.host = targetConfigName
     inputs.target = if (scriptConfig.isCrossCompile) { crossCompileTarget } else { targetConfigName }
     inputs.numJobs = maxParallelSize.toString()

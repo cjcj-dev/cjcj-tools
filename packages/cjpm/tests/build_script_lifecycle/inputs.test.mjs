@@ -7,7 +7,7 @@ import { command, pkg, project, read, script } from './support.mjs';
 function observe(p, body = '', imports = '') {
   const keys = [
     'OUT_DIR', 'TARGET', 'HOST', 'NUM_JOBS', 'OPT_LEVEL', 'DEBUG', 'PROFILE',
-    'CJPM_MANIFEST_DIR', 'CJPM_MANIFEST_LINKS', 'CJPM_PKG_NAME', 'CJPM_PKG_VERSION',
+    'CJPM_TARGET_DIR', 'CJPM_MANIFEST_DIR', 'CJPM_MANIFEST_LINKS', 'CJPM_PKG_NAME', 'CJPM_PKG_VERSION',
     'CJPM_CJC', 'CJPM_AR', 'CJPM_SDK_ROOT', 'CJPM_CFG_TARGET_OS', 'CJPM_CFG_TARGET_ARCH',
     'CJPM_CFG_TARGET_ENV', 'CJPM_CFG_TARGET_FAMILY', 'CJPM_CFG_TARGET_POINTER_WIDTH',
     'CJPM_CFG_UNIX', 'CJPM_CFG_WINDOWS',
@@ -56,7 +56,7 @@ for (const [profile, flags, level] of [['release', [], '2'], ['debug', ['-g'], '
     assert.deepEqual(values, {
       TARGET: target, HOST: target, PROFILE: profile, OPT_LEVEL: level,
       DEBUG: String(profile === 'debug'), NUM_JOBS: '2',
-      CJPM_MANIFEST_DIR: p.dir, CJPM_MANIFEST_LINKS: 'foo',
+      CJPM_TARGET_DIR: output, CJPM_MANIFEST_DIR: p.dir, CJPM_MANIFEST_LINKS: 'foo',
       CJPM_PKG_NAME: 'inputs', CJPM_PKG_VERSION: '1.2.3',
       CJPM_CFG_TARGET_OS: process.platform === 'darwin' ? 'macos' : 'linux',
       CJPM_CFG_TARGET_ARCH: target.split('-')[0],

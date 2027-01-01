@@ -44,12 +44,14 @@ public let DEBUG_CMD: Array<String> = ["run", "clean"]
 public let VERBOSE_CMD: Array<String> = ["tree", "run"]
 // Commands whose build-script pre-parse accepts --target.
 public let CROSS_CMD: Array<String> = ["tree", "run"]
+// Commands whose build-script pre-parse accepts --target-dir.
+public let TARGET_DIR_CMD: Array<String> = ["run", "clean"]
 @When[os == "Linux" || os == "macOS"]
 public const BUILD_SCRIPT_OUTPUT: String = "build-script"
 @When[os == "Windows"]
 public const BUILD_SCRIPT_OUTPUT: String = "build-script.exe"
 public let RELOCATED_SCRIPT_MAP: HashSet<String> = HashSet<String>()
-// command, exe path, environment builder
+// script executable -> command, exe path, environment builder
 public let RUN_SCRIPT_CMD_MAP: HashMap<String, (String, String, EnvironmentBuilder)> =
     HashMap<String, (String, String, EnvironmentBuilder)>()
 

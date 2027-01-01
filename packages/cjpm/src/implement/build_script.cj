@@ -170,7 +170,8 @@ public func makeScriptConfigByToml(rootPath: String, modulePath: String, tomlInf
     return scriptConfig
 }
 
-public func makeScriptConfig(modulePath: String, debug: Bool, verbose: Bool, cross: Bool): Option<ScriptConfig> {
+public func makeScriptConfig(modulePath: String, debug: Bool, verbose: Bool, cross: Bool,
+    cmdTargetDir!: String = ""): Option<ScriptConfig> {
     let absoluteModulePath: String = getCanonicalPath(modulePath)
     if (!safeCheck(absoluteModulePath, modulePath)) {
         return Option.None
@@ -186,7 +187,18 @@ public func makeScriptConfig(modulePath: String, debug: Bool, verbose: Bool, cro
     var scriptPath: String = getScriptDirectory(DIR_CURRENT, modulePath, configScriptFileDir, true) ??
         return ScriptConfig()
 
-    return makeScriptConfigByToml(scriptPath, modulePath, tomlInfo, debug, verbose, cross)
+    let scriptConfig = makeScriptConfigByToml(scriptPath, modulePath, tomlInfo, debug, verbose, cross) ?? return None
+    // These hooks run outside a build, so nothing else resolves the target directory for them.
+    let manifestTargetDir = if (tomlInfo.isPkgConfig) { tomlInfo.pkg.targetDir } else { tomlInfo.workspace.targetDir }
+    let targetDir = if (!cmdTargetDir.isEmpty()) {
+        cmdTargetDir
+    } else if (!manifestTargetDir.isEmpty()) {
+        replaceEnvVars(manifestTargetDir)
+    } else {
+        TARGET
+    }
+    scriptConfig.targetDir = getPath(getCanonicalPath(DIR_CURRENT), targetDir)
+    return scriptConfig
 }
 
 // Run the compiled script once and append its output to the script log.
@@ -195,8 +207,8 @@ func execScript(scriptConfig: ScriptConfig, commandArg: String,
     var cmd = ""
     var exePath = ""
     let envBuilder: EnvironmentBuilder
-    if (RUN_SCRIPT_CMD_MAP.contains(scriptConfig.moduleName)) {
-        (cmd, exePath, envBuilder) = RUN_SCRIPT_CMD_MAP[scriptConfig.moduleName]
+    if (RUN_SCRIPT_CMD_MAP.contains(scriptConfig.scriptExe)) {
+        (cmd, exePath, envBuilder) = RUN_SCRIPT_CMD_MAP[scriptConfig.scriptExe]
         if (scriptConfig.isVerbose) {
             println("${cmd} ${commandArg}")
         }
@@ -209,7 +221,7 @@ func execScript(scriptConfig: ScriptConfig, commandArg: String,
                 "运行构建脚本：${getCmdStr(envBuilder.asCliStrings(originalEnv), exePath, ArrayList<String>())}")
             println("${cmd} ${commandArg}")
         }
-        RUN_SCRIPT_CMD_MAP.add(scriptConfig.moduleName, (cmd, exePath, envBuilder))
+        RUN_SCRIPT_CMD_MAP.add(scriptConfig.scriptExe, (cmd, exePath, envBuilder))
     }
     for ((name, value) in scriptEnv) {
         envBuilder.replace(name, value)
@@ -510,25 +522,17 @@ func getEnvBuilder(ldPath: HashSet<String>): EnvironmentBuilder {
 }
 
 func getCompileArgs(scriptConfig: ScriptConfig, buildConfig: BuildConfig): Option<(EnvironmentBuilder, ArrayList<String>)> {
-    var cmd: String = "\"${scriptConfig.scriptPath}\""
-    for (p in buildConfig.globalConfig.cjPathList) {
-        if (directoryExists(p)) {
-            cmd += " --import-path=${p}"
-        }
+    // Separate arguments, because every path may contain spaces.
+    let cmdArgs = ArrayList<String>([scriptConfig.scriptPath])
+    for (p in buildConfig.globalConfig.cjPathList where directoryExists(p)) {
+        cmdArgs.add(all: ["--import-path", p])
     }
-    cmd += " -o ${scriptConfig.scriptExe}"
-    if (scriptConfig.isCrossCompile) {
-        cmd += " --cfg=\"target=${crossCompileTarget}\""
-    } else {
-        cmd += " --cfg=\"target=${targetConfigName}\""
-    }
-    var depLinkList: ArrayList<String> = getScriptDepLink(scriptConfig.scriptPath, buildConfig) ?? return Option.None
-    if (!depLinkList.isEmpty()) {
-        cmd += " ${String.join(depLinkList.toArray(), delimiter: " ")} "
-    }
+    cmdArgs.add(all: ["-o", scriptConfig.scriptExe])
+    let target = if (scriptConfig.isCrossCompile) { crossCompileTarget } else { targetConfigName }
+    cmdArgs.add(all: ["--cfg", "target=${target}"])
+    cmdArgs.add(all: getScriptDepLink(scriptConfig.scriptPath, buildConfig) ?? return Option.None)
     let envBuilder = getEnvBuilder(scriptConfig.scriptLdPath)
     let originalEnv = getVariables()
- 	let cmdArgs = extractOptionByString(cmd)
     cmdArgs.add(all: scriptConfig.hostLinkArgs)
     if (scriptConfig.isVerbose) {
         println(tr("Compiling build script of `${scriptConfig.moduleName}`: ${getCmdStr(envBuilder.asCliStrings(originalEnv), compileTool(), cmdArgs)}",

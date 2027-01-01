@@ -143,7 +143,7 @@ A script controls the build by printing `cjpm::KEY=VALUE` lines to standard outp
 
 Without any `rerun-if-*` line, the script runs again whenever a file of the module changes. Otherwise its previous directives are reused from `OUT_DIR/.cjpm-build-out.json`.
 
-The script receives `OUT_DIR`, `TARGET`, `HOST`, `NUM_JOBS`, `OPT_LEVEL`, `DEBUG`, `PROFILE`, `CJPM_MANIFEST_DIR`, `CJPM_MANIFEST_LINKS`, `CJPM_PKG_NAME`, `CJPM_PKG_VERSION`, `CJPM_CJC`, `CJPM_AR`, `CJPM_SDK_ROOT`, `CJPM_CFG_TARGET_OS`, `CJPM_CFG_TARGET_ARCH`, `CJPM_CFG_TARGET_ENV`, `CJPM_CFG_TARGET_FAMILY`, `CJPM_CFG_TARGET_POINTER_WIDTH`, and `CJPM_CFG_UNIX` or `CJPM_CFG_WINDOWS`. Write generated files to `OUT_DIR`.
+The script receives `OUT_DIR`, `TARGET`, `HOST`, `NUM_JOBS`, `OPT_LEVEL`, `DEBUG`, `PROFILE`, `CJPM_TARGET_DIR`, `CJPM_MANIFEST_DIR`, `CJPM_MANIFEST_LINKS`, `CJPM_PKG_NAME`, `CJPM_PKG_VERSION`, `CJPM_CJC`, `CJPM_AR`, `CJPM_SDK_ROOT`, `CJPM_CFG_TARGET_OS`, `CJPM_CFG_TARGET_ARCH`, `CJPM_CFG_TARGET_ENV`, `CJPM_CFG_TARGET_FAMILY`, `CJPM_CFG_TARGET_POINTER_WIDTH`, and `CJPM_CFG_UNIX` or `CJPM_CFG_WINDOWS`. Write generated files to `OUT_DIR`.
 
 ```cangjie
 import std.env.*

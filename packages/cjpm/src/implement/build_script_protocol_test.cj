@@ -163,6 +163,7 @@ func buildScriptInputsBecomeEnvironment(): Unit {
     inputs.numJobs = "8"
     inputs.optLevel = "s"
     inputs.manifestDir = "/p"
+    inputs.targetDir = "/t"
     inputs.links = "z"
     inputs.pkgName = "zlib"
     inputs.pkgVersion = "1.2.3"
@@ -171,7 +172,7 @@ func buildScriptInputsBecomeEnvironment(): Unit {
     inputs.sdkRoot = "/sdk"
     inputs.depMetadata.add(("my-lib", "include.dir", "/inc"))
     let env = envOf(inputs.toEnv())
-    for ((name, value) in [("OUT_DIR", "/t/out"), ("TARGET", "aarch64-linux-ohos"),
+    for ((name, value) in [("OUT_DIR", "/t/out"), ("CJPM_TARGET_DIR", "/t"), ("TARGET", "aarch64-linux-ohos"),
         ("HOST", "x86_64-unknown-linux-gnu"), ("NUM_JOBS", "8"), ("OPT_LEVEL", "s"), ("DEBUG", "false"),
         ("PROFILE", "release"), ("CJPM_MANIFEST_DIR", "/p"), ("CJPM_MANIFEST_LINKS", "z"),
         ("CJPM_PKG_NAME", "zlib"), ("CJPM_PKG_VERSION", "1.2.3"), ("CJPM_CJC", "/sdk/bin/cjc"),

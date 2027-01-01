@@ -262,6 +262,7 @@ struct BuildScriptTarget {
 // What a build script gets to know about the package and the build, see `toEnv`.
 class BuildScriptInputs {
     var outDir = ""
+    var targetDir = ""
     var target = ""
     var host = ""
     var numJobs = "1"
@@ -281,6 +282,7 @@ class BuildScriptInputs {
         let triple = BuildScriptTarget(target)
         let env = ArrayList<(String, String)>()
         env.add(("OUT_DIR", outDir))
+        env.add(("CJPM_TARGET_DIR", targetDir))
         env.add(("TARGET", target))
         env.add(("HOST", host))
         env.add(("NUM_JOBS", numJobs))
