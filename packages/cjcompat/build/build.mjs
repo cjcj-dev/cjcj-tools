@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-import {windows, tuple, frontendArchives, frontendCxxLibraries, frontendLlvmLibraries, executable as exe, buildEnv, loaderEnv, installDlls} from '../../build/native-host.mjs';
+import {windows, tuple, darwinToolTarget, frontendArchives, frontendCxxLibraries, frontendLlvmLibraries, executable as exe, buildEnv, loaderEnv, installDlls} from '../../build/native-host.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -51,10 +51,13 @@ if(command==='build'){
  }
  const cjoSchema=inspectFrontend(source,libs);
  for(const input of [shim,llvm])if(!fs.existsSync(input))throw Error('missing build input: '+input);
+ const darwinTarget=darwinToolTarget(),platform=darwinTarget?'darwin':process.platform;
+ // --llvm is a linker input. In a cross build, cjc loads the LLVM of its own SDK.
+ const hostLlvm=darwinTarget?path.join(sdk,'third_party/llvm/lib'):path.dirname(llvm);
  const env={...buildEnv(sdk),TMPDIR:process.env.TMPDIR??build,
- ...loaderEnv([path.join(sdk,'runtime/lib',tuple),path.join(sdk,'tools/lib'),path.dirname(llvm)])};
+ ...loaderEnv([path.join(sdk,'runtime/lib',tuple),path.join(sdk,'tools/lib'),hostLlvm])};
  delete env.LD_PRELOAD;delete env.LD_AUDIT;
- const argv=[exe(path.join(sdk,'bin/cjc')),'-p',path.join(tool,'src'),'--import-path='+libs,'-j'+v.jobs,'--error-count-limit','all',v.type==='debug'?'-g':'-O2'];
+ const argv=[exe(path.join(sdk,'bin/cjc')),'-p',path.join(tool,'src'),'--import-path='+libs,'-j'+v.jobs,'--error-count-limit','all',v.type==='debug'?'-g':'-O2',...(darwinTarget?['--target='+darwinTarget]:[])];
  // Link the compiler's existing Cangjie libraries, including subpackages.
  // Native support is exactly the compiler's preexisting LLVM/OS shim; there
  // is no C++ cjcompat, libcangjie-lsp or compatibility business layer.
@@ -72,7 +75,7 @@ if(command==='build'){
  const backendBundled=fs.existsSync(codegenArchive)&&fs.readFileSync(codegenArchive).includes('cjc_llvm_backend.o');
  const supportNames=backendBundled?['libcjselfhost_support.a']:['cjc_llvm_backend.o','libcjcj-llvm-passes.a','libcjselfhost_support.a'];
  const nativeSupport=supportNames.map(name=>path.join(path.dirname(shim),name)).filter(file=>fs.existsSync(file));
- const links=[...frontendArchives(archives),runtime,shim,...nativeSupport,...frontendLlvmLibraries(llvm),...frontendCxxLibraries()];
+ const links=[...frontendArchives(archives,platform),runtime,shim,...nativeSupport,...frontendLlvmLibraries(llvm,platform),...frontendCxxLibraries(platform)];
  for(const input of links)argv.push('--link-option',input);
  argv.push('-o',exe(path.join(build,'cjcompat')));
  const ownRevision=spawnSync('git',['rev-parse','HEAD'],{cwd:tool,encoding:'utf8'});

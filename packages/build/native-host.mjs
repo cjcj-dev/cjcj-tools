@@ -15,6 +15,17 @@ export function hostTarget(platform = process.platform, arch = process.arch) {
   return {hostTriple: cpu+'-'+abi, tuple: (platform === 'win32' ? 'windows' : platform)+'_'+cpu+'_cjnative'};
 }
 export const {hostTriple, tuple} = hostTarget();
+
+// CJCJ_DARWIN_TOOL_TARGET names the macOS triple when another host (Linux, or a Mac
+// of the other architecture) builds the tools. cjc and the libraries it loads stay
+// those of the host; code generation and the linker inputs follow this target.
+export function darwinToolTarget(target = 'native', value = process.env.CJCJ_DARWIN_TOOL_TARGET) {
+  if (!value) return null;
+  if (!/^(?:x86_64|aarch64)-apple-darwin$/.test(value)) throw Error('Unsupported CJCJ_DARWIN_TOOL_TARGET: '+value);
+  if (target !== 'native') throw Error('CJCJ_DARWIN_TOOL_TARGET conflicts with --target '+target);
+  return value;
+}
+
 export const executable = file => file + (windows ? '.exe' : '');
 export const dllRoots = sdk => [path.join(sdk,'runtime/lib',tuple), path.join(sdk,'lib',tuple),
   path.join(sdk,'third_party/llvm/bin'), path.join(sdk,'third_party/mingw/bin'), path.join(sdk,'tools/lib'), path.join(sdk,'bin'),

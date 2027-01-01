@@ -5,6 +5,7 @@ import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {spawnSync} from 'node:child_process';
+import {darwinToolTarget} from '../../build/native-host.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const argv=process.argv.slice(2);
 for(let i=0;i<argv.length-1;i++)if(['-j','--jobs'].includes(argv[i])&&/^-[0-9]/.test(argv[i+1]))argv.splice(i,2,'--jobs='+argv[i+1]);
@@ -42,7 +43,8 @@ try {
    const jobs=Math.min(requestedJobs,os.availableParallelism());
    const target=o.target??'native', cross=target!=='native';
    if(cross&&(process.platform!=='linux'||!['windows-x86_64','ohos-x86_64','ohos-aarch64'].includes(target)))throw Error('unsupported cross target '+target);
-   const windows=process.platform==='win32'||target==='windows-x86_64',darwin=process.platform==='darwin';
+   const darwinTarget=darwinToolTarget(target);
+   const windows=process.platform==='win32'||target==='windows-x86_64',darwin=process.platform==='darwin'||darwinTarget!==null;
    const ohos=target.startsWith('ohos-');
    // There is no native watcher producer. Keep this public phase as an empty
    // dependency phase; never build or ship the retired C++/libuv watcher.
@@ -52,6 +54,7 @@ try {
    const common=['-j'+jobs,'--trimpath='+build,'--import-path',path.join(build,'bin')];
    common.push(o['build-type']==='debug'?'-g':'-O2');
    if(target==='windows-x86_64')common.push('--target=x86_64-windows-gnu');
+   if(darwinTarget)common.push('--target='+darwinTarget);
    if(ohos){const arch=target.slice(5);common.push('--target='+arch+'-linux-ohos','--toolchain='+path.join(sdk,'lib','linux_ohos_'+arch+'_cjnative'));}
    const packages=['util','toml','config','watcher','implement','command'];
    for(const name of packages)run([cjc,...common,'-p',path.join(root,'src',name),'--import-path',stdx,'--output-type=staticlib','--output-dir',out,'-o','libcjpm.'+name+'.a']);

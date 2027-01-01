@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createFrontend} from './fixtures/cjcompat-frontend.mjs';
-import {hostTarget, loaderEnv, frontendCxxLibraries} from '../packages/build/native-host.mjs';
+import {hostTarget, darwinToolTarget, loaderEnv, frontendCxxLibraries} from '../packages/build/native-host.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const preload = new URL('./fixtures/native-host.mjs', import.meta.url).href;
@@ -39,6 +39,7 @@ function fixture(t, platform, arch, success = '') {
   delete env.LD_LIBRARY_PATH;
   delete env.DYLD_LIBRARY_PATH;
   delete env.CMAKE_C_COMPILER_LAUNCHER;
+  delete env.CJCJ_DARWIN_TOOL_TARGET;
   function tool(name, phase, args, rc) {
     run(process.execPath, ['build.mjs', phase, '--tool', name, '--build-root', at('build'),
       ...(phase === 'install'?['--prefix', at('prefix')]:[]), '--', ...args], {env}, rc);
@@ -208,3 +209,76 @@ test('cjtrace cross build runs host cjpm and installs the Windows product and ru
   assert.equal(fs.readFileSync(at('prefix/bin/selected.dll'), 'utf8'), 'target runtime');
   assert.ok(!fs.existsSync(at('prefix/bin/selected.dll.a')));
 });
+
+test('CJCJ_DARWIN_TOOL_TARGET accepts only macOS triples and no second target', () => {
+  assert.equal(darwinToolTarget('native', undefined), null);
+  assert.equal(darwinToolTarget('windows-x86_64', ''), null);
+  assert.equal(darwinToolTarget('native', 'x86_64-apple-darwin'), 'x86_64-apple-darwin');
+  assert.throws(() => darwinToolTarget('native', 'x86_64-w64-mingw32'), /Unsupported CJCJ_DARWIN_TOOL_TARGET/);
+  assert.throws(() => darwinToolTarget('windows-x86_64', 'x86_64-apple-darwin'), /conflicts with --target windows-x86_64/);
+});
+
+for (const [platform, arch, , tuple, key] of hosts.filter(([p, a]) => p+a==='linuxx64' || p+a==='darwinarm64')) {
+  const triple = 'x86_64-apple-darwin';
+  const cross = t => {
+    const f = fixture(t, platform, arch, 'cjc');
+    Object.assign(f.env, {CJCJ_DARWIN_TOOL_TARGET:triple, CANGJIE_HOME:f.at('sdk'), CANGJIE_STDX_PATH:f.at('stdx')});
+    return f;
+  };
+  const checkTarget = ({at, calls}) => {
+    const records = calls();
+    for (const {file, args} of records) {
+      assert.equal(file, at('sdk/bin/cjc'));
+      assert.deepEqual(args.filter(arg => arg.startsWith('--target')), ['--target='+triple]);
+      assert.ok(!args.some(arg => /-z (?:noexecstack|relro|now)|ORIGIN|disable-new-dtags|^-lstdc\+\+$|^-lgcc_s$/.test(arg)), args.join(' '));
+    }
+    return records;
+  };
+
+  test(`cjcompat ${platform}/${arch} to Darwin x64 uses the host LLVM for cjc and the target LLVM for the link`, t => {
+    const f = cross(t), {at, write, tool} = f;
+    const a = write('libs/ast@cjcj/libast.a'), b = write('libs/basic@cjcj/libbasic.a');
+    const ref = createFrontend(at('compiler'), at('libs'));
+    write('shim.o');
+    write('config.o');
+    write('llvm/libLLVM.dylib');
+    write('build/cjcompat/cjcompat');
+    tool('cjcompat','build',['--sdk',at('sdk'),'--compiler-source',at('compiler'),'--frontend-ref',ref,'--compiler-libs',at('libs'),
+      '--runtime-config',at('config.o'),'--shim',at('shim.o'),'--llvm',at('llvm/libLLVM.dylib')],0);
+    const [call] = checkTarget(f);
+    const links = call.args.flatMap((arg,i) => arg==='--link-option'?[call.args[i+1]]:[]);
+    assert.deepEqual(links, ['-force_load',a,'-force_load',b,at('config.o'),at('shim.o'),at('llvm/libLLVM.dylib'),'-lc++']);
+    assert.equal(call[key], [at('sdk/runtime/lib',tuple),at('sdk/tools/lib'),at('sdk/third_party/llvm/lib')].join(':'));
+  });
+
+  for (const name of ['cjpm', 'cjcov']) test(`${name} ${platform}/${arch} to Darwin x64 links with Darwin options`, t => {
+    const f = cross(t);
+    f.write(`build/${name}/bin/${name}/${name}`, 'target executable');
+    f.tool(name,'build',['-t','release','--set-rpath','@loader_path/lib'],0);
+    const records = checkTarget(f);
+    assert.ok(records.length > 1);
+    assert.ok(records.at(-1).args.includes('--link-options=-rpath @loader_path/lib'));
+    assert.equal(fs.readFileSync(f.at(`build/${name}/dist/${name}`),'utf8'), 'target executable');
+  });
+
+  test(`hle ${platform}/${arch} to Darwin x64 installs the target runtime and dependencies`, t => {
+    const f = cross(t), {at, write, tool} = f;
+    write('build/hle/bin/main', 'target executable');
+    tool('hle','build',['-t','release'],0);
+    assert.ok(checkTarget(f).at(-1).args.includes('--link-options=-rpath @executable_path/../lib'));
+    assert.equal(JSON.parse(fs.readFileSync(at('build/hle/product.json'),'utf8')).target, triple);
+
+    write('sdk/runtime/lib/darwin_x86_64_cjnative/libcangjie-runtime.dylib', 'target runtime');
+    const {dependencies} = JSON.parse(fs.readFileSync(path.join(root,'packages/hle/src/dtsparser/package.json'),'utf8'));
+    for (const [module, version] of Object.entries(dependencies))
+      write(`modules/${module}/package.json`, JSON.stringify({name:module, version:version.replace(/^npm:[^@]+@/,'')}));
+    write('node');
+    write('cjbind');
+    const select = Object.fromEntries(['node','modules','cjbind'].map(name => [name, {source:'fixture', version:'1', path:name}]));
+    const dependenciesFile = platform => write('dependencies.json', JSON.stringify({platform, ...select}));
+    tool('hle','install',['--dependencies',dependenciesFile(tuple.replace('_cjnative',''))],1);
+    tool('hle','install',['--dependencies',dependenciesFile('darwin_x86_64')],0);
+    assert.equal(fs.readFileSync(at('prefix/bin/hle'),'utf8'), 'target executable');
+    assert.equal(fs.readFileSync(at('prefix/lib/libcangjie-runtime.dylib'),'utf8'), 'target runtime');
+  });
+}

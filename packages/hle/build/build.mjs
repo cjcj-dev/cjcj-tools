@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
+import {darwinToolTarget} from '../../build/native-host.mjs';
 const source=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const [verb,...args]=process.argv.slice(2),options={};
 for(let i=0;i<args.length;i++) {
@@ -31,10 +32,11 @@ try {
   if(target!=='native'&&process.platform!=='linux')throw Error('HLE_CROSS_HOST');
   fs.mkdirSync(path.join(build,'bin'),{recursive:true});fs.mkdirSync(path.join(build,'hle'),{recursive:true});
   const cjc=path.join(sdk,'bin','cjc'+(process.platform==='win32'?'.exe':''));
-  const common=[cjc,'-j1','--trimpath='+source,...(type==='debug'?['-g']:[]),...(target!=='native'?['--target=x86_64-windows-gnu']:[]),'--import-path',build,'--import-path',path.join(build,'hle'),'--import-path',stdx];
+  const darwinTarget=darwinToolTarget(target);
+  const common=[cjc,'-j1','--trimpath='+source,...(type==='debug'?['-g']:[]),...(target!=='native'?['--target=x86_64-windows-gnu']:[]),...(darwinTarget?['--target='+darwinTarget]:[]),'--import-path',build,'--import-path',path.join(build,'hle'),'--import-path',stdx];
   for(const pkg of ['dtsparser','tool','entry'])run([...common,'-O2','--strip-all','--no-sub-pkg','-p',path.join(source,'src',pkg),'--output-type=staticlib','--output-dir',path.join(build,'hle'),'-o','libhle.'+pkg+'.a']);
-  run([...common,...(windows?['--link-options=--no-insert-timestamp']:process.platform==='linux'?['--link-options=-z noexecstack -z relro -z now -s -rpath=$ORIGIN/../lib']:['--link-options=-rpath @executable_path/../lib']),'-L',path.join(build,'hle'),'-lhle.dtsparser','-lhle.tool','-lhle.entry','-L',stdx,...['logger','log','encoding.json.stream','serialization.serialization','encoding.json','encoding.url'].map(x=>'-lstdx.'+x),'-p',path.join(source,'src'),'-O2','--output-dir',path.join(build,'bin'),'-o','main'+suffix]);
-  fs.writeFileSync(path.join(build,'product.json'),JSON.stringify({target,suffix,sdk,stdx,executable:path.join(build,'bin','main'+suffix)},null,2));
+  run([...common,...(windows?['--link-options=--no-insert-timestamp']:process.platform==='linux'&&!darwinTarget?['--link-options=-z noexecstack -z relro -z now -s -rpath=$ORIGIN/../lib']:['--link-options=-rpath @executable_path/../lib']),'-L',path.join(build,'hle'),'-lhle.dtsparser','-lhle.tool','-lhle.entry','-L',stdx,...['logger','log','encoding.json.stream','serialization.serialization','encoding.json','encoding.url'].map(x=>'-lstdx.'+x),'-p',path.join(source,'src'),'-O2','--output-dir',path.join(build,'bin'),'-o','main'+suffix]);
+  fs.writeFileSync(path.join(build,'product.json'),JSON.stringify({target:darwinTarget??target,suffix,sdk,stdx,executable:path.join(build,'bin','main'+suffix)},null,2));
  } else if(verb==='install') {
   const product=JSON.parse(fs.readFileSync(path.join(build,'product.json'),'utf8'));
   if(options['--prefix']) {
@@ -46,7 +48,8 @@ try {
     if(!input[key]?.source||!input[key]?.version||!input[key]?.path)throw Error('HLE_DEPENDENCY_SOURCE '+key);
     selected[key]=path.resolve(path.dirname(inputFile),input[key].path);
    }
-   const platform=product.suffix?'windows_x86_64':(process.platform==='darwin'?'darwin_':'linux_')+(process.arch==='arm64'?'aarch64':'x86_64');
+   const darwinArch=/^(.+)-apple-darwin$/.exec(product.target)?.[1];
+   const platform=darwinArch?'darwin_'+darwinArch:product.suffix?'windows_x86_64':(process.platform==='darwin'?'darwin_':'linux_')+(process.arch==='arm64'?'aarch64':'x86_64');
    if(input.platform!==platform)throw Error('HLE_DEPENDENCIES_PLATFORM');
    const parser=path.join(source,'src/dtsparser'),deps=JSON.parse(fs.readFileSync(path.join(parser,'package.json'),'utf8')).dependencies;
    for(const [name,wanted]of Object.entries(deps)){
