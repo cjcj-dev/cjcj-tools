@@ -167,8 +167,9 @@ public class SemanticDocument {
         invocation.globalOptions.cangjieHome = targetSdk
         invocation.globalOptions.environment.cangjieHome.hasValue = false
         compiler = CompilerInstance(invocation, diagnostics)
-        let handler = ServerDiagnosticHandler(compiler.importManager.getOrThrow().GetDiagnosticEngine())
-        compiler.importManager.getOrThrow().GetDiagnosticEngine().RegisterHandler(handler)
+        let engine = compiler.importManager.getOrThrow().GetDiagnosticEngine()
+        let handler = ServerDiagnosticHandler(engine)
+        engine.RegisterHandler(handler)
         records = handler.records
         compiler.loadSrcFilesFromCache = true
         compiler.bufferCache[snapshot.uri] = SrcCodeCacheInfo(snapshot.text)
@@ -437,7 +438,7 @@ public class SemanticDocument {
     }
 
     private func add(declaration: Decl, identifier: Identifier, isDeclaration: Bool, resolvedType: Option<Ty>): Unit {
-        let source = index.sourceDeclarations.get(declaration).getOrDefault({ => declaration })
+        let source = index.sourceDeclarations.get(declaration) ?? declaration
         if (damaged(source) || identifier.Empty()) { return }
         if (let Some(found) <- location(identifier)) {
             let begin = identifier.Begin()
@@ -518,9 +519,8 @@ public class SemanticDocument {
         if (let Some(reference) <- (node as RefExpr)) {
             if (reference.curMacroCall.isSome()) { macroHover(reference, reference.ref.identifier) }
             if (let Some(target) <- reference.ref.target) {
-                if (target.TestAttr(Attribute.CONSTRUCTOR) && target.outerDecl.isSome()) {
-                    add(target.outerDecl.getOrThrow(), reference.ref.identifier, false, reference.GetTy())
-                } else { add(target, reference.ref.identifier, false, reference.GetTy()) }
+                let decl = if (target.TestAttr(Attribute.CONSTRUCTOR)) { target.outerDecl ?? target } else { target }
+                add(decl, reference.ref.identifier, false, reference.GetTy())
             }
         }
         if (let Some(member) <- (node as MemberAccess)) {
@@ -613,10 +613,10 @@ public class SemanticDocument {
             decl.TestAnyAttr(Attribute.OVERRIDE, Attribute.OPEN, Attribute.ABSTRACT)) { return false }
         if (let Some(owner) <- decl.outerDecl) {
             if (let Some(inherited) <- (owner as InheritableDecl)) {
-                if ((owner as InterfaceDecl).isSome()) { return false }
-                if ((decl as FuncDecl).isSome()) {
-                    // SEMA inserts Object even without an explicit base. Reject
-                    // related inherited member sets, not every class method.
+                if (owner is InterfaceDecl) { return false }
+                if (decl is FuncDecl) {
+                    // SEMA inserts Object even without an explicit base. Only
+                    // reject methods that share a name with an inherited member.
                     for (base in inherited.GetAllSuperDecls()) {
                         if (base.objectId == owner.objectId) { continue }
                         for (member in base.GetMemberDecls()) {
@@ -626,8 +626,8 @@ public class SemanticDocument {
                 }
             }
         }
-        return (decl as VarDecl).isSome() || (decl as FuncDecl).isSome() || (decl as StructDecl).isSome() ||
-            (decl as ClassDecl).isSome() || (decl as TypeAliasDecl).isSome() || (decl as GenericParamDecl).isSome()
+        return decl is VarDecl || decl is FuncDecl || decl is StructDecl ||
+            decl is ClassDecl || decl is TypeAliasDecl || decl is GenericParamDecl
     }
     public func Bindings(partial!: Bool = false): Array<SemanticBinding> {
         let result = ArrayList<SemanticBinding>()
@@ -687,11 +687,11 @@ public class SemanticDocument {
         let local = index.byFile.get(snapshot.uri) ?? return []
         for (item in local where item.isDeclaration) {
             let decl = item.declaration
-            let kind: Int64 = if ((decl as ClassDecl).isSome()) { 5 }
-                else if ((decl as InterfaceDecl).isSome()) { 11 }
-                else if ((decl as StructDecl).isSome()) { 23 }
-                else if ((decl as EnumDecl).isSome()) { 10 }
-                else if ((decl as FuncDecl).isSome()) { 12 }
+            let kind: Int64 = if (decl is ClassDecl) { 5 }
+                else if (decl is InterfaceDecl) { 11 }
+                else if (decl is StructDecl) { 23 }
+                else if (decl is EnumDecl) { 10 }
+                else if (decl is FuncDecl) { 12 }
                 else { 13 }
             result.add((decl.identifier.Val(), kind, item.location))
         }
