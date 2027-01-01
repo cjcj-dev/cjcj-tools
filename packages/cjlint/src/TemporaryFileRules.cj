@@ -3,6 +3,26 @@ package cjlint
 import cjcj::chir.*
 import std.collection.*
 
+// A Path passed by value is loaded from the receiver initialized by Path.init.
+private func filePathArgument(body: ChirBodyReader, value: ValId): ValId {
+    let load = flowDef(body, value)
+    if (load == ARENA_INVALID_ID || flowKind(body, load) != ExprKind.LOAD) { return value }
+    let storage = body.Operand(load, 0)
+    let types = body.Types()
+    for (i in 0..body.ReadValue(storage).userLen) {
+        let user = body.User(storage, i)
+        let callee = flowCallee(body, user)
+        if (callee == ARENA_INVALID_ID) { continue }
+        let fn = types.ReadFunction(callee)
+        if (fn.owner == ARENA_INVALID_ID || flowString(types, fn.sourceName) != "init" ||
+            flowString(types, fn.packageName) != "std.fs" ||
+            flowString(types, types.ReadDefinition(fn.owner).sourceName) != "Path") { continue }
+        let args = flowArgs(body, user)
+        if (args.size > 1 && args[0] == storage) { return args[1] }
+    }
+    return value
+}
+
 func fileOperation(body: ChirBodyReader, expr: ExprId): Option<(String, Bool, DebugLocation)> {
     let callee = flowCallee(body, expr)
     if (callee == ARENA_INVALID_ID) { return None }
@@ -18,7 +38,7 @@ func fileOperation(body: ChirBodyReader, expr: ExprId): Option<(String, Bool, De
     let args = flowArgs(body, expr)
     let index = if (name == "init") { 1 } else { 0 }
     if (index >= args.size) { return None }
-    let value = args[index]
+    let value = filePathArgument(body, args[index])
     let path = flowLiteral(body, value) ?? return None
     let lower = path.toAsciiLower()
     if (!lower.contains("tmp") && !lower.contains("temp")) { return None }

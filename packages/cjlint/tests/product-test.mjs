@@ -251,6 +251,9 @@ func api(): Unit { consume("local", gethostname()) }
  {"name": "path-no-external-control", "rule": "G.CHK.03", "source": "package example\nimport std.fs.Path\nfunc external(): Path { Path(\"input\") }\nfunc canonical(path: Path): Path { path }\nfunc verify(path: Path): Unit {}\nfunc consume(path: Path): Unit {}\nfunc api(path: Path): Unit { let local = path\n consume(local) }\n", "config": {"dataflow_rule_G_CHK_03.json": {"ExternalDateFunc": [{"name": "external", "parent": "", "lib": "example"}], "CanonicalizeFunc": [{"name": "canonical", "parent": "", "lib": "example"}], "VerifyFunc": [{"name": "verify", "parent": "", "lib": "example"}]}}, "kinds": []},
 
  {"name": "temp-file-positive", "rule": "G.FIO.01", "source": "import std.fs.*\nfunc api(): Unit { let file = File(\"/tmp/cjlint-data\", OpenMode.ReadWrite) }\n", "kinds": ["G_FIO_01"]},
+ {name:'temp-path-positive',rule:'G.FIO.01',source:'import std.fs.*\nfunc api(): Unit { let file = File(Path("/tmp/item"), OpenMode.ReadWrite) }\n',kinds:['G_FIO_01']},
+ {name:'temp-path-only',rule:'G.FIO.01',source:'import std.fs.*\nfunc api(): Unit { let path = Path("/tmp/item") }\n',kinds:[]},
+ {name:'temp-path-removed',rule:'G.FIO.01',source:'import std.fs.*\nfunc api(): Unit { let file = File(Path("/tmp/item"), OpenMode.ReadWrite)\n remove(Path("/tmp/item")) }\n',kinds:[]},
  {"name": "temp-file-control", "rule": "G.FIO.01", "source": "import std.fs.*\nfunc api(): Unit { let file = File(\"/tmp/cjlint-data\", OpenMode.ReadWrite)\n remove(\"/tmp/cjlint-data\") }\n", "kinds": []},
  {"name": "temp-normal-control", "rule": "G.FIO.01", "source": "import std.fs.*\nfunc api(): Unit { let file = File(\"/data/cjlint-data\", OpenMode.ReadWrite) }\n", "kinds": []},
  {"name": "temp-branch-positive", "rule": "G.FIO.01", "source": "import std.fs.*\nfunc api(flag: Bool): Unit { let file = File(\"/tmp/cjlint-data\", OpenMode.ReadWrite)\n if (flag) { remove(\"/tmp/cjlint-data\") } }\n", "kinds": ["G_FIO_01"]},
