@@ -12,7 +12,7 @@ const caller=path.join(out,'unrelated cwd');fs.mkdirSync(caller);
 // Isolated product-cut arms may select the normally built native CLI body;
 // normal installed/unpacked runs use the standalone public CLI with its
 // own binary-relative dependencies and runtime.
-const hle=nativeBody??path.join(prefix,'bin/hle'),cjbind=path.join(prefix,'share/hle/dtsparser/node_modules/.bin/cjbind');
+const hle=nativeBody??path.join(prefix,'bin/hle'),cjbind=path.join(prefix,'dtsparser/node_modules/.bin/cjbind');
 const env={...process.env,CANGJIE_HOME:sdk,PATH:'/usr/bin:/bin',LD_LIBRARY_PATH:'',LD_PRELOAD:'',LD_AUDIT:''};
 const rows=[];
 function run(name,argv,{compiler=false,expect=0}={}) {

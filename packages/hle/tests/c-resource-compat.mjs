@@ -11,7 +11,7 @@ function run(label,argv,expected=0){
  const started=new Date().toISOString(),r=spawnSync(argv[0],argv.slice(1),{cwd:work,env,encoding:'utf8',timeout:120000});
  fs.writeFileSync(work+'/'+label+'.stdout',r.stdout??'');fs.writeFileSync(work+'/'+label+'.stderr',r.stderr??'');commands.push({label,argv,started,ended:new Date().toISOString(),rc:r.status,signal:r.signal,error:r.error?.message??null});save();assert.equal(r.status,expected,label+' '+r.stdout+' '+r.stderr);return r;
 }
-const hle=prefix+'/bin/hle',binding=prefix+'/share/hle/dtsparser/node_modules/.bin/cjbind';
+const hle=prefix+'/bin/hle',binding=prefix+'/dtsparser/node_modules/.bin/cjbind';
 const header=work+'/fixture.h';
 fs.writeFileSync(header,'// generated comment control\n#define X16_MACRO 16\n#define X17_MACRO 17\nenum Color { Color_RED=0, Color_GREEN, Color_BLUE=5, Color_YELLOW };\nstatic const int fixed_value=9;\n// The generated declaration must keep this comment.\nint binding_answer(int input);\n');
 fs.writeFileSync(work+'/fixture.c','#include "fixture.h"\nint binding_answer(int input){return input+Color_BLUE+Color_YELLOW+fixed_value;}\n');
