@@ -72,8 +72,8 @@ main() { testRunnerEntryMain() }"""
         let env = getVariables()
 
         if (testConfig.isVerbose || testConfig.profile.verbose) {
-            println(tr("Compiling test runner: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}",
-                "正在编译测试运行程序：${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}"))
+            println(tr("Compiling test runner: ${getCmdStr(envBuilder.asCliStrings(env), compileTool(), cmdList)}",
+                "正在编译测试运行程序：${getCmdStr(envBuilder.asCliStrings(env), compileTool(), cmdList)}"))
         }
 
         let (compilerTool, compilerArgs) = cjcCompileCommand(cmdList)

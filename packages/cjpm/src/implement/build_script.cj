@@ -18,37 +18,73 @@ public func runScript(scriptConfig: ScriptConfig, step: BuildScriptStep, command
         return true
     }
 
-    if (step == Pre) {
-        // A backup left by another process is disk state, not proof that this
-        // process has resolved its metadata or registered source restoration.
-        let interrupted = scriptConfig.isRelocated && !RELOCATED_SCRIPT_MAP.contains(scriptConfig.scriptPath)
-        if (interrupted) {
-            try {
-                rename(scriptConfig.scriptPath + ".bak", to: scriptConfig.scriptPath, overwrite: false)
-                scriptConfig.isRelocated = false
-            } catch (e: Exception) {
-                eprintln(tr("${e.message}\nError: failed to restore interrupted build script ${scriptConfig.scriptPath}",
-                    "${e.message}\n错误：无法恢复被中断的构建脚本 ${scriptConfig.scriptPath}"))
-                return false
-            }
-        }
-        if (!scriptConfig.isRelocated &&
-            !buildScriptExe(scriptConfig, updateLocks: command == "update", forceRebuild: interrupted)) {
+    let hook = "${step}-${command}"
+    if (skipsHook(scriptConfig, hook)) {
+        // `cjpm update` refreshes the locked script dependencies by building the script.
+        return step != Pre || command != "update" || prepareScriptExe(scriptConfig, command)
+    }
+
+    if (step == Pre && !prepareScriptExe(scriptConfig, command)) {
+        return false
+    }
+
+    return runScriptExe(scriptConfig, hook)
+}
+
+// Compile the script for the host unless this process already did.
+func prepareScriptExe(scriptConfig: ScriptConfig, command: String): Bool {
+    // A backup left by another process is disk state, not proof that this
+    // process has resolved its metadata or registered source restoration.
+    let interrupted = scriptConfig.isRelocated && !RELOCATED_SCRIPT_MAP.contains(scriptConfig.scriptPath)
+    if (interrupted) {
+        try {
+            rename(scriptConfig.scriptPath + ".bak", to: scriptConfig.scriptPath, overwrite: false)
+            scriptConfig.isRelocated = false
+        } catch (e: Exception) {
+            eprintln(tr("${e.message}\nError: failed to restore interrupted build script ${scriptConfig.scriptPath}",
+                "${e.message}\n错误：无法恢复被中断的构建脚本 ${scriptConfig.scriptPath}"))
             return false
         }
     }
+    if (!scriptConfig.isRelocated &&
+        !withHostCompiler({ =>
+            buildScriptExe(scriptConfig, updateLocks: command == "update", forceRebuild: interrupted)
+        })) {
+        return false
+    }
+    return true
+}
 
-    let commandArg = "${step}-${command}"
+// The script file of a package; an empty path means that the manifest disables it.
+func findBuildScript(tomlInfo: TomlInfo, modulePath: String): String {
+    if (tomlInfo.pkg.isBuildScriptDisabled) {
+        return ""
+    }
+    if (tomlInfo.pkg.buildScript.isEmpty()) {
+        return Path(modulePath).join(BUILD_SCRIPT_NAME).toString()
+    }
+    // Not canonicalized: the path has to stay the same while the script is renamed to `.bak`.
+    return resolveAgainst(modulePath, tomlInfo.pkg.buildScript)
+}
 
-    return runScriptExe(scriptConfig, commandArg)
+private func printsDirectives(scriptText: String): Bool {
+    return scriptText.contains("cjpm::") || scriptText.contains("\"cjpm:")
 }
 
 public func makeScriptConfigByToml(rootPath: String, modulePath: String, tomlInfo: TomlInfo, debug: Bool,
     verbose: Bool, cross: Bool): Option<ScriptConfig> {
     var scriptConfig: ScriptConfig = ScriptConfig()
-    if (!fileExists(Path(modulePath).join(BUILD_SCRIPT_NAME))) {
-        if (fileExists(Path(modulePath).join(BUILD_SCRIPT_NAME).toString() + ".bak")) {
+    let scriptFile = findBuildScript(tomlInfo, modulePath)
+    if (scriptFile.isEmpty()) {
+        return scriptConfig
+    }
+    if (!fileExists(scriptFile)) {
+        if (fileExists(scriptFile + ".bak")) {
             scriptConfig.isRelocated = true
+        } else if (!tomlInfo.pkg.buildScript.isEmpty()) {
+            eprintln(tr("Error: the build script ${scriptFile} set by 'build' does not exist",
+                "错误：'build' 指定的构建脚本 ${scriptFile} 不存在"))
+            return None
         } else {
             return scriptConfig
         }
@@ -87,7 +123,24 @@ public func makeScriptConfigByToml(rootPath: String, modulePath: String, tomlInf
     scriptConfig.modulePath = getCanonicalPath(modulePath)
     var srcDir = tomlInfo.pkg.srcDir.value
     scriptConfig.moduleSrcPath = getPath(scriptConfig.modulePath, replaceEnvVars(srcDir))
-    scriptConfig.scriptPath = Path(scriptConfig.modulePath).join(BUILD_SCRIPT_NAME).toString()
+    scriptConfig.scriptPath = findBuildScript(tomlInfo, scriptConfig.modulePath)
+    if (tomlInfo.isPkgConfig) {
+        scriptConfig.packageName = tomlInfo.pkg.name
+        scriptConfig.packageVersion = tomlInfo.pkg.version
+        scriptConfig.links = tomlInfo.pkg.links
+        scriptConfig.compileOption = tomlInfo.pkg.compileOption
+        try {
+            let source = if (scriptConfig.isRelocated) { scriptConfig.scriptPath + ".bak" } else { scriptConfig.scriptPath }
+            scriptConfig.scriptText = String.fromUtf8(File.readFrom(source))
+        } catch (e: Exception) {
+            eprintln(tr("Error: failed to read ${scriptConfig.scriptPath}: ${e.message}",
+                "错误：读取 ${scriptConfig.scriptPath} 失败：${e.message}"))
+            return None
+        }
+        // A manifest using the new fields opts in even if the directives are printed by a dependency.
+        scriptConfig.usesDirectives = !tomlInfo.pkg.links.isEmpty() || !tomlInfo.pkg.buildScript.isEmpty() ||
+            tomlInfo.pkg.hasBuildDependencies || printsDirectives(scriptConfig.scriptText)
+    }
 
     var targetPath: Path = Path(getCanonicalPath(rootPath)).join(BUILD_SCRIPT_DIR)
     var targetName: String = targetConfigName
@@ -135,7 +188,9 @@ public func makeScriptConfig(modulePath: String, debug: Bool, verbose: Bool, cro
     return makeScriptConfigByToml(scriptPath, modulePath, tomlInfo, debug, verbose, cross)
 }
 
-func runScriptExe(scriptConfig: ScriptConfig, commandArg: String): Bool {
+// Run the compiled script once and append its output to the script log.
+func execScript(scriptConfig: ScriptConfig, commandArg: String,
+    scriptEnv: ArrayList<(String, String)>): (Bool, String, String) {
     var cmd = ""
     var exePath = ""
     let envBuilder: EnvironmentBuilder
@@ -155,6 +210,9 @@ func runScriptExe(scriptConfig: ScriptConfig, commandArg: String): Bool {
         }
         RUN_SCRIPT_CMD_MAP.add(scriptConfig.moduleName, (cmd, exePath, envBuilder))
     }
+    for ((name, value) in scriptEnv) {
+        envBuilder.replace(name, value)
+    }
     let (flag, outInfo, errInfo) = execWithOutput(exePath, ArrayList<String>([commandArg]), envBuilder: envBuilder,
         workingDirectory: Path(scriptConfig.modulePath))
     let output: String = errInfo + outInfo
@@ -163,6 +221,15 @@ func runScriptExe(scriptConfig: ScriptConfig, commandArg: String): Bool {
     } catch (_: Exception) {
         eprintln(tr("Error: failed to generate log file ${scriptConfig.scriptLog}",
             "错误：生成日志文件 ${scriptConfig.scriptLog} 失败"))
+        return (false, outInfo, errInfo)
+    }
+    return (flag, outInfo, errInfo)
+}
+
+func runScriptExe(scriptConfig: ScriptConfig, commandArg: String): Bool {
+    let context = makeBuildScriptContext(scriptConfig)
+    let (flag, outInfo, errInfo) = execScript(scriptConfig, commandArg, context.env)
+    if (!registerHookDirectives(scriptConfig, context, commandArg, outInfo)) {
         return false
     }
     if (!flag) {
@@ -343,7 +410,12 @@ func buildScriptExe(scriptConfig: ScriptConfig, updateLocks!: Bool = false, forc
 
         let commonInfoCache: CommonInfo = COMMON_INFO
         COMMON_INFO = CommonInfo()
-        if (!doBuild(tomlInfo, buildConfig, isScriptDep: true)) {
+        let targetRegistry = buildScriptRegistry
+        buildScriptRegistry = BuildScriptRegistry()
+        let isBuilt = doBuild(tomlInfo, buildConfig, isScriptDep: true)
+        scriptConfig.hostLinkArgs = buildScriptRegistry.allLinkArgs(targetConfigName)
+        buildScriptRegistry = targetRegistry
+        if (!isBuilt) {
             return false
         }
         COMMON_INFO = commonInfoCache
@@ -366,7 +438,7 @@ func buildScriptExe(scriptConfig: ScriptConfig, updateLocks!: Bool = false, forc
 
 func relocateScript(scriptConfig: ScriptConfig): Bool {
     try {
-        rename(scriptConfig.scriptPath, to: scriptConfig.scriptPath.removeSuffix("build.cj") + "build.cj.bak",
+        rename(scriptConfig.scriptPath, to: scriptConfig.scriptPath + ".bak",
             overwrite: true)
         RELOCATED_SCRIPT_MAP.add(scriptConfig.scriptPath)
         scriptConfig.isRelocated = true
@@ -379,8 +451,8 @@ func relocateScript(scriptConfig: ScriptConfig): Bool {
     return true
 }
 
-func getScriptDepLink(modulePath: String, buildConfig: BuildConfig): Option<ArrayList<String>> {
-    let res = scanDependency(Path(modulePath))
+func getScriptDepLink(scriptPath: String, buildConfig: BuildConfig): Option<ArrayList<String>> {
+    let res = scanDependency(Path(scriptPath).parent)
         .inspectErr { e => eprintln(e) }
         .ok ?? return None
 
@@ -388,7 +460,7 @@ func getScriptDepLink(modulePath: String, buildConfig: BuildConfig): Option<Arra
     var requires: HashSet<String> = HashSet<String>()
     for (fullName in res.dependencies where !fullName.isStdlibPackage) {
         for (importInfo in fullName.importsList) {
-            if (!importInfo.fileImported.endsWith(PATH_SPLIT_CHAR + BUILD_SCRIPT_NAME)) {
+            if (!importInfo.fileImported.endsWith(PATH_SPLIT_CHAR + Path(scriptPath).fileName)) {
                 continue
             }
             if (allPackageSet.contains(fullName.orPkgName)) {
@@ -439,16 +511,17 @@ func getCompileArgs(scriptConfig: ScriptConfig, buildConfig: BuildConfig): Optio
     } else {
         cmd += " --cfg=\"target=${targetConfigName}\""
     }
-    var depLinkList: ArrayList<String> = getScriptDepLink(scriptConfig.modulePath, buildConfig) ?? return Option.None
+    var depLinkList: ArrayList<String> = getScriptDepLink(scriptConfig.scriptPath, buildConfig) ?? return Option.None
     if (!depLinkList.isEmpty()) {
         cmd += " ${String.join(depLinkList.toArray(), delimiter: " ")} "
     }
     let envBuilder = getEnvBuilder(scriptConfig.scriptLdPath)
     let originalEnv = getVariables()
  	let cmdArgs = extractOptionByString(cmd)
+    cmdArgs.add(all: scriptConfig.hostLinkArgs)
     if (scriptConfig.isVerbose) {
-        println(tr("Compiling build script of `${scriptConfig.moduleName}`: ${getCmdStr(envBuilder.asCliStrings(originalEnv), COMPILE_TOOL, cmdArgs)}",
-            "正在编译 `${scriptConfig.moduleName}` 的构建脚本：${getCmdStr(envBuilder.asCliStrings(originalEnv), COMPILE_TOOL, cmdArgs)}"))
+        println(tr("Compiling build script of `${scriptConfig.moduleName}`: ${getCmdStr(envBuilder.asCliStrings(originalEnv), compileTool(), cmdArgs)}",
+            "正在编译 `${scriptConfig.moduleName}` 的构建脚本：${getCmdStr(envBuilder.asCliStrings(originalEnv), compileTool(), cmdArgs)}"))
     }
 
     return (envBuilder, cmdArgs)

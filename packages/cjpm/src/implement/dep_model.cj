@@ -197,6 +197,10 @@ extend DepModel {
 
         propagateFeatures()
 
+        if (!runBuildScripts()) {
+            return FAILED_BUILD_CHECK_RESULT
+        }
+
         for (name in this.depAnalysisEngine.finalDepMap.keys()) {
             this.globalConfig.modulePath = this.depAnalysisEngine.finalDepMap[name].rootModulePath
             let (checkStatus, mockFlag) = this.moduleCheck(

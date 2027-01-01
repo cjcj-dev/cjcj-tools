@@ -18,10 +18,23 @@ const PACKAGE = "package"
 const DEPENDENCIES = "dependencies"
 const TEST_DEPENDENCIES = "test-dependencies"
 const SCRIPT_DEPENDENCIES = "script-dependencies"
+const BUILD_DEPENDENCIES = "build-dependencies"
 const REPLACE_DEP = "replace"
 const PROFILE = "profile"
 const TARGET_CONFIG = "target"
 const SOURCE_SET_CONFIG = "source-set"
+
+// `[build-dependencies]` is the current name of `[script-dependencies]`; entries of the former win.
+func deserializeScriptDependencies(dms: DataModelStruct): HashMap<String, DepInfo> {
+    let result = HashMap<String, DepInfo>.deserialize(
+        (dms.get(SCRIPT_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
+    let buildDependencies = HashMap<String, DepInfo>.deserialize(
+        (dms.get(BUILD_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
+    for ((name, dependency) in buildDependencies) {
+        result[name] = dependency
+    }
+    return result
+}
 
 public class TomlInfo <: Serializable<TomlInfo> {
     public var compilerPlugins = HashMap<String, CompilerPluginConfig>()
@@ -106,8 +119,8 @@ public class TomlInfo <: Serializable<TomlInfo> {
             (dms.get(DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
         result.testDependencies = HashMap<String, DepInfo>.deserialize(
             (dms.get(TEST_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
-        result.scriptDependencies = HashMap<String, DepInfo>.deserialize(
-            (dms.get(SCRIPT_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
+        result.scriptDependencies = deserializeScriptDependencies(dms)
+        result.pkg.hasBuildDependencies = (dms.get(BUILD_DEPENDENCIES) as DataModelStruct).isSome()
         result.replaceDeps = HashMap<String, DepInfo>.deserialize(
             (dms.get(REPLACE_DEP) as DataModelStruct) ?? DataModelStruct())
         result.ffi = ForeignInterfaces.deserialize((dms.get("ffi") as DataModelStruct) ?? DataModelStruct())
@@ -310,14 +323,15 @@ public class TomlInfo <: Serializable<TomlInfo> {
     }
 
     public func getBuildDependencies(path: String, targetName: String, debug: Bool): Option<HashMap<String, DepInfo>> {
-        var res: HashMap<String, DepInfo> = this.scriptDependencies
+        // Combining target tables edits the maps, and a command may ask for the script more than once.
+        var res: HashMap<String, DepInfo> = this.scriptDependencies.clone()
         if (!replaceScriptDepEnv(res)) {
             return Option.None
         }
         var targetDep: HashMap<String, DepInfo> = HashMap<String, DepInfo>()
         var targetDebugDep: HashMap<String, DepInfo> = HashMap<String, DepInfo>()
         if (this.targetConfigMap.contains(targetName)) {
-            targetDep = this.targetConfigMap[targetName].commonTargetInfo.scriptDependencies
+            targetDep = this.targetConfigMap[targetName].commonTargetInfo.scriptDependencies.clone()
             if (debug) {
                 targetDebugDep = this.targetConfigMap[targetName].debugTargetInfo.scriptDependencies
             } else {

@@ -92,7 +92,7 @@ extend DepModel {
 
     func runPackageTask(pkgInfo: ResolveItem, timeStamp: Int64, directDeps: HashSet<String>): BuildCheckResult {
 
-        let info = getPackageInfo(pkgInfo.packagePath, pkgInfo.compileOption, pkgInfo.customizedOption, timeStamp) ??
+        let info = getPackageInfo(pkgInfo.packagePath, pkgInfo.modulePath, pkgInfo.compileOption, pkgInfo.customizedOption, timeStamp) ??
             return FAILED_BUILD_CHECK_RESULT
 
         pkgInfo.fullName = info.packageName
@@ -201,7 +201,7 @@ extend DepModel {
         return true
     }
 
-    func getPackageInfo(pkgSource: CJMPSource, cmdOption: String, customizedMap: HashMap<String, String>, timeStamp: Int64): ?RequiresPackages {
+    func getPackageInfo(pkgSource: CJMPSource, modulePath: String, cmdOption: String, customizedMap: HashMap<String, String>, timeStamp: Int64): ?RequiresPackages {
         let errors = ArrayList<String>()
         for (path in pkgSource.allPaths) {
             if (!sourcePathCheck(path)) {
@@ -228,6 +228,8 @@ extend DepModel {
                 options += " ${option}"
             }
         }
+
+        options += buildScriptCfgOptions(modulePath)
 
         scanPkgInfo(pkgSource, timeStamp, isTest: this.globalConfig.isTest, compileOptions: options)
             .inspectErr { errs => synchronized (this.errPrintMtx) {

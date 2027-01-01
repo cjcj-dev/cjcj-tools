@@ -119,6 +119,50 @@ Option values may be strings, integers or booleans. The optional `id` overrides 
 
 To build a plugin, set `output-type = "compiler-plugin"` in `[package]`. The generated `<artifact>.plugin.json` records the ID, version, target, artifact path and SHA-256 digest. The manifest’s `id` uses `plugin-id` if set and the package name otherwise. The default `plugin-target = "native"` builds a host library even during cross-compilation. Set it to `"wasm"` for a WASI command. Override it using `cjpm build --plugin-target=wasm` or the consumer entry's `target`. Both accept `native` and `wasm`.
 
+### Build scripts
+
+`build.cj` in the module directory, or the file named by `build`, is compiled for the host and runs before the packages of the module are compiled. `[build-dependencies]` can be imported by the script.
+
+A script controls the build by printing `cjpm::KEY=VALUE` lines to standard output (`cjpm:KEY=VALUE` is equivalent). Other output goes to the script log.
+
+| Directive | Effect |
+| --- | --- |
+| `rerun-if-changed=PATH` | Run again when the file or directory changes. Relative to the manifest. |
+| `rerun-if-env-changed=VAR` | Run again when the environment variable changes. |
+| `link-lib=[KIND=]NAME` | Link a library; `KIND` is `static`, `dylib` or `framework`. |
+| `link-search=[KIND=]PATH` | Add a library directory; `KIND` is `native`, `dependency`, `framework` or `all`. |
+| `link-arg=FLAG` | Pass one argument to the linker. |
+| `cjc-arg=FLAG` | Pass one argument to `cjc` for this module. |
+| `cjc-cfg=KEY[=VALUE]` | Pass `--cfg KEY=VALUE` for this module. `KEY` alone means `KEY=true`. |
+| `cjc-env=VAR=VALUE` | Set an environment variable of `cjc` for this module. |
+| `metadata=KEY=VALUE` | Set `DEP_<LINKS>_<KEY>` for the scripts of direct dependents. Requires `links`. |
+| `warning=MESSAGE` | Print a warning. |
+| `error=MESSAGE` | Print an error and stop the build. |
+
+`link-lib`, `link-search` and `link-arg` also apply to executables and dynamic libraries which depend on the module.
+
+Without any `rerun-if-*` line, the script runs again whenever a file of the module changes. Otherwise its previous directives are reused from `OUT_DIR/.cjpm-build-out.json`.
+
+The script receives `OUT_DIR`, `TARGET`, `HOST`, `NUM_JOBS`, `OPT_LEVEL`, `DEBUG`, `PROFILE`, `CJPM_MANIFEST_DIR`, `CJPM_MANIFEST_LINKS`, `CJPM_PKG_NAME`, `CJPM_PKG_VERSION`, `CJPM_CJC`, `CJPM_AR`, `CJPM_SDK_ROOT`, `CJPM_CFG_TARGET_OS`, `CJPM_CFG_TARGET_ARCH`, `CJPM_CFG_TARGET_ENV`, `CJPM_CFG_TARGET_FAMILY`, `CJPM_CFG_TARGET_POINTER_WIDTH`, and `CJPM_CFG_UNIX` or `CJPM_CFG_WINDOWS`. Write generated files to `OUT_DIR`.
+
+```cangjie
+import std.env.*
+
+main() {
+    let out = getVariable("OUT_DIR").getOrThrow()
+    // ... build libfoo.a in OUT_DIR ...
+    println("cjpm::rerun-if-changed=native/foo.c")
+    println("cjpm::link-search=native=${out}")
+    println("cjpm::link-lib=static=foo")
+}
+```
+
+A script uses this protocol if its source contains `cjpm::`, or if the manifest sets `links`, a `build` path or `[build-dependencies]`. It is then run with the argument `pre-build`; other hooks such as `post-build` or `pre-test` run only if the source names them. All other scripts keep running on every command with the `pre-<command>` and `post-<command>` arguments.
+
+### Selecting the compiler
+
+`cjpm build --cjc <path>` compiles the modules with the given `cjc`. The option works with every command; `CJPM_CJC` and then `CJC` are used when it is absent. Build scripts and their dependencies are still compiled with the `cjc` in `PATH`.
+
 ### Configuration Management
 
 The module configuration file `cjpm.toml` defines basic information, dependencies, compile options, etc. `cjpm` primarily parses and executes based on this file.
@@ -141,6 +185,8 @@ Example configuration:
   src-dir = "" # Source directory path (optional)
   target-dir = "" # Output directory path (optional)
   script-dir = "" # Build script artifact directory (optional)
+  build = "build.cj" # Build script path, or `false` to ignore build.cj (optional)
+  links = "" # Name of the native library linked by the build script (optional)
   package-configuration = {} # Per-package configuration (optional)
   include = ["src"] # Package inclusion patterns using gitignore-style globs (optional)
   exclude = ["*.txt"] # Package exclusion patterns using gitignore-style globs (optional)
@@ -170,7 +216,9 @@ Example configuration:
 
 [test-dependencies] # Test-phase dependencies (format same as [dependencies], optional)
 
-[script-dependencies] # Build script dependencies (format same as [dependencies], optional)
+[build-dependencies] # Build script dependencies, compiled for the host (format same as [dependencies], optional)
+
+[script-dependencies] # Older name of [build-dependencies]; both are merged
 
 [replace] # Dependency replacement (format same as [dependencies], optional)
 

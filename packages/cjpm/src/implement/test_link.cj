@@ -72,6 +72,9 @@ func getLinkList(res: ModuleResolve, fullName: String, requires: HashSet<String>
             }
             ownOptions.add(all: extractOptionByString(testConfig.profile.compileOption))
             ownOptions.add(all: appendLinkOption(r.linkOption))
+            let modulePath = getCanonicalPath(r.modulePath)
+            ownOptions.add(all: buildScriptRegistry.compileArgs(modulePath))
+            ownOptions.add(all: buildScriptRegistry.linkArgs(modulePath, getCompileTarget()))
             if (testConfig.isCrossCompile && isWasmJsTarget(crossCompileTarget)) {
                 appendWasmJsAssetArgs(ownOptions, r.wasmJsAssets)
             }

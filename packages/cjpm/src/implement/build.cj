@@ -242,6 +242,8 @@ func generateResolveData(buildConfig: BuildConfig, tomlInfo: TomlInfo, isScriptD
         let scriptConfig: ScriptConfig = makeScriptConfigByToml(buildConfig.globalConfig.scriptDir,
             buildConfig.globalConfig.rootPath, tomlInfo, buildConfig.isDebug, buildConfig.isVerbose,
             buildConfig.isCrossCompile) ?? return Option.None
+        buildScriptCliOptLevel = buildConfig.cliOptLevel
+        setBuildScriptOutDir(scriptConfig, buildConfig.globalConfig.targetDir)
         if (buildConfig.globalConfig.isInstall) {
             if (!runScript(scriptConfig, Pre, "install")) {
                 return Option<ModuleResolve>.None

@@ -183,8 +183,8 @@ private func scanDependencyArguments(packagePath: Path, isTest: Bool, compileOpt
 
 func scanDependency(packagePath: Path, isTest!: Bool = false, compileOptions!: String = ""): Result<RequiresPackages, ScanDependencyError> {
     let arguments = scanDependencyArguments(packagePath, isTest, compileOptions)
-    let cmd: String = COMPILE_TOOL + " " + String.join(arguments.toArray(), delimiter: " ")
-    let (scanFlag, out, error) = execWithOutput(COMPILE_TOOL, arguments)
+    let cmd: String = compileTool() + " " + String.join(arguments.toArray(), delimiter: " ")
+    let (scanFlag, out, error) = execWithOutput(compileTool(), arguments)
 
     if (!scanFlag) {
         return Err(FailedToExecute(cmd, error))

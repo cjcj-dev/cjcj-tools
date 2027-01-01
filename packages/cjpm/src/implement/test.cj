@@ -80,6 +80,7 @@ public func doTest(unparseArgs: Array<String>, testConfig: TestConfig): Bool {
     if (!testConfig.globalConfig.isSkipScript) {
         scriptConfig = makeScriptConfigByToml(testConfig.globalConfig.scriptDir, testConfig.globalConfig.rootPath,
             tomlInfo, testConfig.isDebug, testConfig.isVerbose, testConfig.isCrossCompile) ?? return false
+        setBuildScriptOutDir(scriptConfig, testConfig.globalConfig.targetDir)
         if (!runScript(scriptConfig, Pre, testConfig.origCommand)) {
             return false
         }

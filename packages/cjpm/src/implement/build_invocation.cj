@@ -36,7 +36,7 @@ func cjcCompileCommand(args: ArrayList<String>): (String, ArrayList<String>) {
         wrapper
     }
     if (prefix.isEmpty()) {
-        return (COMPILE_TOOL, args)
+        return (compileTool(), args)
     }
 
     let wrappedArgs = ArrayList<String>()
@@ -135,6 +135,7 @@ func constructCjcInvocation(compileTask: CompileTask, buildConfig: BuildConfig):
     }
 
     res.add(all: appendCompilerOptions(compileTask))
+    res.add(all: buildScriptTaskArgs(compileTask))
     return res
 }
 

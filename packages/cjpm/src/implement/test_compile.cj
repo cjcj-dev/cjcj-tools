@@ -108,11 +108,12 @@ func packageTest(pkgInfo: PkgTestInfo, testConfig: TestConfig, hasProdFiles: Boo
 
     let envBuilder = EnvironmentBuilder()
     envBuilder.prepend(LD_PATH, testConfig.globalConfig.ldPath)
+    addBuildScriptCjcEnv(envBuilder, pkgInfo.packagePath.product.srcDir.toString())
     let env = getVariables()
 
     if (testConfig.isVerbose || testConfig.profile.verbose) {
-        let verbose: String = tr("Compiling test package `${pkgInfo.fqname}`: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}\n",
-            "正在编译测试包 `${pkgInfo.fqname}`：${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}\n")
+        let verbose: String = tr("Compiling test package `${pkgInfo.fqname}`: ${getCmdStr(envBuilder.asCliStrings(env), compileTool(), cmdList)}\n",
+            "正在编译测试包 `${pkgInfo.fqname}`：${getCmdStr(envBuilder.asCliStrings(env), compileTool(), cmdList)}\n")
         if (!createAndWriteFile(pkgInfo.outLogFile, verbose)) {
             return false
         }
@@ -324,8 +325,8 @@ class DummyTestFile {
         let env = getVariables()
 
         if (testConfig.isVerbose || testConfig.profile.verbose) {
-            println(tr("Compiling dummy test file: ${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}",
-                "正在编译占位测试文件：${getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, cmdList)}"))
+            println(tr("Compiling dummy test file: ${getCmdStr(envBuilder.asCliStrings(env), compileTool(), cmdList)}",
+                "正在编译占位测试文件：${getCmdStr(envBuilder.asCliStrings(env), compileTool(), cmdList)}"))
         }
 
         let (compilerTool, compilerArgs) = cjcCompileCommand(cmdList)

@@ -302,7 +302,7 @@ extend DepModel {
             }
         }
 
-        var (scanFlag, outInfo, errInfo) = execWithOutput(COMPILE_TOOL, arguments)
+        var (scanFlag, outInfo, errInfo) = execWithOutput(compileTool(), arguments)
         if (!scanFlag) {
             eprintln(errInfo)
             eprintln(tr("Error: failed to obtain package import information of '${cjoPath}'",
