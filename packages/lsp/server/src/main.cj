@@ -715,8 +715,7 @@ class SemanticSnapshot {
                 if (source.path != snapshot.uri) { continue }
                 let beginOffset = source.PosToOffset(begin)
                 let endOffset = if (end.fileID == begin.fileID) { source.PosToOffset(end) } else { beginOffset }
-                first = ProtocolPositionAt(source.buffer, beginOffset)
-                last = ProtocolPositionAt(source.buffer, max(beginOffset, endOffset))
+                (first, last) = ProtocolRangeCovering(source.buffer, beginOffset, endOffset)
             }
             let message = localizedDiagnosticMessage(diag)
             if (begin.fileID == 0) {

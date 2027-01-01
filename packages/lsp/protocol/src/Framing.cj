@@ -12,7 +12,7 @@ public class MessageFramer {
     private static const MAX_CONTENT_LENGTH: Int64 = 33554432
     private static const MAX_HEADER_BYTES: Int64 = 65536
     private static const RESYNC_TAIL_BYTES: Int64 = 64
-    private static let CONTENT_LENGTH_PREFIX: Array<UInt8> = "Content-Length:".toArray()
+    private static let CONTENT_LENGTH_PREFIX: Array<UInt8> = "content-length:".toArray()
     private var pending = ArrayList<UInt8>()
     private var contentLength: Int64 = -1
     private var discardRemaining: Int64 = 0
@@ -47,7 +47,7 @@ public class MessageFramer {
             var matched = true
             var k: Int64 = 0
             while (k < prefixLen) {
-                if (pending[i + k] != CONTENT_LENGTH_PREFIX[k]) {
+                if (pending[i + k].toAsciiLowerCase() != CONTENT_LENGTH_PREFIX[k]) {
                     matched = false
                     break
                 }
@@ -128,7 +128,7 @@ public class MessageFramer {
             for (line in header.split("\n")) {
                 let trimmed = line.trimAscii()
                 if (trimmed.startsWith("#")) { continue }
-                if (trimmed.startsWith("Content-Length:")) {
+                if (trimmed.toAsciiLower().startsWith("content-length:")) {
                     let raw = trimmed[15..trimmed.size].trimAscii()
                     if (raw.isEmpty()) { rejectAndResync("Missing Content-Length") }
                     for (byte in raw.toArray()) {

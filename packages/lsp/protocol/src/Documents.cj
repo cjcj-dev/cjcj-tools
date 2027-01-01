@@ -121,3 +121,17 @@ public func ProtocolPositionAt(text: String, byteOffset: Int64): ProtocolPositio
     }
     return ProtocolPosition(line, units)
 }
+
+// Diagnostic spans may begin or end inside a character or CRLF pair; widen them to whole characters.
+public func ProtocolRangeCovering(text: String, begin: Int64, end: Int64): (ProtocolPosition, ProtocolPosition) {
+    let bytes = text.toArray()
+    func inside(offset: Int64): Bool {
+        offset > 0 && offset < bytes.size &&
+            ((bytes[offset] & 0xC0) == 0x80 || (bytes[offset] == 10 && bytes[offset - 1] == 13))
+    }
+    var first = min(max(begin, 0), bytes.size)
+    var last = min(max(end, first), bytes.size)
+    while (inside(first)) { first-- }
+    while (inside(last)) { last++ }
+    return (ProtocolPositionAt(text, first), ProtocolPositionAt(text, last))
+}
