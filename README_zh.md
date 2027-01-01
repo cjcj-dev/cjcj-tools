@@ -15,7 +15,7 @@
 | [cjcompat](packages/cjcompat/doc/developer_guide.md) | 比较库的 API 和 ABI | 编译器前端和 LLVM |
 | [cjhead](packages/cjhead/doc/user_guide.md) | 生成声明文件 | 编译器前端和 LLVM |
 | [cjprof](packages/cjprof/README.md) | 分析堆转储和 CPU 采样数据 | JDK、Lombok、C 编译器和运行时头文件 |
-| [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | 根据符号映射还原堆栈 | 编译器 mangle 源码、CMake、Ninja 和 patch |
+| [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | 根据符号映射还原堆栈 | 编译器 mangle 源码、CMake 和 Ninja |
 
 ## 构建并安装 cjpm
 

@@ -15,7 +15,7 @@ This repository contains ten Cangjie development tools. Run `node build.mjs list
 | [cjcompat](packages/cjcompat/doc/developer_guide.md) | Compare library APIs and ABIs | Compiler frontend and LLVM |
 | [cjhead](packages/cjhead/README.md) | Generate declaration files | Compiler frontend and LLVM |
 | [cjprof](packages/cjprof/README.md) | Analyze heap dumps and CPU profiles | JDK, Lombok, C compiler and runtime headers |
-| [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | Recover stack traces from symbol maps | Compiler mangle sources, CMake, Ninja and patch |
+| [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | Recover stack traces from symbol maps | Compiler mangle sources, CMake and Ninja |
 
 ## Build and install cjpm
 

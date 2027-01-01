@@ -9,11 +9,11 @@
 - `build/prepare-demangler.mjs`：在构建目录复制上述同源文件，从 `MangleUtils.cj` 提取常量和无 AST 依赖的字符串/字符辅助函数，从 `Compression.cj` 提取 `StringRef` 和 `IntRef` 两个引用容器。这里没有第二份 demangle 语法实现。
 - `CMakeLists.txt`：将上述源码编译为仓颉静态模块并链接工具，不构建或链接旧 C++ demangler。
 
-构建脚本在构建目录中准备 mangle 源码并应用 `build/` 下的补丁。若源文件已经包含相应修改，脚本会反向检查补丁。输入源码保持不变。
+构建脚本原样复制 mangle 源码，不打补丁。demangler 的修正直接提交到编译器仓库的 `packages/mangle`。
 
 ## 构建、安装和归档
 
-需要 Cangjie SDK、CMake 3.16.3+、Ninja、patch、Node.js 20+。构建机安装这些依赖；目标机器只需相应平台的系统库。
+需要 Cangjie SDK、CMake 3.16.3+、Ninja、Node.js 20+。构建机安装这些依赖；目标机器只需相应平台的系统库。
 
 ```console
 node build/build.mjs build -t release --cangjie-sdk /path/to/sdk \
