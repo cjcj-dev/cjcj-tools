@@ -153,12 +153,12 @@ func report(args: Array<String>): Int64 {
     if(!parsed.operands.isEmpty()) { throw IllegalArgumentException(tr("unexpected report operand ${parsed.operands[0]}",
         "report 命令不接受的参数 ${parsed.operands[0]}")) }
     for(option in parsed.options) {
-        match(option.name) {
-            case "help" => println(tr("Usage: cjprof report [-i FILE] [-F] [-o FlameGraph.svg]",
+        match((option.name, option.value)) {
+            case ("help", _) => println(tr("Usage: cjprof report [-i FILE] [-F] [-o FlameGraph.svg]",
                 "用法：cjprof report [-i 文件] [-F] [-o FlameGraph.svg]")); return 0
-            case "flame-graph" => flame=true
-            case "input" => input=option.value.getOrThrow()
-            case "output" => output=option.value.getOrThrow()
+            case ("flame-graph", _) => flame=true
+            case ("input", Some(path)) => input=path
+            case ("output", Some(path)) => output=path
             case _ => throw IllegalArgumentException(tr("unsupported report option ${option.name}",
                 "report 命令不支持的选项 ${option.name}"))
         }

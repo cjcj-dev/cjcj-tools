@@ -20,18 +20,18 @@ class CliArgs {
     let options=ArrayList<CliArg>()
     let operands=ArrayList<String>()
 }
-// GNU getopt_long semantics used by the fixed Linux Commands/*.cpp: unique
+// GNU getopt_long semantics: unique
 // long abbreviations, clustered short options, required attached/separate
 // values, attached-only optional values, permutation, POSIX mode and --.
 func parseCli(args: Array<String>, specs: Array<CliSpec>): CliArgs {
-    let result=CliArgs(); var i: Int64=1; var ended=false
+    let result=CliArgs(); var ended=false
     let posix=getVariable("POSIXLY_CORRECT").isSome()
-    while(i<args.size) {
-        let arg=args[i]
-        if(ended) { result.operands.add(arg); i++; continue }
-        if(arg=="--") { ended=true; i++; continue }
+    let options=args.iterator().skip(1)
+    while(let Some(arg) <- options.next()) {
+        if(ended) { result.operands.add(arg); continue }
+        if(arg=="--") { ended=true; continue }
         if(!arg.startsWith("-") || arg=="-") {
-            result.operands.add(arg); if(posix) { ended=true }; i++; continue
+            result.operands.add(arg); if(posix) { ended=true }; continue
         }
         if(arg.startsWith("--")) {
             let parts=arg[2..arg.size].split("=",2)
@@ -50,14 +50,12 @@ func parseCli(args: Array<String>, specs: Array<CliSpec>): CliArgs {
                     "选项 --${spec.name} 不接受参数")) }
                 value=parts[1]
             } else if(spec.arity==1) {
-                i++; if(i>=args.size) { throw IllegalArgumentException(tr("missing argument for --${spec.name}",
-                    "选项 --${spec.name} 缺少参数")) }
-                value=args[i]
+                value=options.next() ?? throw IllegalArgumentException(tr("missing argument for --${spec.name}",
+                    "选项 --${spec.name} 缺少参数"))
             }
             result.options.add(CliArg(spec.name,value))
         } else {
-            var at: Int64=1
-            while(at<arg.size) {
+            for(at in 1..arg.size) {
                 if(arg[at]>=0x80) { throw IllegalArgumentException(tr("unsupported option -${arg[at..]}",
                     "不支持的选项 -${arg[at..]}")) }
                 let letter=arg[at..at+1]; var selected: Option<CliSpec>=None
@@ -68,16 +66,14 @@ func parseCli(args: Array<String>, specs: Array<CliSpec>): CliArgs {
                 if(spec.arity!=0) {
                     if(at+1<arg.size) { value=arg[at+1..arg.size] }
                     else if(spec.arity==1) {
-                        i++; if(i>=args.size) { throw IllegalArgumentException(tr("missing argument for -${letter}",
-                            "选项 -${letter} 缺少参数")) }
-                        value=args[i]
+                        value=options.next() ?? throw IllegalArgumentException(tr("missing argument for -${letter}",
+                            "选项 -${letter} 缺少参数"))
                     }
-                    at=arg.size
-                } else { at++ }
+                }
                 result.options.add(CliArg(spec.name,value))
+                if(spec.arity!=0) { break }
             }
         }
-        i++
     }
     return result
 }

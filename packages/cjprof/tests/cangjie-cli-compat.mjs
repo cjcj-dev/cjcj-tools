@@ -1,5 +1,5 @@
 #!/usr/bin/env zx
-// Public getopt contracts derived from the fixed three Commands/*.cpp tables.
+// Public getopt contracts for heap, report and record.
 import fs from 'node:fs';import path from 'node:path';import net from 'node:net';import {fileURLToPath} from 'node:url';import {spawn,spawnSync} from 'node:child_process';import {setTimeout as delay} from 'node:timers/promises';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),[prefix,fixtures,work]=process.argv.slice(2).map(x=>path.resolve(x));fs.mkdirSync(work,{recursive:true});
 const sdk=JSON.parse(fs.readFileSync(prefix+'/build-facts.json')).sdk,env={...process.env,CANGJIE_HOME:sdk,LD_LIBRARY_PATH:sdk+'/runtime/lib/linux_x86_64_cjnative:'+sdk+'/tools/lib'};delete env.POSIXLY_CORRECT;

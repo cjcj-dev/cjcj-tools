@@ -83,14 +83,9 @@ class Jni {
     }
     func string(value: String): JObject {
         // Decode ordinary UTF-8 into JNI UTF-16; NewStringUTF uses modified UTF-8.
-        let bytes = value.toArray(); let units = ArrayList<UInt16>(); var i: Int64 = 0
-        while (i < bytes.size) {
-            let first = UInt32(bytes[i]); i++
-            var cp = first; var following: Int64 = 0
-            if (first >= 0xf0) { cp = first & 7; following = 3 }
-            else if (first >= 0xe0) { cp = first & 15; following = 2 }
-            else if (first >= 0xc0) { cp = first & 31; following = 1 }
-            for (_ in 0..following) { cp = (cp << 6) | (UInt32(bytes[i]) & 63); i++ }
+        let units = ArrayList<UInt16>()
+        for (r in value.runes()) {
+            let cp = UInt32(r)
             if (cp < 0x10000) { units.add(UInt16(cp)) }
             else { let v = cp-0x10000; units.add(UInt16(0xd800+(v >> 10))); units.add(UInt16(0xdc00+(v & 1023))) }
         }

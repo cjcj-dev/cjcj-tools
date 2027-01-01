@@ -86,13 +86,11 @@ class Analysis {
         }
     }
     func calculateDistances(): Unit {
-        let queue = ArrayList<Int64>()
-        for (i in 0..nodes.size where nodes[i].root || nodes[i].category == 4) { nodes[i].distance = 1; queue.add(i) }
-        var head: Int64 = 0
-        while (head < queue.size) {
-            let i = queue[head]; head++
+        let queue = ArrayDeque<Int64>()
+        for (i in 0..nodes.size where nodes[i].root || nodes[i].category == 4) { nodes[i].distance = 1; queue.addLast(i) }
+        while (let Some(i) <- queue.removeFirst()) {
             for (j in nodes[i].children where nodes[j].distance == 0) {
-                nodes[j].distance = nodes[i].distance+1; queue.add(j)
+                nodes[j].distance = nodes[i].distance+1; queue.addLast(j)
             }
         }
     }

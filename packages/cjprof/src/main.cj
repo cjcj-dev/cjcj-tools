@@ -41,7 +41,7 @@ func heap(args: Array<String>): Int64 {
             case "json" => json=true
             case "dump-report" =>
                 http=true
-                if(option.value.isSome()) { try { let p=cliPositive(value); if(p<=65535) { port=UInt16(p) } } catch(_: Exception) {} }
+                if(let Some(raw) <- option.value) { try { let p=cliPositive(raw); if(p<=65535) { port=UInt16(p) } } catch(_: Exception) {} }
             case _ => throw IllegalArgumentException(tr("unsupported heap option ${option.name}",
                 "heap 命令不支持的选项 ${option.name}"))
         }

@@ -9,15 +9,16 @@ import std.sort.*
 @OverflowWrapping
 func snapshotHash(text: String): UInt64 {
     let bytes = text.toArray(); let m: UInt64 = 0xc6a4a7935bd1e995
-    var h = UInt64(0xc70f6907) ^ (UInt64(bytes.size)*m); var i: Int64 = 0
-    while (i+8 <= bytes.size) {
+    var h = UInt64(0xc70f6907) ^ (UInt64(bytes.size)*m)
+    let aligned = bytes.size - bytes.size % 8
+    for (i in 0..aligned : 8) {
         var k: UInt64 = 0
         for (j in 0..8) { k = k | (UInt64(bytes[i+j]) << UInt64(j*8)) }
-        k *= m; k = k ^ (k >> 47); k *= m; h = h ^ k; h *= m; i += 8
+        k *= m; k = k ^ (k >> 47); k *= m; h = h ^ k; h *= m
     }
-    if (i < bytes.size) {
-        var tail: UInt64 = 0; var shift: UInt64 = 0
-        while (i < bytes.size) { tail = tail | (UInt64(bytes[i]) << shift); shift += 8; i++ }
+    if (aligned < bytes.size) {
+        var tail: UInt64 = 0
+        for (i in aligned..bytes.size) { tail = tail | (UInt64(bytes[i]) << UInt64((i-aligned)*8)) }
         h = h ^ tail; h *= m
     }
     h = h ^ (h >> 47); h *= m; h = h ^ (h >> 47)

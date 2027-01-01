@@ -62,12 +62,10 @@ private func applyLocaleOption(raw: String): Bool {
  */
 func extractLocaleOption(args: Array<String>): ?Array<String> {
     let rest = ArrayList<String>()
-    var index: Int64 = 0
-    while (index < args.size) {
-        let arg = args[index]
-        index++
-        if (arg == "--" || (!arg.startsWith("-") && operand(args, index - 1))) {
-            rest.add(all: args[index - 1..])
+    let options = args.iterator().enumerate()
+    while (let Some((index, arg)) <- options.next()) {
+        if (arg == "--" || (!arg.startsWith("-") && operand(args, index))) {
+            rest.add(all: args[index..])
             break
         }
         if (arg != "--lang" && !arg.startsWith("--lang=")) {
@@ -76,13 +74,13 @@ func extractLocaleOption(args: Array<String>): ?Array<String> {
         }
         var value = arg.removePrefix("--lang").removePrefix("=")
         if (arg == "--lang") {
-            if (index >= args.size) {
+            if (let Some((_, nextArg)) <- options.next()) {
+                value = nextArg
+            } else {
                 eprintln(tr("Error: the '--lang' option needs a value, expected auto, zh or en",
                     "错误：选项 '--lang' 需要一个值，可选值为 auto、zh 或 en"))
                 return None
             }
-            value = args[index]
-            index++
         }
         if (!applyLocaleOption(value)) {
             eprintln(tr("Error: invalid value '${value}' for option '--lang', expected auto, zh or en",

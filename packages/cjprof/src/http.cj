@@ -108,11 +108,10 @@ class HttpView {
         return "{\"nodes\":${joinJson(out)},\"cutoff_count\":${count}}"
     }
     func buildTypes(): Unit {
-        let queue = ArrayList<Int64>()
-        for (i in domChildren.get(0) ?? ArrayList<Int64>()) { queue.add(i) }
-        let aggregates = HashMap<String, TypeNode>(); var head: Int64 = 0
-        while (head < queue.size) {
-            let i = queue[head]; head++
+        let queue = ArrayDeque<Int64>()
+        for (i in domChildren.get(0) ?? ArrayList<Int64>()) { queue.addLast(i) }
+        let aggregates = HashMap<String, TypeNode>()
+        while (let Some(i) <- queue.removeFirst()) {
             let obj = analysis.nodes[i]; let p = analysis.idom[i+1]
             let parent: Option<TypeNode> = if (p <= 0) { None } else { typeObjects.get(p-1) }
             let parentId = parent?.id ?? 0
@@ -122,7 +121,7 @@ class HttpView {
             node.objects.add(i); node.shallow += obj.shallow; node.retained += obj.retained
             if (depths[i] > node.depth) { node.depth = depths[i] }
             typeObjects[i] = node
-            for (j in domChildren.get(i+1) ?? ArrayList<Int64>()) { queue.add(j) }
+            for (j in domChildren.get(i+1) ?? ArrayList<Int64>()) { queue.addLast(j) }
         }
         for (node in types where node.retained >= threshold()) { visibleTypes.add(node.id) }
         let cuts = HashMap<Int64, TypeNode>()

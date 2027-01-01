@@ -136,13 +136,14 @@ class RecordSession {
         var completed=false
         try{
             if(!config.command.isEmpty()){
-                let initial=status(rootPid,2).getOrThrow()
+                let initial=status(rootPid,2) ?? throw IllegalArgumentException("Missing launch status")
                 if((initial & 255)!=127){throw IllegalArgumentException(tr("target launch stop failed",
                     "目标程序启动后未能暂停"))}
             }
             trace(0x4206,rootPid,UIntNative(8|64));traced.add(rootPid)
             trace(0x4207,rootPid,0)
-            let first=status(rootPid,0x40000000).getOrThrow();stopped.add(rootPid)
+            let first=status(rootPid,0x40000000) ?? throw IllegalArgumentException("Missing initial trace status")
+            stopped.add(rootPid)
             if(!config.command.isEmpty()){unsafe{kill(rootPid,18)}}
             if((first & 255)!=127){throw IllegalArgumentException(tr("target exited before profiling, wait status=${first}",
                 "目标程序在开始采样前已退出，等待状态=${first}"))}
@@ -180,11 +181,9 @@ class RecordSession {
             if(!traced.isEmpty()){
                 // SEIZE/INTERRUPT stops each tracee without introducing a
                 // process-wide SIGSTOP or changing an attached target's signals.
-                let pending=ArrayList<Int32>()
-                for(pid in traced){pending.add(pid);if(!stopped.contains(pid)){unsafe{ptrace(0x4207,pid,CPointer<Unit>(),0)}}}
-                var index:Int64=0
-                while(index<pending.size){
-                    let pid=pending[index];index++
+                let pending=ArrayDeque<Int32>()
+                for(pid in traced){pending.addLast(pid);if(!stopped.contains(pid)){unsafe{ptrace(0x4207,pid,CPointer<Unit>(),0)}}}
+                while(let Some(pid) <- pending.removeFirst()){
                     try{
                         if(!stopped.contains(pid)){
                             let state=status(pid,0x40000000) ?? continue
@@ -192,7 +191,7 @@ class RecordSession {
                             if(state >> 16 == 3){
                                 let data:Array<UInt64>=[0];let raw=unsafe{acquireArrayRawData(data)}
                                 try{trace(0x4201,pid,raw.pointer.toUIntNative())}finally{unsafe{releaseArrayRawData(raw)}}
-                                if(let Some(child) <- eventChild(data[0])){if(!traced.contains(child)){traced.add(child);pending.add(child)}}
+                                if(let Some(child) <- eventChild(data[0]) && traced.add(child)){pending.addLast(child)}
                             }
                         }
                         trace(17,pid,0)
