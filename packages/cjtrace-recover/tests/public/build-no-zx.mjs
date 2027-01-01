@@ -78,7 +78,7 @@ check('-DZX_EXECUTABLE is a native executable file, not a script', () => {
 check('-DCANGJIE_MANGLE_SOURCE_DIR forwarded', () => assert((calls[0] ?? []).includes('-DCANGJIE_MANGLE_SOURCE_DIR=' + mangle)));
 
 // (b) prepare-demangler.mjs directly under node on the real compiler sources.
-const names = ['CangjieDemangle', 'DeCompression', 'Demangler', 'DemangleUtils', 'MangleUtils', 'Compression'];
+const names = ['CangjieDemangle', 'DeCompression', 'Demangler', 'DemangleUtils', 'MangleBase'];
 const digest = () => Object.fromEntries(names.map(n => [n, crypto.createHash('sha256').update(fs.readFileSync(path.join(mangle, n + '.cj'))).digest('hex')]));
 const before = digest(), out = path.join(work, 'demangler-source');
 const prepare = spawnSync(process.execPath, [path.join(copy, 'build', 'prepare-demangler.mjs'), mangle, out], {cwd: work, encoding: 'utf8', env});
@@ -88,14 +88,11 @@ check('prepare-demangler.mjs exits 0 under node', () => { assert.equal(prepare.s
 check('prepare-demangler.mjs does not need the zx package', () => assert.doesNotMatch(prepare.stderr ?? '', /ERR_MODULE_NOT_FOUND/));
 check('prepared files are exactly the demangler inputs', () =>
   assert.deepEqual(fs.existsSync(out) ? fs.readdirSync(out).filter(f => f.endsWith('.cj')).sort() : [],
-    ['CangjieDemangle.cj', 'DeCompression.cj', 'DemangleUtils.cj', 'Demangler.cj', 'MangleUtils.cj']));
-for (const n of ['CangjieDemangle', 'DeCompression', 'Demangler', 'DemangleUtils'])
+    ['CangjieDemangle.cj', 'DeCompression.cj', 'DemangleUtils.cj', 'Demangler.cj', 'MangleBase.cj']));
+for (const n of names)
   check(n + '.cj copied verbatim', () => assert.equal(fs.readFileSync(path.join(out, n + '.cj'), 'utf8'), fs.readFileSync(path.join(mangle, n + '.cj'), 'utf8')));
-check('MangleUtils.cj carries only the AST-independent declarations', () => {
-  const text = fs.readFileSync(path.join(out, 'MangleUtils.cj'), 'utf8');
-  assert(text.startsWith('package cjcj::mangle\n'));
-  for (const marker of ['public func StartsWith(', 'public func IsPrimitivePrefix(', 'public class StringRef {', 'public class IntRef {']) assert(text.includes(marker), marker);
-});
+check('MangleBase.cj does not import the AST', () =>
+  assert.doesNotMatch(fs.readFileSync(path.join(out, 'MangleBase.cj'), 'utf8'), /^import /m));
 check('compiler sources unchanged', () => assert.deepEqual(digest(), before));
 
 // (c) direct cmake configure finds node or zx on a clean machine.

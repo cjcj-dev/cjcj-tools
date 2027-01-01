@@ -6,7 +6,7 @@
 
 - `src/cjtrace-recover.cj`：正式命令入口及恢复算法。
 - 编译器仓库 `packages/mangle/src`：直接复用其 `CangjieDemangle.cj`、`Demangler.cj`、`DeCompression.cj` 和 `DemangleUtils.cj`。
-- `build/prepare-demangler.mjs`：在构建目录复制上述同源文件，从 `MangleUtils.cj` 提取常量和无 AST 依赖的字符串/字符辅助函数，从 `Compression.cj` 提取 `StringRef` 和 `IntRef` 两个引用容器。这里没有第二份 demangle 语法实现。
+- `build/prepare-demangler.mjs`：在构建目录原样复制上述同源文件，以及编译器中 mangle 与 demangle 共用的 `MangleBase.cj`（常量、无 AST 依赖的字符串/字符辅助函数、`StringRef` 和 `IntRef`）。这里没有第二份 demangle 语法实现。
 - `CMakeLists.txt`：将上述源码编译为仓颉静态模块并链接工具，不构建或链接旧 C++ demangler。
 
 构建脚本原样复制 mangle 源码，不打补丁。demangler 的修正直接提交到编译器仓库的 `packages/mangle`。
