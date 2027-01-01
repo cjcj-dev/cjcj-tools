@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, unlinkSync } from 'node:fs';
+import { existsSync, symlinkSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pkg, project, put, script } from './support.mjs';
@@ -122,4 +122,27 @@ test('file and environment watches in the same script are cumulative', t => {
   p.env.LC_TEST_MODE = 'extended';
   p.check(3, 'only variable changed');
   p.check(3, 'both stable');
+});
+
+test('linked directories inside a watched tree are followed', { skip: process.platform === 'win32' }, t => {
+  const p = watch(t, 'println("cjpm::rerun-if-changed=data")');
+  const shared = join(p.root, 'shared');
+  put(join(shared, 'input.txt'), 'one');
+  p.write('data/local.txt', 'local');
+  symlinkSync(shared, join(p.dir, 'data/shared'));
+  p.check(1, 'initial');
+  p.check(1, 'stable');
+  put(join(shared, 'input.txt'), 'two new bytes');
+  p.check(2, 'linked file changed');
+  p.check(2, 'stable after change');
+});
+
+test('script output which is not UTF-8 does not fail the build', t => {
+  const p = watch(t, '');
+  p.write('build.cj', script(`
+    getStdOut().write([0xFFu8, 0xFEu8, 10u8])
+    println("cjpm::warning=still parsed")`, 'import std.env.getStdOut'));
+  const result = p.build();
+  assert.match(result.stdout + result.stderr, /still parsed/);
+  p.runs(1, 'initial');
 });

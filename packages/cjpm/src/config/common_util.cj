@@ -32,6 +32,33 @@ public func execAndToTerminal(exeTool: String, arguments: Array<String>, timeout
     }
 }
 
+// Tools may print text in another encoding. Replace the invalid bytes and keep the rest.
+func decodeOutput(bytes: Array<Byte>): String {
+    try {
+        return String.fromUtf8(bytes)
+    } catch (_: Exception) {
+        let text = StringBuilder()
+        var index = 0
+        while (index < bytes.size) {
+            try {
+                let (char, size) = Rune.fromUtf8(bytes, index)
+                text.append(char)
+                index += size
+            } catch (_: Exception) {
+                text.append(r'\u{FFFD}')
+                index++
+            }
+        }
+        return text.toString()
+    }
+}
+
+private func readOutput(pipe: InputStream): String {
+    let buffer = ByteBuffer()
+    copy(pipe, to: buffer)
+    return decodeOutput(buffer.bytes())
+}
+
 // Execute the command and store the output.
 public func execWithOutput(exeTool: String, arguments: ArrayList<String>,
     envBuilder!: ?EnvironmentBuilder = None, timeout!: Option<Duration> = None,
@@ -50,8 +77,8 @@ public func execWithOutput(exeTool: String, arguments: ArrayList<String>,
                 stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
         }
 
-        let outInfoFuture = spawn {StringReader(subProcess.stdOutPipe).readToEnd()}
-        let errInfoFuture = spawn {StringReader(subProcess.stdErrPipe).readToEnd()}
+        let outInfoFuture = spawn {readOutput(subProcess.stdOutPipe)}
+        let errInfoFuture = spawn {readOutput(subProcess.stdErrPipe)}
         outInfo = outInfoFuture.get()
         errInfo = errInfoFuture.get()
         returnCode = subProcess.wait(timeout: timeout)

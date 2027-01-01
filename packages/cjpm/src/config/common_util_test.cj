@@ -36,3 +36,12 @@ public func execWithOutputDrainsLargeStderrConcurrently(): Unit {
 public func execWithOutputPreservesSmallStderr(): Unit {
     assertExecWithOutputPreservesBothStreams(SMALL_STDERR_BYTES)
 }
+
+@Test
+func decodeOutputReplacesInvalidBytes(): Unit {
+    @Expect(decodeOutput("é中😀\n".toArray()), "é中😀\n")
+    @Expect(decodeOutput([0xFFu8, 0xFEu8, 10u8, 97u8]), "\u{FFFD}\u{FFFD}\na")
+    // GBK text followed by valid UTF-8, and a sequence cut off at the end.
+    @Expect(decodeOutput([0xC4u8, 0xE3u8, 32u8, 0xE4u8, 0xB8u8, 0xADu8]).endsWith(" 中"))
+    @Expect(decodeOutput([97u8, 0xE4u8, 0xB8u8]).startsWith("a"))
+}

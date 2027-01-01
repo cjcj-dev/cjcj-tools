@@ -443,13 +443,19 @@ private func stampTree(path: String, visited: HashSet<String>): String {
     if (!directoryExists(path)) {
         return stampFile(path)
     }
-    if (!visited.add(getCanonicalPath(path))) {
+    // Directory.readFrom rejects symbolic links, so list the directory they point to.
+    let directory = getCanonicalPath(path)
+    if (!visited.add(directory)) {
         return "visited"
     }
     let entries = ArrayList<String>()
-    for (item in Directory.readFrom(path)) {
-        let child = item.path.toString()
-        entries.add("${child}|${stampTree(child, visited)}")
+    try {
+        for (item in Directory.readFrom(directory)) {
+            let child = item.path.toString()
+            entries.add("${child}|${stampTree(child, visited)}")
+        }
+    } catch (_: FSException) {
+        return "missing"
     }
     return summarize(entries)
 }
