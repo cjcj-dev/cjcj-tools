@@ -270,7 +270,7 @@ public struct CjcInfo {
     //    - Compiler version
     //    - Target triple information: {arch}-{vendor}-{os}-{env}
     static func findCjc(): CjcInfo {
-        let (flag, output, errlog) = execWithOutput(COMPILE_TOOL, ArrayList<String>(["-v"]))
+        let (flag, output, errlog) = execWithOutput(compileTool(), ArrayList<String>(["-v"]))
         if (!flag) {
             throw CliFailError([errlog, tr("Error: failed to run 'cjc -v'",
                 "错误：运行 'cjc -v' 失败")])
@@ -667,6 +667,9 @@ public class CjpmState {
 
     public prop cjcPath: String {
         get() {
+            if (let Some(path) <- overriddenCjcPath()) {
+                return path
+            }
             synchronized(__cjcPathMutex) {
                 match (__cjcPath) {
                     case None =>
@@ -1161,6 +1164,17 @@ public class ScriptConfig {
     public var isDebug: Bool = false
     public var isCrossCompile: Bool = false
     public var isRelocated: Bool = false
+    public var packageName: String = ""
+    public var packageVersion: String = ""
+    public var links: String = ""
+    public var compileOption: String = ""
+    public var scriptText: String = ""
+    // Whether the script talks to cjpm with `cjpm::` directives, see implement/build_script_stage.cj.
+    public var usesDirectives: Bool = false
+    public var scriptOutDir: String = ""
+    public var watchExcludes: HashSet<String> = HashSet<String>()
+    // Native libraries required by the `[build-dependencies]` linked into the script.
+    public var hostLinkArgs: ArrayList<String> = ArrayList<String>()
 
     public init() {}
     public init(scriptConfig: ScriptConfig) {
@@ -1177,6 +1191,15 @@ public class ScriptConfig {
         this.isDebug = scriptConfig.isDebug
         this.isCrossCompile = scriptConfig.isCrossCompile
         this.isRelocated = scriptConfig.isRelocated
+        this.packageName = scriptConfig.packageName
+        this.packageVersion = scriptConfig.packageVersion
+        this.links = scriptConfig.links
+        this.compileOption = scriptConfig.compileOption
+        this.scriptText = scriptConfig.scriptText
+        this.usesDirectives = scriptConfig.usesDirectives
+        this.scriptOutDir = scriptConfig.scriptOutDir
+        this.watchExcludes = scriptConfig.watchExcludes
+        this.hostLinkArgs = scriptConfig.hostLinkArgs
     }
 
     public func isEmpty(): Bool {

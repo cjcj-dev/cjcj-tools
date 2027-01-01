@@ -117,7 +117,7 @@ public func extractLocaleOption(args: Array<String>): ?Array<String> {
     return Some(rest.toArray())
 }
 
-private func takesRawValue(arg: String): Bool {
+public func takesRawValue(arg: String): Bool {
     return match (arg) {
         case "--run-args" | "--build-args" | "--link-option" | "--override-link-option" |
             "--override-compile-option" => true

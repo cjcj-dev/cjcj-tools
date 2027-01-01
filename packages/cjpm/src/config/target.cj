@@ -83,8 +83,7 @@ public class TargetInfo <: Serializable<TargetInfo> {
             (dms.get(DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
         result.testDependencies = HashMap<String, DepInfo>.deserialize(
             (dms.get(TEST_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
-        result.scriptDependencies = HashMap<String, DepInfo>.deserialize(
-            (dms.get(SCRIPT_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
+        result.scriptDependencies = deserializeScriptDependencies(dms)
         result.replaceDeps = HashMap<String, DepInfo>.deserialize(
             (dms.get(REPLACE_DEP) as DataModelStruct) ?? DataModelStruct())
         result.binDependencies = BinDependencies.deserialize(
@@ -195,8 +194,7 @@ public class TargetConfig <: Serializable<TargetConfig> {
             (dms.get(DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
         result.commonTargetInfo.testDependencies = HashMap<String, DepInfo>.deserialize(
             (dms.get(TEST_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
-        result.commonTargetInfo.scriptDependencies = HashMap<String, DepInfo>.deserialize(
-            (dms.get(SCRIPT_DEPENDENCIES) as DataModelStruct) ?? DataModelStruct())
+        result.commonTargetInfo.scriptDependencies = deserializeScriptDependencies(dms)
         result.commonTargetInfo.replaceDeps = HashMap<String, DepInfo>.deserialize(
             (dms.get(REPLACE_DEP) as DataModelStruct) ?? DataModelStruct())
         result.commonTargetInfo.binDependencies = BinDependencies.deserialize(

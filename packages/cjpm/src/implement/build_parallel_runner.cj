@@ -36,7 +36,7 @@ func callCompiler(compileTask: CompileTask, args: ArrayList<String>, envBuilder:
     configureJobserverEnvironment(envBuilder)
 
     let env = getVariables()
-    let commandStr = getCmdStr(envBuilder.asCliStrings(env), COMPILE_TOOL, args)
+    let commandStr = getCmdStr(envBuilder.asCliStrings(env), compileTool(), args)
     let pkgDesc = getCompilePackageDesc(compileTask)
     if (buildConfig.isVerbose) {
         let verbose = "Compiling ${pkgDesc}: ${commandStr}\n"

@@ -200,6 +200,7 @@ private func registerReadCompilerOptionsTask(engine: IncrementalEngine, compileT
             res.add("cjpm-plugins:${pluginCacheKey(pkg)}")
         }
         res.add(all: appendCompilerOptions(compileTask))
+        res.add(all: buildScriptCacheOptions(compileTask))
         if (!compileTask.linkOption.isEmpty() && compileTask.outputType != Obj &&
             (compileTask.outputType != Static || compileTask.requiredForTests)) {
             res.add(all: linkInputCacheOptions(compileTask.linkOption, buildConfig.globalConfig.rootPath,
@@ -244,6 +245,7 @@ private func registerCompilerCallTaskWithDeps(engine: IncrementalEngine, compile
         let cjcCall = constructCjcInvocation(compileTask, buildConfig)
         let envBuilder = EnvironmentBuilder()
         envBuilder.prepend(LD_PATH, buildConfig.globalConfig.ldPath)
+        addBuildScriptCjcEnv(envBuilder, compileTask.modulePath)
         if (!callCompiler(compileTask, cjcCall, envBuilder, buildConfig)) {
             throw Exception(tr("Failed to run task: `${compileTask.id}`", "运行任务失败：`${compileTask.id}`"))
         }

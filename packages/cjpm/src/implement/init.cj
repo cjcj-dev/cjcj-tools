@@ -191,7 +191,7 @@ func createWorkspace(): Bool {
 
 // Init default cjpm.toml file.
 func initTomlFile(rootPkgName: String, configFileName: String, outputType: OutputType, initExperimental: Bool): Bool {
-    let (execRes, outInfo, errInfo) = execWithOutput(COMPILE_TOOL, ArrayList<String>(["-v"]))
+    let (execRes, outInfo, errInfo) = execWithOutput(compileTool(), ArrayList<String>(["-v"]))
     if (!execRes) {
         eprintln(errInfo)
         return false

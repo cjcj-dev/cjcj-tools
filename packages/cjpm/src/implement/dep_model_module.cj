@@ -17,12 +17,13 @@ extend DepModel {
         if (!globalConfig.isSkipScript && globalConfig.resolveType != RESOLVE_CHECK &&
             (path != globalConfig.modulePath || COMMON_INFO.inWorkspace)) {
             let scriptDir = globalConfig.scriptDir
-            if (fileExists(Path(path).join(BUILD_SCRIPT_NAME)) && !directoryExists(scriptDir) &&
+            if (fileExists(findBuildScript(tomlInfo, path)) && !directoryExists(scriptDir) &&
                 !createDirectory(scriptDir)) {
                 return FAILED_BUILD_CHECK_RESULT
             }
             let scriptConfig = makeScriptConfigByToml(scriptDir, path, tomlInfo, globalConfig.isDebug,
                 globalConfig.isVerbose, globalConfig.isCross) ?? return FAILED_BUILD_CHECK_RESULT
+            setBuildScriptOutDir(scriptConfig, globalConfig.targetDir)
             if (!runScript(scriptConfig, Pre, globalConfig.resolveType)) {
                 return FAILED_BUILD_CHECK_RESULT
             }

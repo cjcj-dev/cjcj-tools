@@ -94,7 +94,7 @@ public func postCommandScript(): Bool {
     try {
         // return build.cj.bak to build.cj
         for (bakScript in RELOCATED_SCRIPT_MAP) {
-            rename(bakScript.removeSuffix("build.cj") + "build.cj.bak", to: bakScript, overwrite: true)
+            rename(bakScript + ".bak", to: bakScript, overwrite: true)
         }
         return true
     } catch (e: Exception) {

@@ -27,6 +27,9 @@ const PACKAGE_CONFIGURATION = "package-configuration"
 const BUNDLE_INCLUDE = "include"
 const BUNDLE_EXCLUDE = "exclude"
 
+const PACKAGE_LINKS = "links"
+const PACKAGE_BUILD = "build"
+
 public class Package <: Serializable<Package> {
     public var cjcVersion: String = ""
     public var name: String = ""
@@ -50,6 +53,13 @@ public class Package <: Serializable<Package> {
     public var packageConfiguration: HashMap<String, PackageConfiguration> = HashMap<String, PackageConfiguration>()
     public var targetDir: String = ""
     public var scriptDir: String = ""
+    // Name of the native library the build script links, unique in the dependency graph.
+    public var links: String = ""
+    // `build`: an explicit script path relative to the manifest; empty selects build.cj when it exists.
+    public var buildScript: String = ""
+    // `build = false`
+    public var isBuildScriptDisabled: Bool = false
+    public var hasBuildDependencies: Bool = false
     public var srcDir: WithDefault<String> = WithDefault(DIR_SRC)
     public var includeRules: Array<String> = Array<String>()
     public var excludeRules: Array<String> = Array<String>()
@@ -110,6 +120,12 @@ func deserializePackage(dm: DataModel): Package {
     result.organization = String.deserialize((dms.get(ORGANIZATION_NAME) as DataModelString) ?? DataModelString(""))
     result.description = String.deserialize((dms.get(DESCRIPTION) as DataModelString) ?? DataModelString(""))
     result.version = String.deserialize((dms.get(VERSION) as DataModelString) ?? DataModelString(""))
+    result.links = String.deserialize((dms.get(PACKAGE_LINKS) as DataModelString) ?? DataModelString(""))
+    match (dms.get(PACKAGE_BUILD)) {
+        case script: DataModelString => result.buildScript = String.deserialize(script)
+        case enabled: DataModelBool => result.isBuildScriptDisabled = !Bool.deserialize(enabled)
+        case _ => ()
+    }
     result.targetDir = String.deserialize((dms.get(TARGET_DIR) as DataModelString) ?? DataModelString(""))
     result.scriptDir = String.deserialize((dms.get(SCRIPT_DIR) as DataModelString) ?? DataModelString(""))
     if (let Some(dmstr) <- (dms.get(SRC_DIR) as DataModelString) && !dmstr.getValue().isEmpty()) {
