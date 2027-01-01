@@ -113,12 +113,18 @@ extend DepModel {
             return FAILED_BUILD_CHECK_RESULT
         }
 
-        for (d in info.dependencies where !d.isStdlibPackage) {
+        // While the module `std` itself is being built, its packages are ordinary sources: keep the edges between
+        // them, including the implicit prelude edge that the dependency scan does not report.
+        let inStdlib = pkgInfo.rootPkgName == "std"
+        if (inStdlib && pkgInfo.fullName != "std.core") {
+            pkgInfo.requireDoublePkgs.add(("std.core", ""))
+        }
+        for (d in info.dependencies where !d.isStdlibPackage || inStdlib) {
             // Native plugin APIs are supplied by the compiler host and must not be linked into the plugin.
             if (pkgInfo.outputType == CompilerPlugin && (d.packageName.startsWith("cjcj::") ||
                 d.packageName == "cjcj.plugin" || d.packageName.startsWith("cjcj.plugin."))) { continue }
             let depRootPkgName: String = getRootPkgName(d.packageName)
-            if (!directDeps.contains(depRootPkgName)) {
+            if (depRootPkgName != pkgInfo.rootPkgName && !directDeps.contains(depRootPkgName)) {
                 synchronized(this.errPrintMtx) {
                     eprintln(tr("Error: root package '${pkgInfo.rootPkgName}' imports package '${d.packageName}' " +
                         "in its source code, but it is not added as a dependency in cjpm.toml",

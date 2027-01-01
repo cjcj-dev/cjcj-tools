@@ -240,7 +240,9 @@ func appendCommandOptions(compileTask: CompileTask): ArrayList<String> {
     if (compileTask.mockSupported) {
         res.add("--mock=on")
     }
-    if (compileTask.outputType != Chir && !compileTask.hasSubPkgs && !compileTask.requiredForTests) {
+    // The compiler reaches non-public std declarations, e.g. when it expands `quote`, so none may be pruned.
+    if (compileTask.outputType != Chir && !compileTask.hasSubPkgs && !compileTask.requiredForTests &&
+        compileTask.rootPkgName != "std") {
         res.add("--no-sub-pkg")
     }
     res.add("--output-dir=${compileTask.targetPath}")
