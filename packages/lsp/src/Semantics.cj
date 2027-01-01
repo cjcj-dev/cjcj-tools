@@ -467,7 +467,7 @@ public class SemanticDocument {
     private func macroHover(node: Expr, identifier: Identifier): Unit {
         let call = node.curMacroCall ?? return ()
         let invocation = call.GetConstInvocation() ?? return ()
-        let pos = invocation.macroCallDiagInfo.new2originPosMap.get(identifier.Begin().Hash32()) ?? return ()
+        let pos = invocation.macroCallDiagInfo.new2originPosMap.get(identifier.Begin()) ?? return ()
         let name = identifier.Val()
         if (pos.fileID == 0 || pos.fileID != call.begin.fileID || name.isEmpty() ||
             pos.line < 1 || pos.column < 1) { return }

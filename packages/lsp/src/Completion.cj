@@ -123,7 +123,7 @@ class CompletionIndex {
             if (let Some(base) <- member.baseExpr) {
                 if (member.dotPos.fileID == node.begin.fileID) {
                     let dot = if (let Some(call) <- member.curMacroCall && let Some(inv) <- call.GetConstInvocation()) {
-                        inv.macroCallDiagInfo.new2originPosMap.get(member.dotPos.Hash32()) ?? member.dotPos
+                        inv.macroCallDiagInfo.new2originPosMap.get(member.dotPos) ?? member.dotPos
                     } else { member.dotPos }
                     if (dot.fileID == node.begin.fileID) {
                         receiver(doc, path, source.PosToOffset(dot) + 1, base, member)
