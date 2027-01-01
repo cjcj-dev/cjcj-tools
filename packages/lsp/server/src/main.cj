@@ -51,6 +51,13 @@ func object(fields: Array<(String, JsonValue)>): JsonObject {
     for ((key, value) in fields) { result.put(key, value) }
     return result
 }
+private func arrayField(obj: JsonObject, key: String): JsonArray {
+    if (let Some(value) <- obj.get(key)) { return value.asArray() }
+    let items = JsonArray()
+    obj.put(key, items)
+    items
+}
+
 func field(value: JsonValue, key: String): JsonValue { return value.asObject()[key] }
 func string(value: JsonValue, key: String): String { return field(value, key).asString().getValue() }
 func number(value: JsonValue, key: String): Int64 { return field(value, key).asInt().getValue() }
@@ -177,18 +184,15 @@ func cliFailure(message: String): Int64 {
 }
 func applyCliLocale(args: Array<String>): Option<String> {
     var found: Option<String> = None
-    var index: Int64 = 0
-    while (index < args.size) {
-        let arg = args[index]
+    let options = args.iterator()
+    while (let Some(arg) <- options.next()) {
         if (arg == "--") { break }
         if (arg == "--lang") {
-            if (index + 1 >= args.size) {
-                throw IllegalArgumentException(tr("Option '--lang' requires a value.", "选项 '--lang' 需要一个值。"))
-            }
-            found = Some(args[index + 1]); index += 2; continue
+            found = options.next() ?? throw IllegalArgumentException(
+                tr("Option '--lang' requires a value.", "选项 '--lang' 需要一个值。"))
+        } else if (arg.startsWith("--lang=")) {
+            found = arg[7..]
         }
-        if (arg.startsWith("--lang=")) { found = Some(arg[7..]); index++; continue }
-        index++
     }
     if (let Some(raw) <- found) {
         if (!applyRequestedLocale(raw)) {
@@ -257,7 +261,7 @@ class Server {
     func receive(value: JsonValue): Unit {
         let request = value.asObject()
         let id = request.get("id")
-        if (string(value, "jsonrpc") != "2.0") { error(id.getOrDefault({ => JsonNull() }), -32600, "Invalid JSON-RPC version"); return }
+        if (string(value, "jsonrpc") != "2.0") { error(id ?? JsonNull(), -32600, "Invalid JSON-RPC version"); return }
         let method = string(value, "method")
         if (method == "exit") { exiting = true; exitCode = if (stopped) { 0 } else { 1 }; return }
         if (stopped) { if (let Some(key) <- id) { error(key, -32600, "Server has shut down") }; return }
@@ -308,7 +312,7 @@ class Server {
         if (!initialized) { if (let Some(key) <- id) { error(key, -32002, "Server not initialized") }; return }
         if (method == "shutdown") { worker.stop(); response(id.getOrThrow(), JsonNull()); stopped = true; return }
         if (method == "initialized") { return }
-        let params = request.get("params").getOrDefault({ => JsonObject() })
+        let params = request.get("params") ?? JsonObject()
         if (method == "$/cancelRequest") {
             if (let Some(obj) <- (params as JsonObject)) {
                 if (let Some(cancelId) <- obj.get("id")) {
@@ -347,8 +351,9 @@ class Server {
         if (method == "textDocument/didChange") {
             let doc = field(params, "textDocument"); let changes = ArrayList<TextChange>()
             for (item in field(params, "contentChanges").asArray().getItems()) {
-                var range: Option<(ProtocolPosition, ProtocolPosition)> = None
-                if (let Some(r) <- item.asObject().get("range")) { range = Some((position(field(r, "start")), position(field(r, "end")))) }
+                let range = item.asObject().get("range").map { r =>
+                    (position(field(r, "start")), position(field(r, "end")))
+                }
                 changes.add(TextChange(string(item, "text"), range: range))
             }
             documents.Change(filePath(string(doc, "uri")), number(doc, "version"), changes.toArray())
@@ -419,7 +424,7 @@ class SemanticSnapshot {
     }
 
     func documentUri(path: String): String {
-        return openedUris.get(path).getOrDefault({ => fileUri(path) })
+        return openedUris.get(path) ?? fileUri(path)
     }
     func locationJson(location: SemanticLocation): JsonValue {
         return object([("uri", JsonString(documentUri(location.path))), ("range", rangeJson(location.start, location.end))])
@@ -444,8 +449,7 @@ class SemanticSnapshot {
         for (edit in fix.edits) {
             let span = resolve(edit.span)
             let uri = documentUri(span.path)
-            if (changes.get(uri).isNone()) { changes.put(uri, JsonArray()) }
-            changes[uri].asArray().add(object([("range", rangeJson(span.start, span.end)),
+            arrayField(changes, uri).add(object([("range", rangeJson(span.start, span.end)),
                 ("newText", JsonString(edit.replacement))]))
         }
         object([("changes", changes)])
@@ -678,8 +682,7 @@ class SemanticSnapshot {
             for (info in record.related) {
                 let entry = object([("location", locationJson(resolve(info.span))), ("message", JsonString(info.message))])
                 if (!related.add(JsonArray([JsonString(key), entry]).toString())) { continue }
-                if (item.get("relatedInformation").isNone()) { item.put("relatedInformation", JsonArray()) }
-                item["relatedInformation"].asArray().add(entry)
+                arrayField(item, "relatedInformation").add(entry)
             }
             for (fix in record.fixes) {
                 let edit = pluginEdit(resolve, fix)
@@ -884,27 +887,24 @@ main(args: Array<String>): Int64 {
     var help = false
     var version = false
     var sdk = ""
-    var index: Int64 = 0
-    while (index < args.size) {
-        let arg = args[index]
-        if (arg == "--help" || arg == "-h") { help = true; index++; continue }
-        if (arg == "--version" || arg == "-v") { version = true; index++; continue }
-        if (arg == "--lang") { index += 2; continue }
-        if (arg.startsWith("--lang=")) { index++; continue }
+    let options = args.iterator()
+    while (let Some(arg) <- options.next()) {
+        if (arg == "--help" || arg == "-h") { help = true; continue }
+        if (arg == "--version" || arg == "-v") { version = true; continue }
+        if (arg == "--lang") { options.next(); continue }
+        if (arg.startsWith("--lang=")) { continue }
         if (arg == "--sdk") {
-            if (index + 1 >= args.size) {
-                return cliFailure(tr("Option '--sdk' requires a value.", "选项 '--sdk' 需要一个值。"))
-            }
-            sdk = args[index + 1]; index += 2; continue
+            sdk = options.next() ?? return cliFailure(tr("Option '--sdk' requires a value.", "选项 '--sdk' 需要一个值。"))
+            continue
         }
-        if (arg.startsWith("--sdk=")) { sdk = arg[6..]; index++; continue }
+        if (arg.startsWith("--sdk=")) { sdk = arg[6..]; continue }
         return cliFailure(tr("Unknown option: '" + arg + "'.", "未知选项：'" + arg + "'。"))
     }
     if (help) { getStdOut().writeln(usageText()); return 0 }
     if (version) { getStdOut().writeln(tr("cangjie-lsp 0.1.0", "仓颉语言服务器 0.1.0")); return 0 }
     if (sdk.isEmpty()) { return cliFailure(tr("Option '--sdk' is required.", "必须提供选项 '--sdk'。")) }
     prepareStdio()
-    let explicit = cliLocale.map { raw => !isAutoLocale(raw) }.getOrDefault({ => false })
+    let explicit = cliLocale.map { raw => !isAutoLocale(raw) } ?? false
     let server = Server(sdk, cliLocaleExplicit: explicit); let framer = MessageFramer(); let buffer = Array<UInt8>(4096, repeat: 0)
     try {
         while (!server.exiting) {
@@ -919,14 +919,13 @@ main(args: Array<String>): Int64 {
                     error(JsonNull(), -32700, exception.message)
                     continue
                 }
-                let text = match (nextText) {
-                    case Some(value) => value
-                    case None => break
+                let text = nextText ?? break
+                let value = try {
+                    JsonValue.fromStr(text)
+                } catch (exception: Exception) {
+                    error(JsonNull(), -32700, "Parse error")
+                    continue
                 }
-                var parsed: Option<JsonValue> = None
-                try { parsed = Some(JsonValue.fromStr(text)) }
-                catch (exception: Exception) { error(JsonNull(), -32700, "Parse error"); continue }
-                let value = parsed.getOrThrow()
                 try { server.receive(value) }
                 catch (exception: Exception) {
                     if (let Some(obj) <- (value as JsonObject)) {

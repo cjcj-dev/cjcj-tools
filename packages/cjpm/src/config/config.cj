@@ -100,28 +100,6 @@ public func setLdLibraryPath(ldPath: HashSet<String>): String {
     return "LD_LIBRARY_PATH=${path}$LD_LIBRARY_PATH"
 }
 
-@When[os == "Linux"]
-public func getLdLibraryConfig(ldPath: HashSet<String>): String {
-    var path: String = ""
-    for (k in ldPath) {
-        if (directoryExists(k)) {
-            path += "\"${k}\":"
-        }
-    }
-    return path
-}
-
-@When[os == "Linux"]
-public func getNativeLdLibraryConfig(ldPath: HashSet<String>): String {
-    var path: String = ""
-    for (k in ldPath) {
-        if (directoryExists(k)) {
-            path += "${k}:"
-        }
-    }
-    return path
-}
-
 @When[os == "macOS"]
 public let PATH: String = "PATH"
 @When[os == "macOS"]
@@ -147,26 +125,23 @@ public func setLdLibraryPath(ldPath: HashSet<String>): String {
     return "${LD_PATH}=${path}$${LD_PATH}"
 }
 
-@When[os == "macOS"]
+@When[os == "Linux" || os == "macOS"]
 public func getLdLibraryConfig(ldPath: HashSet<String>): String {
-    var path: String = ""
-    for (k in ldPath) {
-        if (directoryExists(k)) {
-            path += "\"${k}\":"
-        }
+    let path = StringBuilder()
+    for (dir in ldPath where directoryExists(dir)) {
+        path.append("\"${dir}\":")
     }
-    return path
+    path.toString()
 }
 
-@When[os == "macOS"]
+@When[os == "Linux" || os == "macOS" || os == "Windows"]
 public func getNativeLdLibraryConfig(ldPath: HashSet<String>): String {
-    var path: String = ""
-    for (k in ldPath) {
-        if (directoryExists(k)) {
-            path += "${k}:"
-        }
+    let path = StringBuilder()
+    for (dir in ldPath where directoryExists(dir)) {
+        path.append(dir)
+        path.append(SPLIT_ENV)
     }
-    return path
+    path.toString()
 }
 
 @When[os == "Windows"]
@@ -210,24 +185,7 @@ public func setLdLibraryPath(ldPath: HashSet<String>): String {
 
 @When[os == "Windows"]
 public func getLdLibraryConfig(ldPath: HashSet<String>): String {
-    var path: String = ""
-    for (k in ldPath) {
-        if (directoryExists(k)) {
-            path += "${k};"
-        }
-    }
-    return path
-}
-
-@When[os == "Windows"]
-public func getNativeLdLibraryConfig(ldPath: HashSet<String>): String {
-    var path: String = ""
-    for (k in ldPath) {
-        if (directoryExists(k)) {
-            path += "${k};"
-        }
-    }
-    return path
+    getNativeLdLibraryConfig(ldPath)
 }
 
 @When[os == "Linux" || os == "macOS"]
@@ -438,31 +396,13 @@ public struct Triple <: ToString {
             return None
         }
 
-        var curr = value.size - 1
-        while (curr > 0) {
-            if (!value[curr].isAsciiNumber()) {
-                curr++
-                break
-            }
-            curr--
-        }
-
-        if (curr == value.size) {
-            return Some((value, Option<UInt8>.None))
-        } else {
-            let version = UInt8.tryParse(value[curr..]) ?? return Some((value, Option<UInt8>.None))
-            let prefix  = value[..curr]
-            return Some((prefix, version))
-        }
+        let prefix = value.trimEnd("0123456789")
+        let version = UInt8.tryParse(value[prefix.size..]) ?? return Some((value, Option<UInt8>.None))
+        Some((prefix, version))
     }
 
     private static func extractAppleOsVersion(value: String): ?(OS, ApiVersion) {
-        if (!value.startsWith("ios")) {
-            let (osName, version) = extractApiVersion(value) ?? return None
-            return Some((OS.parse(osName), version))
-        }
-        let versionSuffix = value["ios".size..]
-        if (versionSuffix.isEmpty() || versionSuffix.contains(".")) {
+        if (value.startsWith("ios") && value.contains(".")) {
             return Some((OS.IOS, None))
         }
         let (osName, version) = extractApiVersion(value) ?? return None
@@ -482,13 +422,8 @@ public struct Triple <: ToString {
             "The target-triple must be of form {ARCH}-{VENDOR}-{SYSTEM}-{ENV} or {ARCH}-{SYSTEM}-{ENV}. Got: ${triple}"
         )
         let data = triple.split("-")
-        if (data.size != 3 && data.size != 4) {
+        if ((data.size != 3 && data.size != 4) || !data.all(isValidTripleSegment)) {
             return errmesg
-        }
-        for (segment in data) {
-            if (!isValidTripleSegment(segment)) {
-                return errmesg
-            }
         }
 
         if (data[1] == "apple") {
@@ -592,10 +527,7 @@ public enum OutputType <: Serializable<OutputType> & ToString {
     }
 
     public static func fromString(s: String): OutputType {
-        if (let Some(res) <- outputTypeToEnum.get(s)) {
-            return res
-        }
-        return Unknown(s)
+        outputTypeToEnum.get(s) ?? Unknown(s)
     }
 
     public func serialize(): DataModel {
@@ -877,20 +809,17 @@ public struct PackageList {
     }
 
     public func bestFitFeatures(features: HashSet<Feature>): HashMap<String, String> {
-        packages.iterator().filterMap { it: ResolveItem => 
-            if (!it.isMultiplatform) {
-                return None<(String, String)>
-            } else {
-                let reversed = it.packagePath._sources.clone()
-                reversed.reverse()
-                for (source in reversed) {
-                    let finalFeatures = it.featureDeducer.addFeature(features).collect()
-                    if (finalFeatures.contains(all: source.features)) {
-                        return Some((it.fullName, getPath(source.outputSuffix.toString())))
-                    }
+        packages.iterator().filterMap { it: ResolveItem =>
+            if (!it.isMultiplatform) { return None<(String, String)> }
+            let sources = it.packagePath._sources
+            let enabled = it.featureDeducer.addFeature(features).collect()
+            for (i in (sources.size - 1)..=0 : -1) {
+                let source = sources[i]
+                if (enabled.contains(all: source.features)) {
+                    return Some((it.fullName, getPath(source.outputSuffix.toString())))
                 }
-                return None<(String, String)>
             }
+            None<(String, String)>
         } |> collectHashMap
     }
 

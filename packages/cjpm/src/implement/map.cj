@@ -357,17 +357,23 @@ private func isCcDecisionToken(tok: ScanToken): Bool {
     return t == "if" || t == "while" || t == "for" || t == "case" || t == "catch" || t == "&&" || t == "||"
 }
 
+private func skipNewlines(tokens: ArrayList<ScanToken>, start: Int64, end: Int64): Int64 {
+    for (i in start..end where !tokIsNewline(tokens[i])) { return i }
+    end
+}
+
 func skipBalanced(tokens: ArrayList<ScanToken>, start: Int64, openSym: String, closeSym: String): Int64 {
     let n = tokens.size
     if (start >= n || !tokIs(tokens[start], openSym)) { return start }
     var depth: Int64 = 1
-    var i = start + 1
-    while (i < n && depth > 0) {
+    for (i in start + 1..n) {
         if (tokIs(tokens[i], openSym)) { depth++ }
-        else if (tokIs(tokens[i], closeSym)) { depth-- }
-        i++
+        else if (tokIs(tokens[i], closeSym)) {
+            depth--
+            if (depth == 0) { return i + 1 }
+        }
     }
-    return i
+    n
 }
 
 private func parsePackagePath(tokens: ArrayList<ScanToken>, start: Int64): (String, Int64) {
@@ -501,8 +507,7 @@ private func scanDeclarations(relFile: String, defaultPkg: String, content: Stri
         }
         // Handle `foreign { ... }` blocks by stepping into their declarations
         if (tokIs(tok, "foreign")) {
-            var next = i + 1
-            while (next < n && tokIsNewline(tokens[next])) { next++ }
+            let next = skipNewlines(tokens, i + 1, n)
             if (next < n && tokIs(tokens[next], "{")) {
                 i = skipBalanced(tokens, next, "{", "}")
                 visibility = "internal"
@@ -534,31 +539,19 @@ private func scanDeclarations(relFile: String, defaultPkg: String, content: Stri
             var cursor = i + 1
             if (kind == "main") {
                 name = "main"
-            } else if (kind == "extend") {
-                // Skip optional generic parameters: extend<T> TypeName
-                if (cursor < n && tokIs(tokens[cursor], "<")) {
+            } else {
+                // Skip optional generic parameters in extend<T> TypeName.
+                if (kind == "extend" && cursor < n && tokIs(tokens[cursor], "<")) {
                     cursor = skipBalanced(tokens, cursor, "<", ">")
                 }
-                while (cursor < n && tokIsNewline(tokens[cursor])) { cursor++ }
+                cursor = skipNewlines(tokens, cursor, n)
                 if (cursor < n && tokIsIdent(tokens[cursor])) {
                     name = tokens[cursor].text
                     cursor++
-                }
-            } else if (kind == "let" || kind == "var" || kind == "const") {
-                while (cursor < n && tokIsNewline(tokens[cursor])) { cursor++ }
-                if (cursor < n && tokIsIdent(tokens[cursor])) {
-                    name = tokens[cursor].text
-                    cursor++
-                } else if (cursor < n && tokIs(tokens[cursor], "(")) {
-                    // Destructuring let (a, b) = ...
+                } else if ((kind == "let" || kind == "var" || kind == "const") &&
+                    cursor < n && tokIs(tokens[cursor], "(")) {
                     name = "(pattern)"
                     cursor = skipBalanced(tokens, cursor, "(", ")")
-                }
-            } else {
-                while (cursor < n && tokIsNewline(tokens[cursor])) { cursor++ }
-                if (cursor < n && tokIsIdent(tokens[cursor])) {
-                    name = tokens[cursor].text
-                    cursor++
                 }
             }
 
@@ -595,8 +588,7 @@ private func scanDeclarations(relFile: String, defaultPkg: String, content: Stri
                     // Foreign or abstract declarations without a body terminate on newline or ';'
                     if (parenDepth == 0 && bracketDepth == 0 && (tokIsNewline(cur) || tokIs(cur, ";"))) {
                         // Look ahead across newlines to see if '{' opens on the next line
-                        var look = cursor
-                        while (look < n && tokIsNewline(tokens[look])) { look++ }
+                        let look = skipNewlines(tokens, cursor, n)
                         if (look < n && tokIs(tokens[look], "{")) {
                             cursor = look
                             continue
@@ -836,7 +828,7 @@ private func discoverModuleRoots(rootPath: String, tomlInfo: TomlInfo): (String,
     // Returns (workspaceName, list of (moduleName, organization, srcDir))
     let roots = ArrayList<(String, String, String)>()
     let visited = HashSet<String>()
-    let queue = ArrayList<String>()
+    let queue = ArrayDeque<String>()
 
     let workspaceName = if (tomlInfo.isWorkSpaceConfig) {
         let base = Path(getCanonicalPath(rootPath)).fileName
@@ -848,9 +840,7 @@ private func discoverModuleRoots(rootPath: String, tomlInfo: TomlInfo): (String,
     let addModuleDir = { modDir: String =>
         if (!directoryExists(modDir)) { return }
         let canon = getCanonicalPath(modDir)
-        if (visited.contains(canon)) { return }
-        visited.add(canon)
-        queue.add(canon)
+        if (visited.add(canon)) { queue.addLast(canon) }
     }
 
     if (tomlInfo.isWorkSpaceConfig) {
@@ -864,10 +854,7 @@ private func discoverModuleRoots(rootPath: String, tomlInfo: TomlInfo): (String,
         addModuleDir(rootPath)
     }
 
-    var qi: Int64 = 0
-    while (qi < queue.size) {
-        let modDir = queue[qi]
-        qi++
+    while (let Some(modDir) <- queue.removeFirst()) {
         let modToml = loadModuleFile(modDir) ?? continue
         if (!modToml.isPkgConfig) { continue }
         let modName = modToml.pkg.name
@@ -900,11 +887,8 @@ private func resolveImportedPackage(rawImport: String, importTargets: HashMap<St
     var cur = candidate
     while (!cur.isEmpty()) {
         if (let Some(pkg) <- importTargets.get(cur)) { return Some(pkg) }
-        if (let Some(dot) <- cur.lastIndexOf(".")) {
-            cur = cur[..dot]
-        } else {
-            break
-        }
+        let dot = cur.lastIndexOf(".") ?? break
+        cur = cur[..dot]
     }
     return None
 }
