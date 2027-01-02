@@ -6,7 +6,6 @@
 package cjpm.config
 
 import std.collection.*
-import std.fs.*
 import std.unittest.*
 import std.unittest.testmacro.*
 
@@ -45,7 +44,7 @@ public func execWithOutputPreservesScriptEnvironmentAndWorkingDirectory(): Unit 
         PUBLICATION_PIPE_PROGRAM
     let (success, outInfo, errInfo) = execWithOutput("python3",
         ArrayList<String>(["-c", program, PUBLICATION_PIPE_BYTES.toString(), "0"]),
-        envBuilder: env, workingDirectory: Path("tests/reference/fixtures"))
+        envBuilder: env, workingDirectory: pipeDrainFixture().parent)
     assertPublicationPipeResult(success, outInfo, errInfo, true)
 }
 

@@ -7,17 +7,24 @@
 package cjpm.config
 
 import std.collection.*
+import std.fs.*
 import std.unittest.*
 import std.unittest.testmacro.*
 
-const PIPE_DRAIN_FIXTURE: String = "tests/reference/fixtures/exec_with_output_helper.py"
+// Tests run from either the workspace root or the cjpm package directory.
+func pipeDrainFixture(): Path {
+    let local = Path("tests/reference/fixtures/exec_with_output_helper.py")
+    if (exists(local)) { return local }
+    Path("packages/cjpm").join(local)
+}
+
 const LARGE_STDERR_BYTES: Int64 = 204800
 const SMALL_STDERR_BYTES: Int64 = 32768
 const EXPECTED_STDOUT: String = "OUT-0001\nOUT-0002\n"
 
 func assertExecWithOutputPreservesBothStreams(stderrBytes: Int64): Unit {
     let (success, outInfo, errInfo) = execWithOutput(
-        "python3", ArrayList<String>([PIPE_DRAIN_FIXTURE, stderrBytes.toString()]))
+        "python3", ArrayList<String>([pipeDrainFixture().toString(), stderrBytes.toString()]))
 
     @Assert(success)
     @Assert(outInfo, EXPECTED_STDOUT)

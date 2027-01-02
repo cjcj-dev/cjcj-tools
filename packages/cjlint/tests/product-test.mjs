@@ -77,9 +77,10 @@ public class PluginRuntime { public static func run(_: CompilerPlugin): Unit {} 
  {name:'modern-plugin-invalid',rule:'G.NAM.03',source:'@CompilerPlugin\nclass Hidden {}\n',
   rc:1,error:'expected one public @CompilerPlugin class',noReport:true,kinds:[]},
  {name:'modern-local-exclave',rule:'G.FUN.02',frontendArgs:localMode,source:`class Cell {
-    let payload: Int64
-    public init(this @local!, value: Int64) { exclave { payload = value } }
+    var payload: Int64
+    public init(value: Int64) { payload = value }
     public func read(this @local?, unused: Int64): Int64 { payload }
+    public func write(this @local!, value: Int64): Unit { exclave { payload = value } }
 }
 `,kinds:['G_FUN_02_unused_param_information'],lines:[4],message:"Parameter 'unused'"},
  {name:'uncertain-constructor',rule:'G.FUN.02',source:'class Bad { init<T>(ignored: T) {} }\nfunc independent(ordinary: Int64): Unit {}\n',rc:1,error:"generic constructor 'init' is not supported",kinds:['G_FUN_02_unused_param_information'],message:"Parameter 'ordinary'"},
