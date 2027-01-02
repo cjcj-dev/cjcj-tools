@@ -194,24 +194,43 @@ func linkInputCacheHandlesTwoTokenScriptsDarwinRpathAndNestedRspParentDir(): Uni
     }
 }
 
-@Test
-func incompleteResponseFilesDisableLinkCacheUntilRepaired(): Unit {
-    let scratch = Directory.createTemp(getTempDirectory())
+private func linkRebuilt(scratch: Path, linkOption: String): Bool {
     let id = TaskId.Link("app", "", false, false, Exe, "")
     let options = TaskId.ReadCompilerOptions(id.toString())
     let task = CompileTask(id: id, fullName: "app", rootPkgName: "app", outputType: Exe,
-        modulePath: scratch.toString(), linkOption: "@parent.rsp")
+        modulePath: scratch.toString(), linkOption: linkOption)
     let config = BuildConfig()
     config.globalConfig.rootPath = scratch.toString()
-    func link(): Bool {
-        let engine = IncrementalEngine(cacheLocation: scratch.join("cache.json"))
-        registerReadCompilerOptionsTask(engine, task, config, [])
-        let _ = engine.taskContext.createTask(id: id, dependencies: [options],
-            comp: { => CompilerOptions(1) }, cache: engine.cache)
-        engine.askAll()
-        if (engine.execute() == Fatal) { throw Exception("Link failed") }
-        engine.rebuiltTasks.contains(id)
+    let engine = IncrementalEngine(cacheLocation: scratch.join("cache.json"))
+    registerReadCompilerOptionsTask(engine, task, config, [])
+    let _ = engine.taskContext.createTask(id: id, dependencies: [options],
+        comp: { => CompilerOptions(1) }, cache: engine.cache)
+    engine.askAll()
+    if (engine.execute() == Fatal) { throw Exception("Link failed") }
+    engine.rebuiltTasks.contains(id)
+}
+
+@Test
+func equalLengthVersionScriptEditsRequireRelinking(): Unit {
+    let scratch = Directory.createTemp(getTempDirectory())
+    func link(): Bool { linkRebuilt(scratch, "--version-script exports.map") }
+    try {
+        let script = scratch.join("exports.map")
+        File.writeTo(script, "{ global: func00; test09; local: *; };".toArray())
+        @Assert(link())
+        @Assert(!link())
+        File.writeTo(script, "{ global: func04; test00; local: *; };".toArray())
+        @Assert(link())
+        @Assert(!link())
+    } finally {
+        remove(scratch, recursive: true)
     }
+}
+
+@Test
+func incompleteResponseFilesDisableLinkCacheUntilRepaired(): Unit {
+    let scratch = Directory.createTemp(getTempDirectory())
+    func link(): Bool { linkRebuilt(scratch, "@parent.rsp") }
     try {
         File.writeTo(scratch.join("parent.rsp"), "@nested.rsp".toArray())
         let nested = scratch.join("nested.rsp")

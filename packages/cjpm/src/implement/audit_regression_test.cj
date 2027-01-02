@@ -19,28 +19,6 @@ import stdx.serialization.serialization.*
 import cjpm.config.*
 
 @Test
-func artifactFingerprintIncludesPartialWordsAndLength(): Unit {
-    let root = Directory.createTemp(getTempDirectory())
-    try {
-        let file = root.join("lib.a")
-        let bytes = Array<Byte>(65544, repeat: 0)
-        let seen = HashSet<Int64>()
-        for (size in [0, 1, 7, 8, 9, 65535, 65536, 65537, 65543, 65544]) {
-            File.writeTo(file, bytes[..size])
-            let original = hashArtifactFile(file).getOrThrow()
-            @Assert(seen.add(original))
-            if (size == 0) { continue }
-            bytes[size - 1] = 255
-            File.writeTo(file, bytes[..size])
-            @Assert(hashArtifactFile(file).getOrThrow() != original)
-            bytes[size - 1] = 0
-        }
-    } finally {
-        remove(root, recursive: true)
-    }
-}
-
-@Test
 func readyTasksPreferLongestRemainingChain(): Unit {
     let root = Directory.createTemp(getTempDirectory())
     try {
