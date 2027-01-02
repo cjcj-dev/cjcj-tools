@@ -16,9 +16,6 @@ import std.convert.*
 import std.math.*
 import cjcov.util.*
 
-let GCOV_SPLIT_NUM = 4
-let GCOV_SEGMENT_SOURCE_PATH = 3
-let GCOV_SOURCE_SEGMENT_NUM = 2
 let CJCOV_GCOV_LOG = getSep() + "cjcov_logs" + getSep() + "gcov_parse.log"
 let CJCOV_MAIN_LOG = getSep() + "cjcov_logs" + getSep() + "cjcov.log"
 
@@ -115,43 +112,6 @@ func calculateCoverage(cover: Int64, total: Int64, defaultValue!: Float64 = 0.0)
     }
 
     return round(Float64(1000) * Float64(cover) / Float64(total)) / Float64(10)
-}
-
-public func processDatafile(dataPath: String, options: Command, logger: SimpleLogger): Bool {
-    var dataPathc = canonicalize(dataPath).toString();
-    if (existSpecificSymbol(dataPathc)) {
-        eprintln(tr("path check failed. ${dataPathc} contains injecting relevant special characters.",
-            "路径检查失败，${dataPathc} 包含可能导致注入的特殊字符。"))
-        return false
-    }
-    let (dirname, fname) = segmentFileNameAndPath(dataPath)
-
-    // "--preserve-paths" will get a long file name which joined in absolute path,
-    // so using relative path to generate file name default
-    let execTool: String = "llvm-cov"
-    let arguments = ArrayList<String>(["gcov", fname, "-l", "-x"])
-    if (options.branches) {
-        arguments.add("--branch-counts")
-        arguments.add("--branch-probabilities")
-    }
-
-    if (options.verbose) {
-        let cmdStr: String = execTool + " " + String.join(arguments.toArray(), delimiter: " ")
-        logger.log(LogLevel.INFO, cmdStr)
-    }
-
-    let (flag, outStr, errStr) = subprocessCallWithOutput(execTool, arguments, workingDirectory: Path(dirname))
-    if (!flag) {
-        eprintln(tr("llvm-cov gcov failed, datafile: ${dataPath}, output:\n${errStr}${outStr}",
-            "llvm-cov gcov 执行失败，数据文件：${dataPath}，输出：\n${errStr}${outStr}"))
-        return false
-    }
-
-    if (options.verbose) {
-        logger.log(LogLevel.INFO, errStr + outStr)
-    }
-
-    return true
 }
 
 public func printCoverageData(options: Command, gcovFile: String, gcovData: GcovData) {
@@ -285,63 +245,15 @@ func supportPathRegex(path: String, srcPath: String): Bool {
     return Regex(pattern).find(srcPath)?.matchString() == Some(srcPath)
 }
 
-func parseGcovHead(gcovFile: String, options: Command, logger: SimpleLogger): (Bool, String, Array<String>) {
-    var srcFileName = ""
-    var fileLines = getFileLines(gcovFile)
-    if (fileLines.isEmpty()) {
-        return (false, "", fileLines)
+private func selectedSource(path: String, options: Command): Bool {
+    if (path.isEmpty() || !fileExists(path)) { return false }
+    for (pattern in options.excludeArr) {
+        if (path.startsWith(pattern) || supportPathRegex(pattern, path)) { return false }
     }
-    var firstLine = fileLines[0]
-    var segments = firstLine.split(":", GCOV_SPLIT_NUM)
-
-    // The format of the first line should be -: 0:Source:${srcFilePath} format,
-    // if it is not in this format, it means that it is not a gcov file, return error
-    if (segments.size != GCOV_SPLIT_NUM ||
-        !segments[GCOV_SOURCE_SEGMENT_NUM].toAsciiLower().trimAscii().startsWith("source")) {
-        eprintln(tr("Fatal error parsing gcov file, line 1:${firstLine}", "解析 gcov 文件时发生致命错误，第 1 行：${firstLine}"))
-        return (false, "", fileLines)
+    for (pattern in options.includeArr) {
+        if (path.startsWith(pattern) || supportPathRegex(pattern, path)) { return true }
     }
-
-    srcFileName = foundSourceFile(segments[GCOV_SEGMENT_SOURCE_PATH].trimAscii(), gcovFile, options, logger)
-    if (srcFileName.size == 0) {
-        return (true, "", fileLines)
-    }
-
-    // If source file is a directory, skip processing the gcov file.
-    if (!fileExists(srcFileName)) {
-        return (true, "", fileLines)
-    }
-
-    for (excludePath in options.excludeArr) {
-        if (srcFileName.startsWith(excludePath)) {
-            // If the path of source file is in the exclude list, skip the processing of this file.
-            return (true, "", fileLines)
-        }
-
-        if (supportPathRegex(excludePath, srcFileName)) {
-            return (true, "", fileLines)
-        }
-    }
-
-    if (options.includeArr.size > 0) {
-        var isInList = false
-        for (includePath in options.includeArr) {
-            if (srcFileName.startsWith(includePath)) {
-                isInList = true
-                break
-            }
-
-            if (supportPathRegex(includePath, srcFileName)) {
-                isInList = true
-            }
-        }
-
-        if (!isInList) {
-            return (true, "", fileLines)
-        }
-    }
-
-    return (true, srcFileName, fileLines)
+    options.includeArr.isEmpty()
 }
 
 // gcov emits source one line at a time, including lines inside block comments
@@ -496,47 +408,57 @@ public func writeReadMeNoValidSrc(fpath: String) {
     return
 }
 
-public func processAllGcov(gcovFiles: HashSet<String>, options: Command): HashMap<String, GcovData> {
-    var mergeData: HashMap<String, GcovData> = HashMap<String, GcovData>()
-    var allGcovData: HashMap<String, ArrayList<GcovData>> = HashMap<String, ArrayList<GcovData>>()
-    let fs = File(options.output + CJCOV_MAIN_LOG, OpenMode.Append);
+public func readCoverage(options: Command): ?HashMap<String, GcovData> {
+    let notes = HashSet<String>()
+    for (path in options.rootArr) {
+        notes.add(all: getAllFilesWithSuffix(path, ".gcno", true))
+    }
+    if (notes.isEmpty()) {
+        println(tr("There are no *.gcno files, coverage reports will not be generated.",
+            "没有 *.gcno 文件，不会生成覆盖率报告。"))
+        return None
+    }
+    let allGcovData = HashMap<String, ArrayList<GcovData>>()
+    let fs = File(options.output + CJCOV_MAIN_LOG, OpenMode.Append)
     let logger: SimpleLogger = SimpleLogger(fs)
     logger.level = LogLevel.ALL
-    var foundSrcFileFlag = false
-
-    for (gcovFile in gcovFiles) {
-        var (ret_head, srcFileName, lines) = parseGcovHead(gcovFile, options, logger)
-        if (!ret_head) {
-            logger.log(LogLevel.WARN, tr("parse gcov file header failed, gcov file: ${gcovFile}",
-                "解析 gcov 文件头失败，gcov 文件：${gcovFile}"))
-            continue
+    var index = 0
+    try {
+        let logDir = Path(options.output).join("cjcov_logs")
+        let kept = if (options.keep) { Directory.createTemp(logDir) } else { logDir }
+        for (path in notes) {
+            let sources = try {
+                decodeCoverage(path)
+            } catch (e: Exception) {
+                let data = path.removeSuffix(".gcno") + ".gcda"
+                eprintln(tr("Cannot read coverage pair ${path}, ${data}: ${e.message}",
+                    "无法读取覆盖率文件 ${path}、${data}：${e.message}"))
+                return None
+            }
+            for ((name, counts) in sources) {
+                let src = foundSourceFile(name, path, options, logger)
+                if (!selectedSource(src, options)) { continue }
+                let lines = counts.rows(src, getFileLines(src), options.branches)
+                if (options.keep) {
+                    let dest = kept.join("${index}.gcov")
+                    File.writeTo(dest, (String.join(lines, delimiter: "\n") + "\n").toArray())
+                    index++
+                }
+                let (ok, data) = processGcovBody(lines)
+                if (!ok) { return None }
+                if (!allGcovData.contains(src)) { allGcovData[src] = ArrayList<GcovData>() }
+                allGcovData[src].add(data)
+            }
         }
-
-        // It is normal if source file can not be found, if --verbose is assigned,  gcov files which are skipped will be showed.
-        if (srcFileName.size == 0) {
-            continue
-        }
-
-        // Set flag to true if any source file is found.
-        foundSrcFileFlag = true
-
-        // Cangjie does not support usage such as (xx, yy) = functionxxx(), which (xx, yy) are declared before
-        let srcLineCount = getFileLines(srcFileName).size
-        var (retBody, gcovData) = processGcovBody(lines, maxLine: srcLineCount)
-        if (!retBody) {
-            logger.log(LogLevel.WARN, tr("process gcov body failed, gcov file: ${gcovFile}",
-                "处理 gcov 文件内容失败，gcov 文件：${gcovFile}"))
-            continue
-        }
-
-        if (!allGcovData.contains(srcFileName)) {
-            allGcovData[srcFileName] = ArrayList<GcovData>([gcovData])
-        } else {
-            allGcovData[srcFileName].add(gcovData)
-        }
+    } catch (e: FSException) {
+        eprintln(tr("Cannot process coverage: ${e.message}", "无法处理覆盖率数据：${e.message}"))
+        return None
+    } finally {
+        logger.close()
+        fs.close()
     }
 
-    if (!foundSrcFileFlag) {
+    if (allGcovData.isEmpty()) {
         let logPath = options.output + getSep() + "cjcov_logs" + getSep() + "cjcov.log"
         let readMeFile = options.output + getSep() + "cjcov_logs" + getSep() + "reason_for_no_valid_source"
         writeReadMeNoValidSrc(readMeFile)
@@ -544,10 +466,7 @@ public func processAllGcov(gcovFiles: HashSet<String>, options: Command): HashMa
             "Warning: no valid source files were found, please refer to the follow files:\n1. ${logPath}\n2. ${readMeFile}")
     }
 
-    mergeData = mergeAllGcovData(allGcovData)
-    logger.close()
-    fs.close()
-    return mergeData
+    return mergeAllGcovData(allGcovData)
 }
 
 public func mergeBranchData(data1: HashMap<Int64, Int64>, data2: HashMap<Int64, Int64>): HashMap<Int64, Int64> {
@@ -606,38 +525,6 @@ func mergeGcovData(datas: ArrayList<GcovData>): GcovData {
     sort(mergeData.noncode, by: cmpInt64, stable: true)
     mergeData.branches = allBranches
     return mergeData
-}
-
-@When[backend == "cjnative"]
-public func generateGcovFiles(options: Command): Bool {
-    var gcnoFiles: HashSet<String> = HashSet<String>()
-    for (path in options.rootArr) {
-        // Non-recursively traverse all gcda files
-        gcnoFiles.add(all: HashSet<String>(getAllFilesWithSuffix(path, ".gcno", true)))
-    }
-    if (gcnoFiles.size == 0) {
-        println(tr("There are no *.gcno files, coverage reports will not be generated.",
-            "没有 *.gcno 文件，不会生成覆盖率报告。"))
-        return false
-    }
-
-    let fs = File(options.output + CJCOV_MAIN_LOG, OpenMode.Append);
-    let logger: SimpleLogger = SimpleLogger(fs)
-    logger.level = LogLevel.ALL
-
-    for (gcnoFile in gcnoFiles) {
-        var ret = processDatafile(gcnoFile, options, logger)
-        if (!ret) {
-            eprintln(tr("process gcdafile: ${gcnoFile} failed.", "处理 gcda 文件 ${gcnoFile} 失败。"))
-            logger.close()
-            fs.close()
-            return false
-        }
-    }
-
-    logger.close()
-    fs.close()
-    return true
 }
 
 func fileExists(path: String): Bool {

@@ -8,7 +8,6 @@ package cjcov
 
 import std.argopt.ArgumentParseException
 import std.collection.*
-import std.env.getVariable
 import std.fs.*
 import std.regex.*
 import cjcov.util.*
@@ -16,15 +15,6 @@ import cjcov.core.*
 
 // Support the include and exclude path in the form of regular expressions with '*'.
 let PATH_REGEX_PATTERN = #"^[-\\/._a-zA-Z0-9]*\*.*$"#
-
-func clearJunkFiles(path: String, rootArr: ArrayList<String>): Unit {
-    deleteFileWithSuffix(path, ".html", false)
-    for (rootPath in rootArr) {
-        deleteFileWithSuffix(rootPath, ".gcov", true)
-    }
-
-    return
-}
 
 public func checkIncludeExcludeParams(params: ArrayList<String>): ArrayList<String> {
     var res: ArrayList<String> = ArrayList<String>()
@@ -147,20 +137,13 @@ public func initCmdOptions(options: Command): (Bool, Command) {
         return (false, options)
     }
 
-    // Validate the inputs before probing the converter, but do not touch output without it.
-    if (checkLLVMCov() != 0 || !checkOutputOption(options, curPath)) {
+    if (!checkOutputOption(options, curPath)) {
         return (false, options)
     }
 
-    clearJunkFiles(options.output, options.rootArr)
-
     var logDir = options.output + getSep() + "cjcov_logs"
-    if (directoryExists(logDir)) {
-        remove(logDir, recursive: true)
-    }
-
     try {
-        Directory.create(logDir)
+        if (!directoryExists(logDir)) { Directory.create(logDir) }
     } catch (e: FSException) {
         eprintln(tr("create log directory: ${logDir} failed.\nException: ${e.toString()}",
             "创建日志目录 ${logDir} 失败。\n异常：${e.toString()}"))
@@ -169,51 +152,8 @@ public func initCmdOptions(options: Command): (Bool, Command) {
     return (true, options)
 }
 
-@When[os == "Windows"]
-func setCjcovEnv() {
-    let cangjieHome = getVariable("CANGJIE_HOME") ?? ""
-    let llvmBin = cangjieHome + #"\third_party\llvm\bin"#
-    let llvmLib = cangjieHome + #"\third_party\llvm\lib"#
-    if (directoryExists(llvmBin)) {
-        modifyEnv("PATH", llvmBin, separator: ";")
-    }
-}
-
-@When[os == "Linux" || os == "macOS"]
-func setCjcovEnv() {
-    let cangjieHome = getVariable("CANGJIE_HOME") ?? ""
-    let llvmBin = cangjieHome + "/third_party/llvm/bin"
-    let llvmLib = cangjieHome + "/third_party/llvm/lib"
-    if (directoryExists(llvmBin)) {
-        modifyEnv("PATH", llvmBin)
-    }
-
-    if (directoryExists(llvmLib)) {
-        modifyEnv("LD_LIBRARY_PATH", llvmLib)
-    }
-}
-
 func covBuild(options: Command): Bool {
-    var ret: Bool = true
-
-    ret = generateGcovFiles(options)
-    if (!ret) {
-        // Error info has been reported before.
-        return false
-    }
-
-    var allGcovFiles: HashSet<String> = HashSet<String>()
-    for (rootPath in options.rootArr) {
-        allGcovFiles.add(all: HashSet<String>(getAllFilesWithSuffix(rootPath, ".gcov", true)))
-    }
-
-    if (allGcovFiles.size == 0) {
-        println(tr("There are no *.gcov files, coverage reports will not be generated.",
-            "没有 *.gcov 文件，不会生成覆盖率报告。"))
-        return false
-    }
-
-    var mergeGcovData = processAllGcov(allGcovFiles, options)
+    let mergeGcovData = readCoverage(options) ?? return false
 
     var covdata: HashMap<String, CoverageData> = HashMap<String, CoverageData>()
     for ((srcFileName, data) in mergeGcovData) {
@@ -234,34 +174,14 @@ func covBuild(options: Command): Bool {
         genJsonReport(covdata, options)
     }
 
-    ret = genHtmlReport(covdata, options)
-    if (!ret) {
+    if (!genHtmlReport(covdata, options)) {
         eprintln(tr("generate html failed.", "生成 html 失败。"))
         return false
     }
 
     println(tr("generate html success.", "生成 html 成功。"))
 
-    if (!options.keep) {
-        ret = clearFiles(allGcovFiles.toArray())
-        if (!ret) {
-            eprintln(tr("delete gcov files: ${allGcovFiles} failed.", "删除 gcov 文件 ${allGcovFiles} 失败。"))
-            return false
-        }
-    }
-
     return true
-}
-
-@When[backend == "cjnative"]
-func checkLLVMCov(): Int64 {
-    setCjcovEnv()
-    let (flag, _, _) = subprocessCallWithOutput("llvm-cov", ArrayList<String>.of("--version"))
-    if (!flag) {
-        eprintln(tr("llvm-cov not found, please set CANGJIE_HOME or install llvm.", "找不到 llvm-cov，请设置 CANGJIE_HOME 或安装 llvm。"))
-        return 1
-    }
-    return 0
 }
 
 main(args: Array<String>): Int64 {
@@ -286,7 +206,6 @@ main(args: Array<String>): Int64 {
 
     var (ret, options) = initCmdOptions(optionsOrigin)
     if (!ret) {
-        eprintln(tr("parse cmd failed, input args: ${sysArgs} ", "解析命令行失败，输入参数：${sysArgs} "))
         return 1
     }
 

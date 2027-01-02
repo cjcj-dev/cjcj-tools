@@ -251,18 +251,8 @@ private func findArchiver(): String {
     if (let Some(ar) <- getVariable("AR") && !ar.isEmpty()) {
         return ar
     }
-    for (tool in ["ar", "llvm-ar"]) {
-        try {
-            let (found, output, _) = execWithOutput(WHICH, ArrayList<String>([tool]))
-            let path = output.trimAscii().split("\n")[0].trimAscii()
-            if (found && !path.isEmpty()) {
-                return path
-            }
-        } catch (_: Exception) {
-            continue
-        }
-    }
-    return ""
+    let (found, output, _) = execWithOutput(WHICH, ArrayList<String>(["ar"]))
+    if (found) { output.trimAscii().split("\n")[0].trimAscii() } else { "" }
 }
 
 func makeBuildScriptContext(scriptConfig: ScriptConfig): BuildScriptContext {

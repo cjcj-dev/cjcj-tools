@@ -16,6 +16,8 @@
 
 使用命令行操作 `cjcov [option] file [option] file`
 
+`cjcov` 直接读取仓颉编译器生成的小端 `B11*` 格式 `.gcno` 文件及同目录下的同名 `.gcda` 文件，无需外部转换工具。缺少 `.gcda` 时按未执行统计；格式或校验信息不匹配时报告错误。`--keep` 将本次生成的 `.gcov` 文件保存在输出目录的 `cjcov_logs` 独立子目录中。
+
 `cjcov -h` 获取帮助信息，选项介绍如下：
 
 ```text
