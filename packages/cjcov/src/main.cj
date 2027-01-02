@@ -143,8 +143,12 @@ func checkOutputOption(options: Command, curPath: String): Bool {
 public func initCmdOptions(options: Command): (Bool, Command) {
     var curPath = toCanonical(".")
 
-    if (!checkRootOption(options, curPath) || !checkSourceOption(options) || !checkIncludeAndExclude(options) ||
-        !checkOutputOption(options, curPath)) {
+    if (!checkRootOption(options, curPath) || !checkSourceOption(options) || !checkIncludeAndExclude(options)) {
+        return (false, options)
+    }
+
+    // Validate the inputs before probing the converter, but do not touch output without it.
+    if (checkLLVMCov() != 0 || !checkOutputOption(options, curPath)) {
         return (false, options)
     }
 
@@ -278,10 +282,6 @@ main(args: Array<String>): Int64 {
     if (optionsOrigin.help) {
         print(getCjcovHelp())
         return 0
-    }
-
-    if (checkLLVMCov() != 0) {
-        return 1
     }
 
     var (ret, options) = initCmdOptions(optionsOrigin)
