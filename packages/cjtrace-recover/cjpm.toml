@@ -42,7 +42,7 @@ path-option = [
 ]
 
 [target.x86_64-apple-darwin]
-link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o -rpath @loader_path/../lib"
+link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o -rpath @loader_path/../lib -rpath @loader_path/../../runtime/lib/darwin_x86_64_cjnative"
 
 [target.x86_64-apple-darwin.bin-dependencies]
 path-option = [
@@ -54,7 +54,7 @@ path-option = [
 ]
 
 [target.aarch64-apple-darwin]
-link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o -rpath @loader_path/../lib"
+link-option = "${CANGJIE_FRONTEND_SHIM_PATH}/cjc_runtime_config.o -rpath @loader_path/../lib -rpath @loader_path/../../runtime/lib/darwin_aarch64_cjnative"
 
 [target.aarch64-apple-darwin.bin-dependencies]
 path-option = [

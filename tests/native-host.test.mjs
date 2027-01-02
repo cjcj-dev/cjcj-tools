@@ -219,7 +219,8 @@ test('cjtrace cross build runs host cjpm and installs the Windows product and ru
   write(`build/cjtrace-recover/${triple}/release/bin/main.exe`, 'target executable');
   tool('cjtrace-recover', 'build', ['--target', 'windows-x86_64', '--target-sysroot', at('sysroot')], 0);
   const [call] = calls();
-  assert.equal(call.file, 'cjpm');
+  assert.equal(call.file, at('sdk/tools/bin/cjpm'));
+  assert.equal(call.LD_LIBRARY_PATH, [at('sdk/runtime/lib/linux_x86_64_cjnative'), at('sdk/tools/lib')].join(':'));
   assert.deepEqual(call.args, ['build', '--target-dir', at('build/cjtrace-recover'), '--target', triple,
     '--override-compile-option', `--sysroot "${at('sysroot')}"`]);
   // The fixture also left a native bin/main; install must ignore it.
@@ -227,6 +228,31 @@ test('cjtrace cross build runs host cjpm and installs the Windows product and ru
   assert.equal(fs.readFileSync(at('prefix/bin/cjtrace-recover.exe'), 'utf8'), 'target executable');
   assert.equal(fs.readFileSync(at('prefix/bin/selected.dll'), 'utf8'), 'target runtime');
   assert.ok(!fs.existsSync(at('prefix/bin/selected.dll.a')));
+});
+
+test('cjtrace Darwin manifest sets SDK runtime rpath for both macOS architectures', () => {
+  const manifest = fs.readFileSync(path.join(root, 'packages/cjtrace-recover/cjpm.toml'), 'utf8');
+  for (const arch of ['x86_64', 'aarch64']) {
+    const section = manifest.match(new RegExp(`\\[target\\.${arch}-apple-darwin\\]\\r?\\nlink-option = "([^"]+)"`));
+    assert.ok(section, `missing link-option for ${arch}-apple-darwin`);
+    assert.ok(section[1].includes(`-rpath @loader_path/../../runtime/lib/darwin_${arch}_cjnative`), section[1]);
+  }
+});
+
+test('hle links only the stdx archives imported by its sources', t => {
+  const cases = [
+    ['linux', 'x64', {CJCJ_DARWIN_TOOL_TARGET: 'aarch64-apple-darwin'}, []],
+    ['linux', 'x64', {}, ['--target', 'windows-x86_64']],
+    ['win32', 'x64', {}, []],
+  ];
+  for (const [platform, arch, extraEnv, extraArgs] of cases) {
+    const {at, tool, calls, env} = fixture(t, platform, arch, 'cjc');
+    Object.assign(env, {CANGJIE_HOME: at('sdk'), CANGJIE_STDX_PATH: at('stdx'), ...extraEnv});
+    tool('hle', 'build', ['-t', 'release', ...extraArgs], 0);
+    const linkArgs = calls().at(-1).args;
+    const stdxLibs = linkArgs.filter(arg => arg.startsWith('-lstdx.'));
+    assert.deepEqual(stdxLibs, ['-lstdx.encoding.json', '-lstdx.serialization.serialization']);
+  }
 });
 
 for (const name of ['cjpm','cjcov']) {
@@ -320,7 +346,10 @@ for (const [platform, arch, , tuple, key] of hosts.filter(([p, a]) => p+a==='lin
   test(`hle ${platform}/${arch} to Darwin x64 installs the target runtime and dependencies`, t => {
     const f = cross(t), {at, write, tool} = f;
     tool('hle','build',['-t','release'],0);
-    assert.ok(checkTarget(f).at(-1).args.includes('--link-options=-rpath @executable_path/../lib'));
+    const linkArgs = checkTarget(f).at(-1).args;
+    assert.ok(linkArgs.includes('--link-options=-rpath @executable_path/../lib'));
+    assert.deepEqual(linkArgs.filter(arg => arg.startsWith('-lstdx.')),
+      ['-lstdx.encoding.json', '-lstdx.serialization.serialization']);
     assert.equal(JSON.parse(fs.readFileSync(at('build/hle/product.json'),'utf8')).target, triple);
 
     write('sdk/runtime/lib/darwin_x86_64_cjnative/libcangjie-runtime.dylib', 'target runtime');
@@ -336,4 +365,43 @@ for (const [platform, arch, , tuple, key] of hosts.filter(([p, a]) => p+a==='lin
     assert.equal(fs.readFileSync(at('prefix/bin/hle'),'utf8'), 'target executable');
     assert.equal(fs.readFileSync(at('prefix/lib/libcangjie-runtime.dylib'),'utf8'), 'target runtime');
   });
+
+  for (const darwinTriple of platform === 'linux' ? ['aarch64-apple-darwin', 'x86_64-apple-darwin'] : ['x86_64-apple-darwin']) {
+    test(`cjtrace-recover ${platform}/${arch} to ${darwinTriple} uses isolated --cjpm-sdk and installs Darwin binary`, t => {
+      const {at, write, tool, calls, env} = fixture(t, platform, arch, 'cjpm');
+      const darwinTuple = 'darwin_' + darwinTriple.replace(/-apple-darwin$/, '') + '_cjnative';
+      env.CANGJIE_HOME = at('build-sdk');
+      env[key] = [at('build-sdk/runtime/lib', tuple), at('build-sdk/third_party/llvm/lib')].join(':');
+      env.CJCJ_DARWIN_TOOL_TARGET = darwinTriple;
+      write(`build-sdk/runtime/lib/${darwinTuple}/libcangjie-runtime.dylib`, 'target darwin runtime');
+      write(`build-sdk/runtime/lib/${darwinTuple}/libcangjie-runtime.a`, 'static archive');
+      write(`build/cjtrace-recover/${darwinTriple}/release/bin/cjtrace_recover`, 'target darwin executable');
+      tool('cjtrace-recover', 'build', ['-t', 'release', '--cjpm-sdk', at('cjpm-sdk')], 0);
+      const [call] = calls();
+      assert.equal(call.file, at('cjpm-sdk/tools/bin/cjpm'));
+      assert.equal(call.CANGJIE_HOME, at('build-sdk'));
+      assert.equal(call.PATH.split(path.delimiter)[0], at('build-sdk/bin'));
+      assert.equal(call[key], [at('cjpm-sdk/runtime/lib', tuple), at('cjpm-sdk/tools/lib')].join(':'));
+      assert.ok(!call[key].includes('build-sdk'));
+      assert.ok(!call[key].includes('third_party/llvm'));
+      for (const other of ['DYLD_LIBRARY_PATH', 'LD_LIBRARY_PATH'].filter(k => k !== key)) {
+        assert.equal(call[other], undefined);
+      }
+      assert.deepEqual(call.args, ['build', '--target-dir', at('build/cjtrace-recover'), '--target', darwinTriple]);
+      assert.equal(fs.readFileSync(at('build/cjtrace-recover/cjtrace-release.target'), 'utf8'), darwinTriple);
+      // Verify install works even without repeating CJCJ_DARWIN_TOOL_TARGET, and ignores native release/bin/main.
+      delete env.CJCJ_DARWIN_TOOL_TARGET;
+      tool('cjtrace-recover', 'install', [], 0);
+      assert.equal(fs.readFileSync(at('prefix/bin/cjtrace-recover'), 'utf8'), 'target darwin executable');
+      assert.ok(!fs.existsSync(at('prefix/bin/cjtrace-recover.exe')));
+      assert.equal(fs.readFileSync(at('prefix/lib/libcangjie-runtime.dylib'), 'utf8'), 'target darwin runtime');
+      assert.ok(!fs.existsSync(at('prefix/lib/libcangjie-runtime.a')));
+      // Verify install also works when CJCJ_DARWIN_TOOL_TARGET stays set in the environment.
+      env.CJCJ_DARWIN_TOOL_TARGET = darwinTriple;
+      tool('cjtrace-recover', 'install', [], 0);
+      assert.equal(fs.readFileSync(at('prefix/bin/cjtrace-recover'), 'utf8'), 'target darwin executable');
+      // Conflicting --target with CJCJ_DARWIN_TOOL_TARGET must fail closed.
+      tool('cjtrace-recover', 'build', ['--target', 'windows-x86_64', '--cjpm-sdk', at('cjpm-sdk')], 1);
+    });
+  }
 }
