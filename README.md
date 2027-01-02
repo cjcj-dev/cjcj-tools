@@ -1,43 +1,45 @@
 # cjcj-tools
 
-[简体中文](README_zh.md)
+[简体中文](README_zh.md) · [cjcj.dev](https://cjcj.dev) · [cjcj-docs](https://github.com/cjcj-dev/cjcj-docs)
 
-This repository contains ten Cangjie development tools. Run `node build.mjs list` to see their names. Each tool has its own source, build script and tests under `packages/<tool>/`.
+[cjcj-dev/cjcj-tools](https://github.com/cjcj-dev/cjcj-tools) provides ten development tools for the [cjcj](https://github.com/cjcj-dev/cjcj) Cangjie toolchain. Build the command-line programs together with `cjpm`, or use [build.mjs](build.mjs) to build, install and package individual tools.
+
+Run `node build.mjs list` to list the names accepted by `--tool`. Each tool lives in `packages/<tool>/`. The [packages/build/](packages/build/) directory contains shared build helpers.
 
 | Tool | Purpose | Additional build inputs |
 | --- | --- | --- |
 | [cjpm](packages/cjpm/doc/developer_guide.md) | Manage packages, builds and tests | Matching stdx libraries |
 | [cjfmt](packages/cjfmt/doc/developer_guide.md) | Format Cangjie source | Compiler frontend modules, archives and runtime configuration |
 | [cjlint](packages/cjlint/tests/README.md) | Check source against lint rules | Compiler frontend and an analysis SDK |
-| [lsp](packages/lsp/SERVER.md) | Provide language services over stdio | Compiler frontend and stdx JSON |
-| [hle](packages/hle/doc/user_guide.md) | Generate Cangjie bindings | stdx, plus Node.js, npm modules and cjbind for installation |
+| [lsp](packages/lsp/SERVER.md) | Serve editor requests over the Language Server Protocol (LSP) on standard input and output | Compiler frontend and stdx JSON |
+| [hle](packages/hle/doc/user_guide.md) | Generate Cangjie bindings from ArkTS or C declarations | stdx, plus Node.js, npm modules and cjbind for installation |
 | [cjcov](packages/cjcov/doc/developer_guide_zh.md) | Report code coverage | Matching stdx libraries |
 | [cjcompat](packages/cjcompat/doc/developer_guide.md) | Compare library APIs and ABIs | Compiler frontend |
 | [cjhead](packages/cjhead/README.md) | Generate declaration files | Compiler frontend |
-| [cjprof](packages/cjprof/README.md) | Analyze heap dumps and CPU profiles | JDK, Lombok, C compiler and runtime headers |
+| [cjprof](packages/cjprof/README.md) | Analyze heap dumps and record CPU call chains | JDK, Lombok, C compiler and runtime headers for the Java bridge |
 | [cjtrace-recover](packages/cjtrace-recover/doc/developer_guide_zh.md) | Recover stack traces from symbol maps | Built compiler frontend |
 
-## Build all tools
+## Build the workspace
 
-One `cjpm build` at the repository root builds every tool listed in [cjpm.toml](cjpm.toml):
+Activate the cjcj SDK so `CANGJIE_HOME` points to the SDK and `cjpm` and `cjc` are on `PATH`. The following Linux x86-64 examples assume that the compiler and [cjcj-stdx](https://github.com/cjcj-dev/cjcj-stdx) have been built in sibling directories. Run from the repository root:
 
 ```sh
-source /path/to/sdk/envsetup.sh
-export CANGJIE_STDX_PATH=/path/to/stdx/linux_x86_64_cjnative/static/stdx
-export CANGJIE_FRONTEND_PATH=/path/to/cjcj/target/release
-export CANGJIE_FRONTEND_SHIM_PATH=/path/to/cjcj/runtime_shim
+export CANGJIE_STDX_PATH="$PWD/../cjcj-stdx/target/linux_x86_64_cjnative/static/stdx"
+export CANGJIE_FRONTEND_PATH="$PWD/../cjcj/target/release"
+export CANGJIE_FRONTEND_SHIM_PATH="$PWD/../cjcj/runtime_shim"
 cjpm build --target-dir "$PWD/target"
 ```
 
-The executables are written to `target/release/bin`. The frontend must come from a compiler revision that matches these sources. The tools that link the frontend have manifests for Linux and macOS only. The cjprof shared library and Java bridge still come from `node build.mjs build --tool cjprof`.
+[cjpm.toml](cjpm.toml) lists ten executable packages. The [LSP server](packages/lsp/server/) pulls in the LSP core and protocol libraries. Use frontend modules, archives and runtime support files from the same compiler build.
+
+The workspace writes executables to `target/release/bin/` using package names. The installer uses `cangjie-lsp` for `cangjie_lsp` and `cjtrace-recover` for `cjtrace_recover`. For the cjprof shared libraries and Java bridge, use the [cjprof build instructions](packages/cjprof/README.md).
 
 ## Build and install cjpm
 
-The examples use Node.js 22 or later. On Linux, load the SDK environment and set `CANGJIE_STDX_PATH` to the directory containing the matching stdx modules and static libraries. Run these commands from the repository root.
+To build just `cjpm`, use Node.js 22 or later, the SDK and the matching stdx modules and static libraries. This build invokes `cjc` directly and does not require a workspace build.
 
 ```sh
-source /path/to/sdk/envsetup.sh
-export CANGJIE_STDX_PATH=/path/to/stdx/linux_x86_64_cjnative/static/stdx
+export CANGJIE_STDX_PATH="$PWD/../cjcj-stdx/target/linux_x86_64_cjnative/static/stdx"
 work="$PWD/target"
 node build.mjs build --tool cjpm --build-root "$work" -- -t release --jobs 4
 node build.mjs install --tool cjpm --build-root "$work" --prefix "$work/install"
@@ -46,7 +48,7 @@ node build.mjs install --tool cjpm --build-root "$work" --prefix "$work/install"
 
 Arguments after `--` go to the selected tool's `build/build.mjs`. Each build writes to `<build-root>/<tool>`. A single tool installs directly under `--prefix`.
 
-To build cjpm, cjcov, hle or cjcompat for macOS on another host, set `CJCJ_DARWIN_TOOL_TARGET` to `x86_64-apple-darwin` or `aarch64-apple-darwin`. The SDK must run on the build host and contain the target libraries.
+To cross-compile `cjpm`, `cjcov`, `hle`, `cjcompat` or `cjtrace-recover` for macOS with these scripts, set `CJCJ_DARWIN_TOOL_TARGET` to `x86_64-apple-darwin` or `aarch64-apple-darwin`. Use a host SDK with the target libraries and supply the target builds of the tool's dependencies.
 
 ## Test
 
@@ -57,7 +59,7 @@ node --test tests/native-host.test.mjs packages/build/native-host.test.mjs packa
 node build.mjs test --tool cjpm --suite tests/public/i18n.mjs -- "$work/install/bin/cjpm" "$work/i18n"
 ```
 
-The first two commands check the dispatcher, the host setup and the cjbind downloader. The unit tests use the SDK's cjpm. The last command tests the newly installed binary. Suite paths are relative to the package directory. Some integration tests import the `zx` npm package.
+The first two commands check the build and install commands, host configuration and cjbind downloader. The third runs unit tests with the SDK's `cjpm`. The last checks the installed binary's language selection. Suite paths are relative to the tool directory. Some integration tests import the `zx` npm package.
 
 `tests/public-entry.mjs` also checks the build files for backend and C++ runtime dependencies. On Linux, run `node tests/tool-linkage.mjs --bin-dir target/release/bin` after a workspace build, or `node tests/tool-linkage.mjs --prefix "$work/tools"` after installing all ten tools. Both commands require `readelf` and check every executable; the install check also covers the two cjprof shared libraries.
 
@@ -68,18 +70,21 @@ Select a comma-separated list or `all` and supply one JSON entry per selected to
 ```json
 {
   "cjpm": { "build": ["-t", "release", "--jobs", "4"] },
-  "hle": { "install": ["--dependencies", "/path/to/hle-dependencies.json"] }
+  "cjcov": { "build": ["-t", "release"] }
 }
 ```
 
 ```sh
-node build.mjs build --tool cjpm,hle --inputs inputs.json --build-root "$work"
-node build.mjs install --tool cjpm,hle --inputs inputs.json --build-root "$work" --prefix "$work/tools"
-node build.mjs package --tool cjpm,hle --prefix "$work/tools" --archive "$work/tools.tar.gz"
+work="$PWD/target"
+node build.mjs build --tool cjpm,cjcov --inputs inputs.json --build-root "$work"
+node build.mjs install --tool cjpm,cjcov --inputs inputs.json --build-root "$work" --prefix "$work/tools"
+node build.mjs package --tool cjpm,cjcov --prefix "$work/tools" --archive "$work/tools.tar.gz"
 ```
 
 Each entry inherits the shell environment and can override it with `env`. Multiple tools install into separate `<prefix>/<tool>` directories. Packaging uses each tool's installed `.<tool>-products.json` list and ignores unrelated files in the prefix. Keep the archive outside that directory.
 
-Use an empty build directory for the first HLE or LSP build. Subsequent builds check the `.cjcj-tool-build` ownership marker before updating the directory. Inside this checkout, use `target/` or the tool's own `target/` directory.
+Use an empty build directory for the first HLE or LSP build. Inside the repository, use `target/` or the tool's own `target/` directory. For HLE installation, pass `--dependencies` to the [HLE build script](packages/hle/build/build.mjs) or set `CJCJ_HLE_DEPENDENCIES` to the JSON file describing Node.js, npm modules and cjbind for the target platform.
+
+## License
 
 [Apache License 2.0 with Runtime Library Exception](LICENSE)
