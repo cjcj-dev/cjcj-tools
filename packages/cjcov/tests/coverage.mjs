@@ -44,11 +44,8 @@ test('empty roots report missing notes without clearing output', t => {
   assert.equal(fs.readFileSync(report, 'utf8'), 'previous');
 });
 
-test('read compiler notes and branch counts without external tools', t => {
-  const {root, output, report, compile, run, kept} = fixture(t);
-  const other = path.join(root, 'other.gcov');
-  fs.writeFileSync(other, 'unrelated');
-  const execute = compile('demo', `main(args: Array<String>) {
+function compileDemo(compile) {
+  return compile('demo', `main(args: Array<String>) {
     if (args.isEmpty()) {
         println("yes")
     } else {
@@ -56,6 +53,13 @@ test('read compiler notes and branch counts without external tools', t => {
     }
 }
 `);
+}
+
+test('read compiler notes and branch counts without external tools', t => {
+  const {root, output, report, compile, run, kept} = fixture(t);
+  const other = path.join(root, 'other.gcov');
+  fs.writeFileSync(other, 'unrelated');
+  const execute = compileDemo(compile);
   const lines = () => JSON.parse(fs.readFileSync(path.join(output, 'coverage.json'))).fileLists;
   const unrun = run('-j');
   assert.equal(unrun.code, 0, unrun.text);
@@ -81,6 +85,42 @@ test('read compiler notes and branch counts without external tools', t => {
     assert.match(failed.text, /\.gcda/);
     assert.deepEqual(fs.readFileSync(report), previous);
     assert.equal(kept(), gcov);
+  }
+});
+
+test('reject truncated B11* records without replacing the coverage report', async t => {
+  const {root, output, compile, run} = fixture(t);
+  const execute = compileDemo(compile);
+  execute();
+  const result = run('-j');
+  assert.equal(result.code, 0, result.text);
+  const report = path.join(output, 'coverage.json');
+  const previous = fs.readFileSync(report);
+  assert.deepEqual(JSON.parse(previous).fileLists, [{filepath: 'demo.cj', totalLines: 4, hitLines: [1, 2, 3]}]);
+
+  for (const ext of ['.gcno', '.gcda']) {
+    const file = path.join(root, fs.readdirSync(root).find(name => name.endsWith(ext)));
+    const bytes = fs.readFileSync(file);
+    assert.deepEqual(bytes.subarray(-8), Buffer.alloc(8));
+    const cuts = [bytes.length - 8, bytes.length - 4];
+    if (ext === '.gcno') {
+      // The last LINES record maps the only unexecuted line (5). Dropping it would report 100%.
+      const lastLines = bytes.length - 8 - 40;
+      assert.equal(bytes.readUInt32LE(lastLines), 0x01450000);
+      assert.equal(bytes.readUInt32LE(lastLines + 4), 8);
+      assert.equal(bytes.readUInt32LE(lastLines + 28), 5);
+      cuts.unshift(lastLines);
+    }
+    for (const end of cuts) {
+      await t.test(`${ext} cut at ${end} of ${bytes.length} bytes`, () => {
+        fs.writeFileSync(file, bytes.subarray(0, end));
+        const failed = run('-j');
+        assert.equal(failed.code, 1, failed.text);
+        assert.match(failed.text, /Truncated coverage record/);
+        assert.deepEqual(fs.readFileSync(report), previous);
+      });
+    }
+    fs.writeFileSync(file, bytes);
   }
 });
 

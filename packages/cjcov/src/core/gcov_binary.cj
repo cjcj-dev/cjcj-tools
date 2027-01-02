@@ -39,15 +39,16 @@ private class GcovReader {
     }
 
     func nextRecord(): ?(Int64, GcovReader) {
-        if (pos == bytes.size) { return None }
+        // B11* notes and counters both end with a zero tag and a zero length.
         let tag = word()
+        let length = word()
         if (tag == 0) {
-            if (pos != bytes.size && (word() != 0 || pos != bytes.size)) {
+            if (length != 0 || pos != bytes.size) {
                 throw Exception("Unexpected data after coverage records")
             }
             return None
         }
-        (tag, GcovReader(take(4 * word())))
+        (tag, GcovReader(take(4 * length)))
     }
 }
 
