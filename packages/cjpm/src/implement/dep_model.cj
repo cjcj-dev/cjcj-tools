@@ -47,7 +47,7 @@ class DepModel {
     public var reverseEdges: HashMap<String, ArrayList<String>> = HashMap<String, ArrayList<String>>()
     public var visit: HashSet<String> = HashSet<String>()
     // Record package name for all modules
-    public var sourceCodePkgList: ArrayList<String> = ArrayList<String>()
+    public let sourceCodePkgList = HashSet<String>()
     // Record all module.json information.
     public var jsonMap: HashMap<String, ArrayList<String>> = HashMap<String, ArrayList<String>>()
     let packageMtx: Mutex = Mutex()

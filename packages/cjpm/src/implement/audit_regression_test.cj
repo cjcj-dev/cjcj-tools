@@ -19,6 +19,65 @@ import stdx.serialization.serialization.*
 import cjpm.config.*
 
 @Test
+func artifactFingerprintIncludesPartialWordsAndLength(): Unit {
+    let root = Directory.createTemp(getTempDirectory())
+    try {
+        let file = root.join("lib.a")
+        let bytes = Array<Byte>(65544, repeat: 0)
+        let seen = HashSet<Int64>()
+        for (size in [0, 1, 7, 8, 9, 65535, 65536, 65537, 65543, 65544]) {
+            File.writeTo(file, bytes[..size])
+            let original = hashArtifactFile(file).getOrThrow()
+            @Assert(seen.add(original))
+            if (size == 0) { continue }
+            bytes[size - 1] = 255
+            File.writeTo(file, bytes[..size])
+            @Assert(hashArtifactFile(file).getOrThrow() != original)
+            bytes[size - 1] = 0
+        }
+    } finally {
+        remove(root, recursive: true)
+    }
+}
+
+@Test
+func readyTasksPreferLongestRemainingChain(): Unit {
+    let root = Directory.createTemp(getTempDirectory())
+    try {
+        let engine = IncrementalEngine(cacheLocation: root.join("cache"), config: EngineConfig(incremental: false, jobs: 1))
+        let order = ArrayList<String>()
+        func add(name: String, deps: Array<TaskId>): TaskId {
+            let id = TaskId.Compile(name, targetConfigName, false, false, Static, "")
+            engine.taskContext.createTask(id: id, dependencies: deps, comp: { =>
+                order.add(name)
+                CompilerOptions(1)
+            })
+            id
+        }
+        add("independent", [])
+        let first = add("first", [])
+        let second = add("second", [first])
+        add("last", [second])
+        engine.askAll()
+        @Assert(engine.execute() == Rebuild)
+        @Assert(order.toArray(), ["first", "second", "independent", "last"])
+    } finally {
+        remove(root, recursive: true)
+    }
+}
+
+@Test
+func binaryOrderMergesNewlyReadyAndExternalPackages(): Unit {
+    let packages = HashMap<String, RequiresPackagesInfo>()
+    for (name in ["z", "a", "b", "d"]) { packages[name] = RequiresPackagesInfo() }
+    packages["a"].requires.add("b")
+    packages["b"].requires.add("c")
+    packages["d"].requires.add("c")
+    packages["d"].requires.add("a")
+    @Assert(packageReruiresSort(packages).packageRequiresSort.toArray(), ["b", "a", "d", "z"])
+}
+
+@Test
 func emptyEnvironmentValuesHaveNoPathSeparator(): Unit {
     let builder = EnvironmentBuilder()
     builder.append("FIRST", "one")

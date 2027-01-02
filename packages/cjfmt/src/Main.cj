@@ -25,6 +25,7 @@ func formatBytes(input: String, bytes: Array<UInt8>, options: Options, args: Arg
     if (syntax.valid) {
         try { formatted = formatSource(syntax, options, args) }
         catch (e: Exception) { throw Exception("rendering: ${input}: ${e}") }
+        if (formatted == text) { return bytes }
         let checked = parseFormattingSource(input, formatted, "checking formatted syntax")
         if (!syntax.sameProgram(checked)) {
             println(tr("Warning: formatting changed syntax (${syntax.difference}); original source retained: ${input}",
@@ -43,8 +44,9 @@ func formatFile(input: String, output: String, options: Options, args: Arguments
     var formatted = Array<UInt8>()
     try (file = File(source, if (inPlace) { OpenMode.ReadWrite } else { OpenMode.Read })) {
         verifyFormatSource(file, input)
-        let bytes = formatBytes(input, readToEnd(file), options, args)
-        if (inPlace) {
+        let original = readToEnd(file)
+        let bytes = formatBytes(input, original, options, args)
+        if (inPlace && bytes != original) {
             file.seek(SeekPosition.Begin(0))
             file.write(bytes)
             file.setLength(bytes.size)

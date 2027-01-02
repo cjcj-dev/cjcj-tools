@@ -55,10 +55,7 @@ func resolveLinkInputPath(token: String, rootPath: String, modulePath: String, b
 func fingerprintLinkInputFile(path: Path): String {
     try {
         let file = FileInfo(canonicalize(path))
-        if (!file.isRegular()) {
-            return "missing"
-        }
-        if (let Some(hash) <- hashArtifactFile(file.path)) {
+        if (let Some(hash) <- hashArtifactFile(file)) {
             return "${file.size}:${hash}"
         }
         return "missing"

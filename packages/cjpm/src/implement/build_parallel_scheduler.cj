@@ -7,7 +7,6 @@
 package cjpm.implement
 
 import std.collection.*
-import std.collection.concurrent.*
 import std.deriving.Derive
 import std.env.getVariable
 import std.sync.*
@@ -53,7 +52,9 @@ class Rebuilder {
     private let jobs: ?Int64
     private let rebuiltTasks: HashSet<TaskId> = HashSet<TaskId>()
     private let stateMutex = Mutex()
-    private let readyQueue = LinkedBlockingQueue<?TaskId>()
+    private let ready: Condition
+    private let readyQueues = TreeMap<Int64, ArrayDeque<TaskId>>()
+    private let depth = HashMap<TaskId, Int64>()
     private let results = HashMap<TaskId, TaskResult>()
     private let depsByTask = HashMap<TaskId, Array<TaskId>>()
     private let dependents = HashMap<TaskId, ArrayList<TaskId>>()
@@ -62,7 +63,6 @@ class Rebuilder {
     private let monitorFutures = ArrayList<Future<Unit>>()
     private var cancelled = false
     private var remainingTasks: Int64 = 0
-    private var workerCount: Int64 = 0
 
     Rebuilder(
         jobs!: ?Int64,
@@ -79,6 +79,7 @@ class Rebuilder {
     ) {
         this.jobs = jobs
         this.verbose = verbose
+        synchronized(stateMutex) { ready = stateMutex.condition() }
         let tasksCount = dirtyGraph.toposort.size
         this.logger = BoundedFileLogger(tasksCount)
         this.semaphore = match (jobs) {
@@ -129,7 +130,7 @@ class Rebuilder {
             case Some(maxJobs) where maxJobs > 0 => maxJobs
             case _ => 8
         }
-        workerCount = if (nonDeferredCount <= 0) {
+        let workerCount = if (nonDeferredCount <= 0) {
             1
         } else if (nonDeferredCount < maxWorkers) {
             nonDeferredCount
@@ -137,9 +138,17 @@ class Rebuilder {
             maxWorkers
         }
 
+        // Rank the dirty graph, including producer-to-monitor edges. Derived
+        // tasks pass through the consumer's depth without adding a compile.
+        for (i in tasks.size - 1..=0 : -1) {
+            let id = tasks[i]
+            var longest = 0
+            for (child in dirtyGraph.outcoming(id)) { longest = max(longest, depth[child]) }
+            depth[id] = if (id.isDerived) { longest } else { longest + 1 }
+        }
         for (id in tasks) {
             if (inDegree[id] == 0 && !deferredMonitors.contains(id)) {
-                readyQueue.add(Some(id))
+                enqueue(id)
             }
         }
 
@@ -175,15 +184,18 @@ class Rebuilder {
         }
     }
 
-    private func stopWorkers(): Unit {
-        for (_ in 0..workerCount) { readyQueue.add(None) }
+    // FIFO within a rank. After startup, all queue operations hold stateMutex.
+    private func enqueue(id: TaskId): Unit {
+        let rank = depth[id]
+        if (!readyQueues.contains(rank)) { readyQueues[rank] = ArrayDeque<TaskId>() }
+        readyQueues[rank].addLast(id)
     }
 
     private func cancelBuild(message: String): Unit {
         synchronized(stateMutex) {
             if (cancelled) { return }
             cancelled = true
-            stopWorkers()
+            ready.notifyAll()
             for (channel in monitorChannels.values()) {
                 channel.add((MonitorNotification.Failed, "cancellation"))
             }
@@ -192,7 +204,15 @@ class Rebuilder {
     }
 
     private func workerLoop(): Unit {
-        while (let Some(id) <- readyQueue.remove()) {
+        while (true) {
+            let id = synchronized(stateMutex) {
+                while (!cancelled && remainingTasks > 0 && readyQueues.isEmpty()) { ready.wait() }
+                if (cancelled || remainingTasks == 0) { return }
+                let (rank, queue) = readyQueues.last.getOrThrow()
+                let task = queue.removeFirst().getOrThrow()
+                if (queue.isEmpty()) { readyQueues.remove(rank) }
+                task
+            }
             runScheduledTask(id)
         }
     }
@@ -243,12 +263,13 @@ class Rebuilder {
                 let next = inDegree[child] - 1
                 inDegree[child] = next
                 if (next == 0 && !deferredMonitors.contains(child)) {
-                    readyQueue.add(Some(child))
+                    enqueue(child)
+                    ready.notify()
                 }
             }
             logger.release()
             remainingTasks -= 1
-            if (remainingTasks == 0) { stopWorkers() }
+            if (remainingTasks == 0) { ready.notifyAll() }
         }
     }
 

@@ -207,12 +207,8 @@ extend DepModel {
 
     func appendPkgInfo(pkgInfo: ResolveItem): Bool {
         synchronized(this.packageMtx) {
-            if (this.sourceCodePkgList.contains(pkgInfo.fullName)) {
-                return false
-            }
-            this.sourceCodePkgList.add(pkgInfo.fullName)
+            return this.sourceCodePkgList.add(pkgInfo.fullName)
         }
-        return true
     }
 
     func getPackageInfo(pkgSource: CJMPSource, modulePath: String, cmdOption: String, customizedMap: HashMap<String, String>, timeStamp: Int64): ?RequiresPackages {
@@ -393,7 +389,7 @@ func initPackageInfo(pkgDir: CJMPSource): Result<PackageInfo, String> {
     var hasProdFile = false
     var timeStamp: Int64 = Int64.Min
     for (fileInfo in pkgDir.files()) {
-        let path = canonicalize(fileInfo.path)
+        let path = fileInfo.path
         if (path.fileName.endsWith("_test.cj")) {
             hasTestFile = true
             timeStamp = max(timeStamp, fileInfo.lastModificationTime.toUnixTimeStamp().toSeconds())

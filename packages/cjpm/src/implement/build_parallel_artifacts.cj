@@ -6,6 +6,7 @@
 
 package cjpm.implement
 
+import std.binary.*
 import std.collection.*
 import std.deriving.Derive
 import std.fs.*
@@ -113,21 +114,37 @@ enum ArtifactCheckKind <: ToString & Serializable<ArtifactCheckKind> {
 
 func hashArtifactFile(path: Path): ?Hash {
     try {
-        let file = FileInfo(canonicalize(path))
-        if (!file.isRegular()) {
-            return None
-        }
+        hashArtifactFile(FileInfo(canonicalize(path)))
+    } catch (_: FSException) {
+        None
+    }
+}
+
+func hashArtifactFile(file: FileInfo): ?Hash {
+    if (!file.isRegular()) { return None }
+    try {
         var hasher = DefaultHasher()
         try (input = File(file.path, OpenMode.Read)) {
             let buffer = Array<Byte>(65536, repeat: 0)
             while (true) {
-                let count = input.read(buffer)
-                if (count == 0) { break }
-                for (byte in buffer[..count]) { hasher.write(byte) }
+                // Fill the block so short reads cannot change word boundaries.
+                var count = input.read(buffer)
+                while (count < buffer.size && count > 0) {
+                    let n = input.read(buffer[count..])
+                    if (n == 0) { break }
+                    count += n
+                }
+                let end = count - count % 8
+                for (i in 0..end : 8) { hasher.write(Int64.readLittleEndian(buffer[i..i + 8])) }
+                if (count < buffer.size) {
+                    for (i in end..count) { hasher.write(buffer[i]) }
+                    hasher.write(count - end)
+                    break
+                }
             }
         }
         hasher.finish()
-    } catch (_: Exception) {
+    } catch (_: FSException) {
         None
     }
 }

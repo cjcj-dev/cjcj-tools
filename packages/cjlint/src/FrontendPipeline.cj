@@ -229,10 +229,16 @@ func analyzeWithFrontend(options: Options, selected: HashSet<String>, paths: Arr
                 }
             }
         }
+        // Findings from different rules can interleave. Parse each file's
+        // suppression directives once without regrouping the diagnostics.
+        let directives = HashMap<String, ArrayList<IgnoreDirective>>()
         for (finding in collected) {
             if (!inputs.contains(finding.file)) { continue }
-            let source = String.fromUtf8(SourceFile.readFrom(finding.file))
-            if (controls.retain(finding, controls.directives(source))) { findings.add(finding) }
+            if (!directives.contains(finding.file)) {
+                let source = String.fromUtf8(SourceFile.readFrom(finding.file))
+                directives[finding.file] = controls.directives(source)
+            }
+            if (controls.retain(finding, directives[finding.file])) { findings.add(finding) }
         }
         return frontendSucceeded
     } finally {

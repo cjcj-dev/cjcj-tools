@@ -29,6 +29,10 @@ for(const [name,width,code,check,expected,program] of cases){
    const config=width===null?[]:['-c',conf];
    assert.doesNotMatch(run(fmt,['-f',input,'-o',first,...config]),/original source retained/i);const text=fs.readFileSync(first,'utf8');check(text);
    assert.doesNotMatch(run(fmt,['-f',first,'-o',second,...config]),/original source retained/i);assert.equal(fs.readFileSync(second,'utf8'),text);
+   fs.utimesSync(second, 1, 1);
+   const before=fs.statSync(second,{bigint:true}).mtimeNs;
+   run(fmt,['-f',second,...config]);
+   assert.equal(fs.statSync(second,{bigint:true}).mtimeNs,before,'unchanged input was rewritten');
    const exe=path.join(dir,'program');run(path.join(process.env.CANGJIE_HOME,'bin/cjc'),[first,'-o',exe]);
    assert.equal(run(exe,[]).trim(),expected);console.log('PASS',name);
  }catch(e){failed++;console.log('FAIL',name,e.message);}

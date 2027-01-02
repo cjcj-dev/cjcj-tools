@@ -142,50 +142,28 @@ func lackPackageCheck(topoData: DepModel) {
 func dependencyAnalysis(topoData: DepModel): Unit {
     // Queue all nodes with zero indegree.
     var queue = ArrayList<String>()
-    for ((i, _) in topoData.indegrees) {
-        if (topoData.indegrees[i] == 0) {
-            queue.add(i)
-        }
+    for ((name, degree) in topoData.indegrees where degree == 0) {
+        queue.add(name)
     }
-    sort(queue, by: cmpStr, stable: true)
-
-    var curQueue = ArrayList<String>()
-
-    // Loop processing all queue.
-    while (queue.size != 0) {
-        var cur = queue[0]
-        queue.remove(at: 0)
-        topoData.readyPkgs.add(cur)
-
-        if (!topoData.edges.contains(cur)) {
-            if (queue.size == 0 && curQueue.size != 0) {
-                queue.add(all: curQueue)
-                sort(queue, by: cmpStr, stable: true)
-                curQueue.clear()
-            }
-            continue
-        }
-
-        // Dealing with subsequent nodes of that node.
-        for (v in topoData.edges[cur]) {
-            if (!topoData.indegrees.contains(v)) {
-                continue
-            }
-            topoData.indegrees[v] -= 1
-            topoData.outdegrees[cur] -= 1
-            if (topoData.indegrees[v] == 0) {
-                curQueue.add(v)
+    // Sort each breadth-first layer once without shifting the unvisited suffix.
+    var next = ArrayList<String>()
+    while (!queue.isEmpty()) {
+        sort(queue, by: cmpStr, stable: true)
+        for (cur in queue) {
+            topoData.readyPkgs.add(cur)
+            let children = topoData.edges.get(cur) ?? continue
+            for (v in children) {
+                let degree = topoData.indegrees.get(v) ?? continue
+                topoData.indegrees[v] = degree - 1
+                topoData.outdegrees[cur] -= 1
+                if (degree == 1) { next.add(v) }
             }
         }
-
-        if (queue.size == 0 && curQueue.size != 0) {
-            queue.add(all: curQueue)
-            sort(queue, by: cmpStr, stable: true)
-            curQueue.clear()
-        }
+        queue.clear()
+        let previous = queue
+        queue = next
+        next = previous
     }
-
-    return
 }
 
 func cmpStr(str1: String, str2: String): Ordering {
@@ -319,41 +297,31 @@ func packageReruiresSort(pkgMap: HashMap<String, RequiresPackagesInfo>): BinDeps
         return BinDeps()
     }
 
-    // Record all dependency in edges.
-    var edges = getPackageRequireDependency(pkgMap)
-
-    var queue = ArrayList<String>()
-    for ((p, cnt) in edges) {
-        if (cnt == 0) {
-            queue.add(p)
-        }
-    }
-
-    let pkgSort = ArrayList<String>()
-    // Loop processing all queue.
-    while (queue.size != 0) {
-        sort(queue, by: cmpStr, stable: true)
-        let cur = queue[0]
-        queue.remove(at: 0)
-        pkgSort.add(cur)
-        // Dealing with subsequent nodes of cur node.
-        for ((k, v) in pkgMap) {
-            if (!v.requires.contains(cur)) {
-                continue
+    // External requirements participate in the lexical ready order, but
+    // only packages in this module contribute to its link list.
+    let dependents = HashMap<String, ArrayList<String>>()
+    let remaining = HashMap<String, Int64>()
+    let ready = TreeSet<String>()
+    for ((name, pkg) in pkgMap) {
+        remaining[name] = pkg.requires.size
+        if (pkg.requires.isEmpty()) { ready.add(name) }
+        for (dep in pkg.requires) {
+            if (!dependents.contains(dep)) {
+                dependents[dep] = ArrayList<String>()
+                if (!pkgMap.contains(dep)) { ready.add(dep) }
             }
-            edges[k] -= 1
-            if (edges[k] == 0) {
-                queue.add(k)
-            }
+            dependents[dep].add(name)
         }
     }
 
     let binDeps = BinDeps()
-    for (fullName in pkgSort) {
-        if (!pkgMap.contains(fullName)) {
-            continue
+    while (let Some(cur) <- ready.removeFirst()) {
+        if (pkgMap.contains(cur)) { binDeps.packageRequiresSort.add(cur) }
+        let children = dependents.get(cur) ?? continue
+        for (child in children) {
+            remaining[child] -= 1
+            if (remaining[child] == 0) { ready.add(child) }
         }
-        binDeps.packageRequiresSort.add(fullName)
     }
     binDeps.packageRequires = HashMap<String, RequiresPackagesInfo>(pkgMap)
     return binDeps
@@ -370,24 +338,4 @@ func printBinaryCyclicDependency(pkgMap: HashMap<String, RequiresPackagesInfo>, 
     sort(cyclicPkgs, by: cmpStr, stable: true)
     eprintln(tr("Error: cyclic dependency detected in binary dependencies: ${String.join(cyclicPkgs.toArray(), delimiter: ", ")}",
         "错误：二进制依赖中检测到循环依赖：${String.join(cyclicPkgs.toArray(), delimiter: ", ")}"))
-}
-
-func getPackageRequireDependency(pkgMap: HashMap<String, RequiresPackagesInfo>): HashMap<String, Int64> {
-    // Record all packages.
-    var allPackages = HashSet<String>()
-    for ((k, v) in pkgMap) {
-        allPackages.add(k)
-        allPackages.add(all: v.requires)
-    }
-
-    // Record all dependency in edges.
-    var edges = HashMap<String, Int64>()
-    for (p in allPackages) {
-        if (pkgMap.contains(p)) {
-            edges[p] = pkgMap[p].requires.size
-        } else {
-            edges[p] = 0
-        }
-    }
-    return edges
 }

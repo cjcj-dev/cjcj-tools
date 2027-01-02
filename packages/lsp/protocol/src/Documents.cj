@@ -27,26 +27,25 @@ public struct TextChange {
 // Columns beyond a line clamp to its end and missing lines clamp to EOF.
 // Only positions on valid character boundaries round-trip through ProtocolPositionAt.
 public func ProtocolOffset(text: String, position: ProtocolPosition): Int64 {
-    let bytes = text.toArray()
     var offset: Int64 = 0
     var line: Int64 = 0
-    while (line < position.line && offset < bytes.size) {
-        if (bytes[offset] == 13) {
+    while (line < position.line && offset < text.size) {
+        if (text[offset] == 13) {
             offset++
-            if (offset < bytes.size && bytes[offset] == 10) { offset++ }
+            if (offset < text.size && text[offset] == 10) { offset++ }
             line++
-        } else if (bytes[offset] == 10) { offset++; line++ }
+        } else if (text[offset] == 10) { offset++; line++ }
         else { offset++ }
     }
-    if (line < position.line) { return bytes.size }
+    if (line < position.line) { return text.size }
     var units: Int64 = 0
-    while (offset < bytes.size && bytes[offset] != 10 && bytes[offset] != 13) {
+    while (offset < text.size && text[offset] != 10 && text[offset] != 13) {
         if (units == position.character) { return offset }
-        let decoded = Rune.fromUtf8(bytes, offset)
-        let width: Int64 = if (UInt32(decoded[0]) > 0xffffu32) { 2 } else { 1 }
-        if (units + width > position.character) { throw IllegalArgumentException("Position splits a UTF-16 surrogate pair") }
-        units += width
-        offset += decoded[1]
+        // String is valid UTF-8. Only four-byte sequences use a surrogate pair.
+        units += if (text[offset] >= 0xf0) { 2 } else { 1 }
+        if (units > position.character) { throw IllegalArgumentException("Position splits a UTF-16 surrogate pair") }
+        offset++
+        while (offset < text.size && (text[offset] & 0xc0) == 0x80) { offset++ }
     }
     return offset
 }
@@ -98,25 +97,30 @@ public class DocumentStore {
 
 // Inverse of ProtocolOffset for source ranges returned by the frontend.
 public func ProtocolPositionAt(text: String, byteOffset: Int64): ProtocolPosition {
-    let bytes = text.toArray()
-    if (byteOffset < 0 || byteOffset > bytes.size) { throw IllegalArgumentException("Byte offset outside document") }
-    var offset: Int64 = 0
-    var line: Int64 = 0
-    var units: Int64 = 0
+    if (byteOffset < 0 || byteOffset > text.size) { throw IllegalArgumentException("Byte offset outside document") }
+    if (byteOffset < text.size && (text[byteOffset] & 0xc0) == 0x80) {
+        throw IllegalArgumentException("Byte offset splits UTF-8 character")
+    }
+    return advancePosition(text, 0, ProtocolPosition(0, 0), byteOffset)
+}
+
+private func advancePosition(text: String, start: Int64, position: ProtocolPosition, byteOffset: Int64): ProtocolPosition {
+    var offset = start
+    var line = position.line
+    var units = position.character
     while (offset < byteOffset) {
-        if (bytes[offset] == 13) {
+        let byte = text[offset]
+        if (byte == 13) {
             offset++
-            if (offset < bytes.size && bytes[offset] == 10) {
+            if (offset < text.size && text[offset] == 10) {
                 if (offset == byteOffset) { throw IllegalArgumentException("Byte offset splits CRLF") }
                 offset++
             }
             line++; units = 0
-        } else if (bytes[offset] == 10) { offset++; line++; units = 0 }
+        } else if (byte == 10) { offset++; line++; units = 0 }
         else {
-            let decoded = Rune.fromUtf8(bytes, offset)
-            if (offset + decoded[1] > byteOffset) { throw IllegalArgumentException("Byte offset splits UTF-8 character") }
-            offset += decoded[1]
-            units += if (UInt32(decoded[0]) > 0xffffu32) { 2 } else { 1 }
+            if ((byte & 0xc0) != 0x80) { units += if (byte >= 0xf0) { 2 } else { 1 } }
+            offset++
         }
     }
     return ProtocolPosition(line, units)
@@ -124,14 +128,14 @@ public func ProtocolPositionAt(text: String, byteOffset: Int64): ProtocolPositio
 
 // Diagnostic spans may begin or end inside a character or CRLF pair; widen them to whole characters.
 public func ProtocolRangeCovering(text: String, begin: Int64, end: Int64): (ProtocolPosition, ProtocolPosition) {
-    let bytes = text.toArray()
     func inside(offset: Int64): Bool {
-        offset > 0 && offset < bytes.size &&
-            ((bytes[offset] & 0xC0) == 0x80 || (bytes[offset] == 10 && bytes[offset - 1] == 13))
+        offset > 0 && offset < text.size &&
+            ((text[offset] & 0xC0) == 0x80 || (text[offset] == 10 && text[offset - 1] == 13))
     }
-    var first = min(max(begin, 0), bytes.size)
-    var last = min(max(end, first), bytes.size)
+    var first = min(max(begin, 0), text.size)
+    var last = min(max(end, first), text.size)
     while (inside(first)) { first-- }
     while (inside(last)) { last++ }
-    return (ProtocolPositionAt(text, first), ProtocolPositionAt(text, last))
+    let start = ProtocolPositionAt(text, first)
+    return (start, advancePosition(text, first, start, last))
 }
