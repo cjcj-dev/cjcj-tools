@@ -9,6 +9,7 @@ package cjpm.implement
 import std.collection.*
 import std.env.getTempDirectory
 import std.fs.*
+import std.sync.AtomicBool
 import std.unittest.*
 import std.unittest.testmacro.*
 import cjpm.config.*
@@ -194,7 +195,7 @@ func linkInputCacheHandlesTwoTokenScriptsDarwinRpathAndNestedRspParentDir(): Uni
     }
 }
 
-private func linkRebuilt(scratch: Path, linkOption: String): Bool {
+private func linkExecuted(scratch: Path, linkOption: String): Bool {
     let id = TaskId.Link("app", "", false, false, Exe, "")
     let options = TaskId.ReadCompilerOptions(id.toString())
     let task = CompileTask(id: id, fullName: "app", rootPkgName: "app", outputType: Exe,
@@ -203,17 +204,19 @@ private func linkRebuilt(scratch: Path, linkOption: String): Bool {
     config.globalConfig.rootPath = scratch.toString()
     let engine = IncrementalEngine(cacheLocation: scratch.join("cache.json"))
     registerReadCompilerOptionsTask(engine, task, config, [])
+    // The scheduler can report Cached after executing a link with unchanged output.
+    let ran = AtomicBool(false)
     let _ = engine.taskContext.createTask(id: id, dependencies: [options],
-        comp: { => CompilerOptions(1) }, cache: engine.cache)
+        comp: { => ran.store(true); CompilerOptions(1) }, cache: engine.cache)
     engine.askAll()
     if (engine.execute() == Fatal) { throw Exception("Link failed") }
-    engine.rebuiltTasks.contains(id)
+    ran.load()
 }
 
 @Test
 func equalLengthVersionScriptEditsRequireRelinking(): Unit {
     let scratch = Directory.createTemp(getTempDirectory())
-    func link(): Bool { linkRebuilt(scratch, "--version-script exports.map") }
+    func link(): Bool { linkExecuted(scratch, "--version-script exports.map") }
     try {
         let script = scratch.join("exports.map")
         File.writeTo(script, "{ global: func00; test09; local: *; };".toArray())
@@ -230,7 +233,7 @@ func equalLengthVersionScriptEditsRequireRelinking(): Unit {
 @Test
 func incompleteResponseFilesDisableLinkCacheUntilRepaired(): Unit {
     let scratch = Directory.createTemp(getTempDirectory())
-    func link(): Bool { linkRebuilt(scratch, "@parent.rsp") }
+    func link(): Bool { linkExecuted(scratch, "@parent.rsp") }
     try {
         File.writeTo(scratch.join("parent.rsp"), "@nested.rsp".toArray())
         let nested = scratch.join("nested.rsp")
